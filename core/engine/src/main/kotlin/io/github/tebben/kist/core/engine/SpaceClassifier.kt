@@ -48,6 +48,7 @@ class EmbeddingSpaceClassifier(
         val kindContext = when (mediaType) {
             MediaType.RECEIPT -> "$text receipt"
             MediaType.TICKET -> "$text ticket"
+            MediaType.RECIPE -> "$text recipe cooking food"
             else -> text
         }
         val memoryVec = embeddingEngine.embedDocument(kindContext)
