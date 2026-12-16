@@ -65,6 +65,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   - [docs/decisions/0010-quick-share-type-overlay-and-exact-spending.md](docs/decisions/0010-quick-share-type-overlay-and-exact-spending.md)
   - [docs/decisions/0011-ask-instrument-transcript.md](docs/decisions/0011-ask-instrument-transcript.md)
   - [docs/decisions/0012-k01-instrument-redesign.md](docs/decisions/0012-k01-instrument-redesign.md)
+  - [docs/decisions/0013-location-and-known-places.md](docs/decisions/0013-location-and-known-places.md)
 - **Specs & Design:**
   - [docs/spec/roadmap.md](docs/spec/roadmap.md) *(Active Milestones & Next Tasks)*
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*

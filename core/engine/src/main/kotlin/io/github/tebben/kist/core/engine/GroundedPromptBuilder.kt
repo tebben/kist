@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.MemoryRecord
 import java.time.LocalDate
@@ -44,7 +45,7 @@ object GroundedPromptBuilder {
         appendLine("Archive:")
         candidates.forEach { rec ->
             append("[${rec.raw.code}] (${rec.raw.capturedDate} ${rec.raw.capturedTime}")
-            rec.raw.exifLocation?.let { append(" · $it") }
+            PlaceLabels.display(rec)?.let { append(" · $it") }
             appendLine(" · ${rec.space.name}):")
             appendLine("Raw: ${rec.raw.text}")
             rec.raw.mediaName?.let { appendLine("File: $it") }

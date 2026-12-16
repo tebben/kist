@@ -13,6 +13,8 @@ Kist must remain 100% functional offline and clean enough for F-Droid and de-Goo
 3. **Explicit User Consent for Model Downloads:**
    - Model weight files (`*.litertlm`, `*.onnx`) are large (`21 MB – 3,7 GB`), never bundled in the APK, and only fetched or imported via explicit user action (SAF sideload picker or user-triggered Hugging Face download in **Local Engine**).
    - `android.permission.INTERNET` is enabled strictly for explicit user-triggered Hugging Face model downloads in **Local Engine** with HTTPS-only (`android:usesCleartextTraffic="false"`) and `SHA-256` verification; never trigger background network requests, telemetry, or cloud inference.
+4. **Location stays local unless the user opts in (ADR 0013):**
+   - Place names come from the bundled GeoNames index by default. The only exception to "no background network" is the opt-in **Street names** switch in Local Engine > Places: it lets the platform `android.location.Geocoder` (not a Play services SDK) receive bare latitude/longitude pairs, throttled, never for memories inside a known place. Never pass anything else into `PlatformGeocoder`.
 
 ## Mobile RAM & Thermal Discipline (Pixel 8 Pro · 12 GB RAM)
 

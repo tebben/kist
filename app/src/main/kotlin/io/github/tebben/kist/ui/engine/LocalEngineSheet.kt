@@ -84,7 +84,9 @@ fun LocalEngineSheet(
     onDismiss: () -> Unit,
     headerStyle: HeaderStyle = HeaderStyle.STRIP,
     onSelectHeaderStyle: (HeaderStyle) -> Unit = {},
-    securitySection: (@Composable () -> Unit)? = null
+    securitySection: (@Composable () -> Unit)? = null,
+    /** Places (ADR 0013); like [securitySection] the caller draws its own numbered header. */
+    placesSection: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalKistColors.current
     var pendingImportModelId by remember { mutableStateOf<String?>(null) }
@@ -243,8 +245,11 @@ fun LocalEngineSheet(
                     // 08 SECURITY: the caller draws its own section header so the LED can follow the lock state.
                     securitySection?.invoke()
 
+                    // 09 PLACES: also drawn by the caller, after Security.
+                    placesSection?.invoke()
+
                     SectionHeader(
-                        number = if (securitySection != null) "09" else "08",
+                        number = "%02d".format(8 + listOfNotNull(securitySection, placesSection).size),
                         title = "ARCHIVE INDEX",
                         led = if (isReindexing) colors.signal else colors.ledGreen,
                         tag = "V${stats.pipelineVersion}"
