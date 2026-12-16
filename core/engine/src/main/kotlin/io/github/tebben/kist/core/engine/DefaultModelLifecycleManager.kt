@@ -21,8 +21,8 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Pure-JVM lifecycle coordinator enforcing Pixel 8 Pro RAM discipline:
- * - Mutual exclusion across [ModelMemoryTier.HEAVY] models (`LLM_VISION` vs `OCR`, or `E2B` vs `E4B`)
- * - Warm retention for lightweight [ModelMemoryTier.WARM] embedding weights
+ * - Mutual exclusion across [ModelMemoryTier.HEAVY] models (Gemma 4 `E2B` vs `E4B`)
+ * - Warm retention for lightweight [ModelMemoryTier.WARM] weights (EmbeddingGemma, PaddleOCR) alongside a heavy VLM
  * - Automatic idle eviction of heavy models after [heavyIdleTimeoutMs]
  * - Explicit memory-pressure trim handling (`BACKGROUND` / `MODERATE` / `CRITICAL`)
  */

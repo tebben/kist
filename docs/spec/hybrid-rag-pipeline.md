@@ -29,7 +29,7 @@ User / Share Sheet ──▶ Insert raw_memories + copy media (< 100 ms)
             Upsert derived_enrichments + memory_vectors + memory_fts (FTS4)
 ```
 
-Enrichment runs in two passes (ADR 0007) so the mutually exclusive heavy models swap once per batch:
+Enrichment runs in two passes (ADR 0007). PaddleOCR (warm tier) and the selected Gemma bundle stay loaded side by side:
 
 1. **Index pass:** media SHA-256 + `MediaTextReader` (OCR on every image, text from PDF / `.txt` / `.md` files) → `MediaTypeDetector` (`derived_enrichments.media_type`, ADR 0009) → deterministic `ReceiptFactExtractor` facts for receipts → embedding `SpaceClassifier` → `EmbeddingEngine` → status `INDEXED` / `OCR_INDEXED`. Results are searchable immediately.
 2. **AI pass (only when a Gemma 4 bundle is installed & selected):** `MemoryLlmEnricher` runs `describeImage` with a type-specific prompt (photo: one-sentence scene caption; screenshot: app/site and what it is about; document: kind, sender, subject; receipts are not captioned). Screenshot and document prompts include up to 800 characters of OCR text because the VLM sees a ≤ 1 024 px downscale and misreads small text. Then one `generate` call returning `SUMMARY / TAGS / SPACE` lines. Summary + caption go to `derived_enrichments.summary`, tags merge into `tags_json`, an LLM-chosen existing Space overrides the embedding route unless the user locked it, and status becomes `LLM_INDEXED`. Raw memories and receipt `structured_facts` are never modified.

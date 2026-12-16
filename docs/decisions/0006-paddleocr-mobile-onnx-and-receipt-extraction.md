@@ -1,7 +1,7 @@
 # ADR 0006 — PaddleOCR v5 Mobile ONNX Runtime & Receipt Fact Extraction
 
 - **Date:** 2026-12-16
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-16: warm tier, see ADR 0004)
 
 ## Context
 
@@ -10,7 +10,7 @@ Milestone 2.3 adds real local receipt OCR (`PaddleOCR v5 Mobile`, Apache 2.0) on
 Key constraints:
 1. **Pure FOSS & Offline Only:** No Google ML Kit, Play Services, or cloud OCR endpoints.
 2. **Dependency Diet:** Adding an OpenCV Android AAR (~40 MB native JNI) or third-party YAML/geometry libraries solely for DBNet polygon unclipping and config parsing would bloat APK size and F-Droid audit surface.
-3. **Pixel 8 Pro RAM Discipline:** Heavy detection + recognition sessions must remain mutually exclusive with multi-gigabyte VLMs (`ModelMemoryTier.HEAVY`) and release memory on 2-minute idle timeouts or OS `onTrimMemory`.
+3. **Pixel 8 Pro RAM Discipline:** Detection + recognition sessions must stay small enough to coexist with a multi-gigabyte VLM (`ModelMemoryTier.WARM`, amended 2026-12-16 from `HEAVY`) and release memory on critical OS `onTrimMemory`.
 4. **Pure-JVM Testability:** Pre/post-processing math, config parsing, CTC decoding, and receipt extraction must remain in `:core:engine` with zero Android SDK imports so unit tests execute in `< 2 s`.
 
 ## Decision
@@ -23,10 +23,10 @@ Key constraints:
    - `DbNetPostProcessor`: Implements DBNet probability map thresholding (`0.3`), 4-connected component extraction, boundary convex hull, minimum-area rotated bounding rectangle, DBNet polygon unclip expansion (`1.5`), coordinate scaling, and reading-order line assembly.
    - `CtcLabelDecoder`: Implements PaddleOCR CTC greedy decoding (blank index `0`, consecutive collapse, dynamic space class alignment, softmax/raw-logit confidence averaging).
    - `ReceiptFactExtractor`: Extracts verbatim merchant names, model/serial identifiers (`SX74HY21CE`, `Art.Nr.`, `S/N`, etc.), normalized ISO 8601 dates (`YYYY-MM-DD`), European-formatted totals (`€ 649,00`), and warranty terms for `derived_enrichments.structured_facts`.
-   - `DelegatingOcrEngine`: Lazily loads `OnnxPaddleOcrEngine`, updates heavy idle timers via `touchModel()`, and falls back safely to `StubOcrEngine` if weights are absent or unloaded.
+   - `DelegatingOcrEngine`: Lazily loads `OnnxPaddleOcrEngine`, refreshes its last-used time via `touchModel()`, and falls back safely to `StubOcrEngine` if weights are absent or unloaded.
 3. **Android Bitmap Prep & Heavy Runtime Management in `:core:data`:**
    - `PaddleOcrImagePrep` handles memory-bounded decoding (`inSampleSize`), EXIF orientation normalization, `Matrix.setPolyToPoly` perspective deskew crops, and BGR CHW normalization matching PaddleOCR training stats (`det` ImageNet BGR stats; `rec` `[-1, 1]` BGR with right-side `0.0f` padding).
-   - `OnnxPaddleOcrEngine` implements both `OcrEngine` and `ManagedModelRuntime` (`ModelMemoryTier.HEAVY`), serialized via `sessionMutex` and automatically evicted on idle timeout or memory trim.
+   - `OnnxPaddleOcrEngine` implements both `OcrEngine` and `ManagedModelRuntime` (`ModelMemoryTier.WARM`), serialized via `sessionMutex` and evicted on critical memory trim.
    - `KistRepository` serializes enrichment per memory via `enrichmentMutex` and tracks `pendingReceiptOcrCount` in `VaultStats` so **Local Engine** surfaces **OCR SYNC** until **RE-INDEX VAULT** completes.
 
 ## Consequences

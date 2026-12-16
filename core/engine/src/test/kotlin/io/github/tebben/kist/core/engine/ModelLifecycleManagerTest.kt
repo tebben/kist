@@ -157,7 +157,7 @@ class ModelLifecycleManagerTest {
     }
 
     @Test
-    fun `heavy models are mutually exclusive while warm embedding stays resident`() = runBlocking {
+    fun `heavy models are mutually exclusive while warm embedding and OCR stay resident`() = runBlocking {
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
         try {
             val storage = FakeModelStorage().apply {
@@ -173,17 +173,25 @@ class ModelLifecycleManagerTest {
             assertTrue(runtimes["embeddinggemma-300m-q4"]!!.isLoaded)
             assertTrue(runtimes["gemma-4-e2b-litertlm"]!!.isLoaded)
 
-            // Loading PaddleOCR must evict Gemma 4 E2B, while keeping EmbeddingGemma warm.
+            // Loading PaddleOCR (warm) must keep Gemma 4 E2B and EmbeddingGemma loaded.
             assertTrue(manager.ensureLoaded("paddleocr-v5-mobile"))
-            assertFalse(runtimes["gemma-4-e2b-litertlm"]!!.isLoaded)
+            assertTrue(runtimes["gemma-4-e2b-litertlm"]!!.isLoaded)
             assertTrue(runtimes["paddleocr-v5-mobile"]!!.isLoaded)
             assertTrue(runtimes["embeddinggemma-300m-q4"]!!.isLoaded)
 
-            // Loading Gemma 4 E4B must evict PaddleOCR, while keeping EmbeddingGemma warm.
+            // Loading Gemma 4 E4B must evict its heavy sibling E2B, while keeping both warm models loaded.
             assertTrue(manager.ensureLoaded("gemma-4-e4b-litertlm"))
-            assertFalse(runtimes["paddleocr-v5-mobile"]!!.isLoaded)
+            assertFalse(runtimes["gemma-4-e2b-litertlm"]!!.isLoaded)
             assertTrue(runtimes["gemma-4-e4b-litertlm"]!!.isLoaded)
+            assertTrue(runtimes["paddleocr-v5-mobile"]!!.isLoaded)
             assertTrue(runtimes["embeddinggemma-300m-q4"]!!.isLoaded)
+
+            // A heavy idle/pressure trim leaves PaddleOCR loaded; only CRITICAL clears it.
+            manager.onMemoryPressure(MemoryPressureLevel.MODERATE)
+            assertFalse(runtimes["gemma-4-e4b-litertlm"]!!.isLoaded)
+            assertTrue(runtimes["paddleocr-v5-mobile"]!!.isLoaded)
+            manager.onMemoryPressure(MemoryPressureLevel.CRITICAL)
+            assertFalse(runtimes["paddleocr-v5-mobile"]!!.isLoaded)
         } finally {
             scope.cancel()
         }
