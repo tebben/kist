@@ -1,5 +1,7 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.MemoryMarkdown
+
 /**
  * Builds the text a memory is embedded from, with each piece of information once.
  *
@@ -27,11 +29,12 @@ object EmbeddingDocument {
     fun build(parts: Parts): String {
         val kept = mutableListOf<String>()
         val seen = StringBuilder(" ")
+        // Markdown symbols carry no meaning for the embedder; the words do.
         listOfNotNull(
-            parts.note,
+            parts.note?.let(MemoryMarkdown::toPlainText),
             parts.fileName,
-            parts.caption,
-            parts.aiSummary,
+            parts.caption?.let(MemoryMarkdown::toPlainText),
+            parts.aiSummary?.let(MemoryMarkdown::toPlainText),
             parts.receiptFacts,
             parts.tags.joinToString(" ").ifBlank { null },
             parts.location,

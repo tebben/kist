@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.ask
 
+import io.github.tebben.kist.ui.components.MemoryText
 import io.github.tebben.kist.core.model.KistClock
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -161,7 +162,7 @@ fun AskScreen(
                             // Streamed answer: words appear as Gemma writes them; citations become links
                             // once the reply is complete.
                             if (pending.partialAnswer.isNotBlank()) {
-                                Text(
+                                MemoryText(
                                     text = CitationText.withoutStamps(pending.partialAnswer),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.ink
@@ -360,7 +361,8 @@ private fun AnswerBody(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Stamps leave the sentence; the sources row under the answer names the cited memories.
-        Text(
+        // Lists and bold the model writes are rendered; links and phone numbers open, dates stay text.
+        MemoryText(
             text = CitationText.withoutStamps(result.answer),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink

@@ -7,6 +7,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import io.github.tebben.kist.core.engine.EmbeddingDocument
+import io.github.tebben.kist.core.model.MemoryMarkdown
 import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.engine.EventDateExtractor
 import io.github.tebben.kist.core.engine.MediaTypeDetector
@@ -1323,8 +1324,12 @@ class KistRepository(
     }
 
 
-    /** FTS `raw_text`: the effective text plus the original file name, so `factuur coolblue` finds the PDF. */
-    private fun ftsRawText(raw: RawMemory): String = listOfNotNull(raw.text, raw.mediaName).joinToString(" ")
+    /**
+     * FTS `raw_text`: the effective text plus the original file name, so `factuur coolblue` finds the PDF. Markdown
+     * symbols are dropped first ([MemoryMarkdown.toPlainText]) so `**` or `#` never reach the index.
+     */
+    private fun ftsRawText(raw: RawMemory): String =
+        listOfNotNull(MemoryMarkdown.toPlainText(raw.text), raw.mediaName).joinToString(" ")
 
     private fun buildStructuredFacts(rawText: String, capturedDate: String, ocrText: String?): String {
         val dates = DateMath.extractIsoDates("$rawText ${ocrText.orEmpty()}")
@@ -1332,7 +1337,8 @@ class KistRepository(
         return if (!ocrText.isNullOrBlank()) {
             ocrText.take(64)
         } else {
-            "${rawText.take(44)} · $dateAnchor"
+            // Excerpt of the words, not the markdown (`# Lasagne`, `_4 personen_`).
+            "${MemoryMarkdown.toPlainText(rawText).replace('\n', ' ').take(44)} · $dateAnchor"
         }
     }
 
