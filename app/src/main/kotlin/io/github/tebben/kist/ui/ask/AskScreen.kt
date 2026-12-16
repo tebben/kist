@@ -53,7 +53,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.tebben.kist.core.engine.TimeQuestion
+import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.ui.components.MemoryCardView
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
 import io.github.tebben.kist.core.model.AskResult
 import io.github.tebben.kist.core.model.SourceCitation
 import io.github.tebben.kist.core.model.Space
@@ -89,7 +92,9 @@ fun AskScreen(
     /** Clears the active conversation so the next question starts fresh. */
     onNewConversation: () -> Unit = {},
     /** Saves answer number `index` (0-based) as a normal memory. */
-    onSaveAnswer: (Int) -> Unit = {}
+    onSaveAnswer: (Int) -> Unit = {},
+    /** Full memories for the sources drawer, so they render as the same slots as Stream and Vault. */
+    loadSourceRecords: suspend (List<Long>) -> List<MemoryRecord> = { emptyList() }
 ) {
     val colors = LocalKistColors.current
     val listState = rememberLazyListState()
@@ -135,7 +140,8 @@ fun AskScreen(
                         savedAs = item.savedAs,
                         onSave = { onSaveAnswer(index) },
                         onClickCitation = onClickCitation,
-                        resolveMediaFile = resolveMediaFile
+                        resolveMediaFile = resolveMediaFile,
+                        loadSourceRecords = loadSourceRecords
                     )
                 }
             }
@@ -155,10 +161,10 @@ fun AskScreen(
                             // Streamed answer: words appear as Gemma writes them; citations become links
                             // once the reply is complete.
                             if (pending.partialAnswer.isNotBlank()) {
-                                CitedAnswerText(
-                                    answer = pending.partialAnswer,
-                                    citations = emptyList(),
-                                    onClickCitation = {}
+                                Text(
+                                    text = CitationText.withoutStamps(pending.partialAnswer),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.ink
                                 )
                             }
                             PendingStepTimeline(pending = pending)
@@ -340,21 +346,24 @@ private fun TurnLabel(text: String, led: Color?, blinking: Boolean = false) {
 private fun AnswerBody(
     result: AskResult,
     steps: List<AskStep>,
+    /** Q01, Q02…: leads the footer, before the step timings. */
     index: Int,
     savedAs: String?,
     onSave: () -> Unit,
     onClickCitation: (Long) -> Unit,
-    resolveMediaFile: (String?) -> File?
+    resolveMediaFile: (String?) -> File?,
+    loadSourceRecords: suspend (List<Long>) -> List<MemoryRecord>
 ) {
     val colors = LocalKistColors.current
     Column(
         modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        CitedAnswerText(
-            answer = result.answer,
-            citations = result.citations,
-            onClickCitation = onClickCitation
+        // Stamps leave the sentence; the sources row under the answer names the cited memories.
+        Text(
+            text = CitationText.withoutStamps(result.answer),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.ink
         )
         if (result.usedDateMath) {
             Box(
@@ -376,25 +385,12 @@ private fun AnswerBody(
 
     if (result.citations.isNotEmpty()) {
         HorizontalDivider(thickness = 1.dp, color = colors.border)
-        Text(
-            text = "SOURCES · ${result.citations.size}",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted,
-            modifier = Modifier.padding(start = KistSpacing.cardPadH, end = KistSpacing.cardPadH, top = 10.dp, bottom = 2.dp)
+        SourcesDrawer(
+            result = result,
+            onClickCitation = onClickCitation,
+            resolveMediaFile = resolveMediaFile,
+            loadSourceRecords = loadSourceRecords
         )
-        // A capture date only helps for a time question about an undated memory, or to tell apart
-        // sources with the same title. Tapping a source still opens every date in the inspector.
-        val titles = result.citations.map { it.title.trim().lowercase() }
-        val sameTitles = titles.size != titles.distinct().size
-        val timeQuestion = TimeQuestion.isAboutTime(result.question)
-        result.citations.forEach { cite ->
-            EvidenceRow(
-                citation = cite,
-                showDate = sameTitles || (timeQuestion && !TimeQuestion.hasOwnDate(cite.title)),
-                mediaFile = resolveMediaFile(cite.mediaRelPath),
-                onClick = { onClickCitation(cite.memoryId) }
-            )
-        }
     }
 
     HorizontalDivider(thickness = 1.dp, color = colors.border)
@@ -406,15 +402,98 @@ private fun AnswerBody(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AskTimingFooter(steps, modifier = Modifier.weight(1f))
+        AskTimingFooter(steps, modifier = Modifier.weight(1f), lead = "Q%02d".format(index))
         SaveKey(savedAs = savedAs, onSave = onSave)
+    }
+}
+
+/**
+ * Closed by default: one `SOURCES MEM·011 012 013 +2 ▾` row. Open, it lists the cited memories as the same K.01 slots
+ * Stream and Vault use (falling back to a compact row until the full memory has loaded).
+ */
+@Composable
+private fun SourcesDrawer(
+    result: AskResult,
+    onClickCitation: (Long) -> Unit,
+    resolveMediaFile: (String?) -> File?,
+    loadSourceRecords: suspend (List<Long>) -> List<MemoryRecord>,
+    initiallyOpen: Boolean = false
+) {
+    val colors = LocalKistColors.current
+    var open by rememberSaveable(result.question, result.answer) { mutableStateOf(initiallyOpen) }
+    val ids = result.citations.map { it.memoryId }
+    val records by produceState<Map<Long, MemoryRecord>>(emptyMap(), open, ids) {
+        if (open) value = runCatching { loadSourceRecords(ids) }.getOrDefault(emptyList()).associateBy { it.raw.id }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { open = !open }
+            .padding(horizontal = KistSpacing.cardPadH, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (result.citations.size == 1) "SOURCE" else "SOURCES",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = SourceCodes.summary(result.citations.map { it.memoryCode }),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ask,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
         Text(
-            text = "Q%02d".format(index),
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 10.dp)
+            text = if (open) "▴" else "▾",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.muted
         )
+    }
+    if (open) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            result.citations.forEach { cite ->
+                val record = records[cite.memoryId]
+                if (record != null) {
+                    MemoryCardView(
+                        record = record,
+                        mediaFile = resolveMediaFile(record.raw.mediaRelPath),
+                        showTags = false,
+                        onClick = { onClickCitation(cite.memoryId) }
+                    )
+                } else {
+                    EvidenceRow(
+                        citation = cite,
+                        showDate = false,
+                        mediaFile = resolveMediaFile(cite.mediaRelPath),
+                        onClick = { onClickCitation(cite.memoryId) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** `MEM·011 012 013 +2`: the first code in full, then only the numbers, at most [MAX_CODES]. */
+internal object SourceCodes {
+    const val MAX_CODES = 3
+
+    fun summary(codes: List<String>): String {
+        if (codes.isEmpty()) return ""
+        val shown = codes.take(MAX_CODES).mapIndexed { i, code -> if (i == 0) code else code.substringAfterLast('·') }
+        val more = codes.size - MAX_CODES
+        return shown.joinToString(" ") + if (more > 0) " +$more" else ""
     }
 }
 

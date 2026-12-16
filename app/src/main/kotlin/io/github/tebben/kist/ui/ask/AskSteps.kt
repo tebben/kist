@@ -19,6 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.engine.AskProgress
 import io.github.tebben.kist.core.engine.ConversationTurn
@@ -160,15 +163,23 @@ private fun StepRow(glyph: String, label: String, trailing: String, accent: Colo
     }
 }
 
-/** Compact `SEARCH 0,4 s · MODEL LOAD 6,0 s · ANSWER 8,9 s` footer for a finished reply. */
+/** Compact `Q01 · SEARCH 0,4 s · MODEL LOAD 6,0 s · ANSWER 8,9 s` footer for a finished reply. */
 @Composable
-fun AskTimingFooter(steps: List<AskStep>, modifier: Modifier = Modifier) {
-    if (steps.isEmpty()) return
+fun AskTimingFooter(steps: List<AskStep>, modifier: Modifier = Modifier, lead: String? = null) {
     val colors = LocalKistColors.current
+    val timings = steps.map { step ->
+        "${footerLabel(step.progress)} ${EuropeanFormat.formatSeconds(step.durationMs ?: 0L)}"
+    }
+    val text = buildAnnotatedString {
+        if (lead != null) {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(lead) }
+            if (timings.isNotEmpty()) append(" · ")
+        }
+        append(timings.joinToString(" · "))
+    }
+    if (text.isEmpty()) return
     Text(
-        text = steps.joinToString(" · ") { step ->
-            "${footerLabel(step.progress)} ${EuropeanFormat.formatSeconds(step.durationMs ?: 0L)}"
-        },
+        text = text,
         style = MaterialTheme.typography.labelSmall,
         color = colors.muted,
         modifier = modifier
