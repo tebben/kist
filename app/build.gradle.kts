@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.roborazzi)
+    alias(libs.plugins.baselineprofile)
 }
 
 android {
@@ -23,6 +24,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-dev"
+            buildConfigField("boolean", "APP_LOCK_DEFAULT", "false")
             // LiteRT-LM ships only arm64-v8a and x86_64 libraries, so the 32-bit ABIs were dead weight
             // (about 50 MB of ONNX Runtime). x86_64 stays here for emulators. (AGP unions build-type and
             // defaultConfig ABI filters, so each build type sets its own list.)
@@ -31,6 +33,7 @@ android {
         release {
             // The daily "Kist" only runs on the phone; x86_64 is kept in debug for emulators.
             ndk { abiFilters += "arm64-v8a" }
+            buildConfigField("boolean", "APP_LOCK_DEFAULT", "true")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -47,7 +50,7 @@ android {
 
     buildFeatures {
         compose = true
-        // BuildConfig.DEBUG picks the App lock default (on in release "Kist", off in debug "Kist Dev").
+        // APP_LOCK_DEFAULT: App lock on in release "Kist", off in debug "Kist Dev" and the profiling build.
         buildConfig = true
     }
 
@@ -59,6 +62,28 @@ android {
 
 kotlin {
     jvmToolchain(21)
+}
+
+// Baseline profile: `just baseline-profile` with the phone connected runs :baselineprofile and writes
+// src/release/generated/baselineProfiles/baseline-prof.txt, which ships in the release APK.
+baselineProfile {
+    // Generate on demand only; a normal release build never needs a device.
+    automaticGenerationDuringBuild = false
+}
+
+androidComponents {
+    // The profile build types the plugin adds (nonMinifiedRelease, benchmarkRelease) install as their own app
+    // with an empty vault and App lock off, so profiling never touches the daily "Kist" or stops at the lock.
+    onVariants(selector().withBuildType("nonMinifiedRelease")) { it.profileOnlyApp() }
+    onVariants(selector().withBuildType("benchmarkRelease")) { it.profileOnlyApp() }
+}
+
+fun com.android.build.api.variant.ApplicationVariant.profileOnlyApp() {
+    applicationId.set("io.github.tebben.kist.benchmark")
+    buildConfigFields?.put(
+        "APP_LOCK_DEFAULT",
+        com.android.build.api.variant.BuildConfigField("boolean", "false", "profiling build")
+    )
 }
 
 composeCompiler {
@@ -90,6 +115,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    // Installs the baseline profile on sideloaded installs (no Play Store to do it).
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

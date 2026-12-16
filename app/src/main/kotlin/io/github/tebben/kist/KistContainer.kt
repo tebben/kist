@@ -152,7 +152,7 @@ class KistContainer(context: Context) {
     /** Backlog "App Lock": on by default in the release "Kist", off in the debug "Kist Dev" so ADB testing stays easy. */
     val appLock = AppLock(
         prefs = appContext.getSharedPreferences(AppLock.PREFS_NAME, Context.MODE_PRIVATE),
-        defaultEnabled = !BuildConfig.DEBUG,
+        defaultEnabled = BuildConfig.APP_LOCK_DEFAULT,
         isDeviceSecure = { DeviceAuth.isDeviceSecure(appContext) }
     )
 

@@ -160,6 +160,21 @@ The rules that keep your real data safe:
 
 To save a model download, you can also put the model file in the phone's Downloads folder once and tap **Import file** on that model in each app's Local Engine sheet instead of downloading it twice.
 
+### Faster start-up: baseline profile
+
+A baseline profile tells Android which code to compile ahead of time, so cold start and the first scroll are
+faster. It has to be recorded on the phone (there is no emulator in the cloud):
+
+```bash
+just baseline-profile   # phone connected over ADB, screen unlocked
+```
+
+This installs a separate profiling app (`io.github.tebben.kist.benchmark`, its own empty vault, App lock off),
+saves a few test notes, opens Stream, Vault and Ask, and writes
+`app/src/release/generated/baselineProfiles/baseline-prof.txt`. Commit that file; the next release build ships
+it and `profileinstaller` applies it on install. Uninstall the profiling app afterwards with
+`adb uninstall io.github.tebben.kist.benchmark`. Re-record after big UI changes.
+
 ### Switching from an older install
 
 Before Kist Dev got its own package name, debug builds installed as `io.github.tebben.kist` too, and Android would not update a debug-signed install with your release key (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`). If the Kist on your phone is such an install, pick one of these once:
