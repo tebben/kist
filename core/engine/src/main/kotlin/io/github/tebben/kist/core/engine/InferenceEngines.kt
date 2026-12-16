@@ -185,7 +185,7 @@ object ModelCatalog {
             license = "Apache 2.0",
             details = "Reads text in receipts, screenshots, and documents; spots image types.",
             status = ModelStatus.NOT_DOWNLOADED,
-            memoryTier = ModelMemoryTier.HEAVY,
+            memoryTier = ModelMemoryTier.WARM,
             requiresHfToken = false,
             recommendationBadge = "RECOMMENDED",
             isRuntimeWired = true,

@@ -1,7 +1,7 @@
 # ADR 0004 — Model Storage, RAM Lifecycle, & Verified Offline/HF Delivery
 
 - **Date:** 2026-12-16
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-16: PaddleOCR moved to the warm tier)
 
 ## Context
 
@@ -20,8 +20,9 @@ Three constraints govern how Kist stores, loads, and acquires these weights:
    - Store all installed model artifacts and a lightweight atomic `manifest.json` (parsed/written via Android's built-in `org.json`) inside app-private `filesDir/models/<modelId>/`, completely separated from `raw_memories` and `filesDir/media/`.
    - Deletion of a model directory never touches vault memories or media.
 2. **Two-Tier Lifecycle Discipline (`DefaultModelLifecycleManager` in `:core:engine`):**
-   - **Warm tier (`WARM`):** Lightweight embeddings (`EmbeddingGemma 300M`) stay resident across queries and heavy swaps unless `MemoryPressureLevel.CRITICAL` fires.
-   - **Heavy tier (`HEAVY`):** `LLM_VISION` (`Gemma 4 E2B/E4B`) and `OCR` (`PaddleOCR Mobile`) are mutually exclusive—loading any heavy model unloads all other loaded heavy models and any model sharing the same `ModelRole`.
+   - **Warm tier (`WARM`):** Lightweight weights (`EmbeddingGemma 300M`, `PaddleOCR Mobile`) stay resident across queries and next to a loaded VLM unless `MemoryPressureLevel.CRITICAL` fires.
+   - **Heavy tier (`HEAVY`):** `LLM_VISION` bundles (`Gemma 4 E2B/E4B`) are mutually exclusive—loading any heavy model unloads all other loaded heavy models and any model sharing the same `ModelRole`.
+   - **Amendment (2026-12-16):** PaddleOCR was originally `HEAVY`, which made it swap out Gemma on every enrichment batch (multi-second VLM reloads). Its ~21 MB weights (low hundreds of MB resident) fit comfortably beside a Gemma bundle on 12 GB, so it now lives in the warm tier.
    - **Idle Eviction & OS Memory Trim:** Heavy models automatically unload after a 2-minute idle timeout (`120_000 ms`, reset by `touchModel()`). `KistApplication.onTrimMemory` / `onLowMemory` maps OS trim signals to `BACKGROUND` / `MODERATE` (unload heavy) and `CRITICAL` (unload all).
 3. **Zero-Dependency Verified Downloads & SAF Sideloading (`:core:data`):**
    - **SAF Sideload (`OpenMultipleDocuments` with `*/*`):** Android's document picker lacks MIME definitions for `.litertlm` / `.onnx`, so `*/*` ensures files remain selectable while `ModelArtifactMatcher` validates basenames/extensions before streaming to `.part` files, computing `SHA-256`, and atomically promoting them.

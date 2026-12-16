@@ -37,7 +37,7 @@ class OnnxPaddleOcrEngine(
 
     override val modelId: String = ModelCatalog.PADDLE_OCR_ID
     override val role: ModelRole = ModelRole.OCR
-    override val memoryTier: ModelMemoryTier = ModelMemoryTier.HEAVY
+    override val memoryTier: ModelMemoryTier = ModelMemoryTier.WARM
 
     @Volatile
     override var isLoaded: Boolean = false
