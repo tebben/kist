@@ -5,15 +5,13 @@ Full visual token table lives in [docs/design/field-index.md](../design/field-in
 ## Visual Rules
 
 1. **Uniform `1.dp` Hairline Borders Only:** Never add thick colored left-border stripes (`3–4.dp`) on cards. Identify Spaces cleanly using a small `6.dp` colored square/dot + uppercase monospace Space label inside the card header row.
-2. **Balanced Instrument Density:** Target clean, breathable rhythm (`18.dp` screen margin, `10.dp` card list spacing, `14.dp`/`12.dp` card padding, `8–10.dp` card corner radius).
-3. **Card Silhouettes by Memory Type:**
-   - **Photo (`MemoryKind.PHOTO`):** Contact-sheet image crop + stamped monospace EXIF row (`MEM·014 · 2026-07-14 20:15 · NAPOLI, IT`).
-   - **Receipt (`MemoryKind.RECEIPT`):** Tabular monospace line (`COOLBLUE — AEG SX74HY21CE` / `€ 649,00`), warranty metadata, and perforated sawtooth bottom edge.
-   - **Fact (`MemoryKind.FACT`):** Ruled header line (`MEM·008 · FACT · 2026-02-08`) with crisp body copy.
-4. **Navigation Structure:**
-   - **3-Tab Bottom Nav ONLY:** `Stream`, `Vault`, `Ask`.
-   - **Top-Bar Hardware Pill:** `● LOCAL · GEMMA 4` (or active model status) opens the full-height **Local Engine** sheet.
-   - **Ask Transcript (ADR 0011):** Right-aligned hairline query slips (`YOU · HH:mm`) and full-width Kist reply panels (`KIST · <MODEL>` + status LED) holding grounded answer text with monospace `[MEM·XXX]` stamps, tappable evidence rows (`↗`), step timings, and the live step timeline while working. Never render WhatsApp-style rounded chat bubbles, avatars, or typing dots.
+2. **K.01 Density (ADR 0012):** `12.dp` screen margin, `6.dp` slot gaps, `12.dp`/`10.dp` padding, `3–5.dp` slot corners, `8.dp` keys, `10.dp` panel display.
+3. **Colour = Function (ADR 0012):** orange `signal` capture/write + working, yellow `find` search, blue `ask` recall + citations, green `ledGreen` engine ready, red `danger` delete only. Never use a function colour for decoration.
+4. **Memory Slots:** `MEM` + number column (one size), hairline, all-caps meta line (`■ INBOX  3D AGO · PHOTO`), max 3 text lines, thumbnail / file tile on the right. Receipts keep the sawtooth edge, tickets the notched stub. Relative dates only up to 4 weeks, then `YYYY-MM-DD`.
+5. **Navigation Structure:**
+   - **3-Key Keybed ONLY:** `Stream`, `Vault`, `Ask`; the active key fills with its function colour.
+   - **Display Header:** strip or panel (user setting) with the engine LED; tapping it opens the full-height **Local Engine** sheet; it shows the level meter while anything processes.
+   - **Ask Transcript (ADR 0011):** Right-aligned filled blue query slips (`YOU · HH:mm`) and full-width Kist reply panels (`KIST · <MODEL>` + status LED) holding grounded answer text with monospace `[MEM·XXX]` stamps, tappable evidence rows (`↗`), step timings, and the live step timeline while working. Never render WhatsApp-style rounded chat bubbles, avatars, or typing dots.
 
 ## v1 Scope & Formatting Rules
 
