@@ -28,6 +28,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.MainActivity
+import io.github.tebben.kist.core.engine.SummaryLanguage
 import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
@@ -37,6 +38,7 @@ import io.github.tebben.kist.lock.LockScreen
 import io.github.tebben.kist.lock.LockTimeout
 import io.github.tebben.kist.ui.engine.AppLockCard
 import io.github.tebben.kist.ui.engine.ModelSpecCard
+import io.github.tebben.kist.ui.engine.SummaryLanguageCard
 import io.github.tebben.kist.ui.stream.StreamScreen
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.KistTheme
@@ -185,6 +187,19 @@ open class ComponentScreenshotTest {
                 onSetEnabled = {},
                 onSetTimeout = {}
             )
+        }
+    }
+
+    @Test
+    fun summaryLanguageSettings() = render("16_summary_language_card") {
+        val colors = LocalKistColors.current
+        Column(
+            modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SummaryLanguage.entries.forEach { language ->
+                SummaryLanguageCard(language = language, onSelect = {})
+            }
         }
     }
 
