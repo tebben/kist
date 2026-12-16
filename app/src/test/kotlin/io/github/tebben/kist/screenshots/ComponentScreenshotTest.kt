@@ -1,0 +1,171 @@
+package io.github.tebben.kist.screenshots
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.tebben.kist.KistApplication
+import io.github.tebben.kist.MainActivity
+import io.github.tebben.kist.core.model.LocalModelInfo
+import io.github.tebben.kist.core.model.ModelRole
+import io.github.tebben.kist.core.model.ModelStatus
+import io.github.tebben.kist.core.model.ModelTransferProgress
+import io.github.tebben.kist.ui.engine.ModelSpecCard
+import io.github.tebben.kist.ui.stream.StreamScreen
+import io.github.tebben.kist.ui.theme.KistSpacing
+import io.github.tebben.kist.ui.theme.KistTheme
+import io.github.tebben.kist.ui.theme.LocalKistColors
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Focused states that are hard to reach from a fresh install: model actions, attachments, processing cards. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+open class ComponentScreenshotTest {
+
+    @get:Rule
+    val composeRule = createEmptyComposeRule()
+
+    protected open val theme: String = "light"
+
+    private val app: KistApplication get() = ApplicationProvider.getApplicationContext()
+
+    private fun shot(name: String) {
+        composeRule.mainClock.advanceTimeBy(1_500)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/$theme/$name.png")
+    }
+
+    private fun render(name: String, content: @Composable () -> Unit) {
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { it.setContent { KistTheme { content() } } }
+            shot(name)
+        }
+    }
+
+    @Test
+    fun modelActionStates() = render("10_model_actions") {
+        val colors = LocalKistColors.current
+        Column(
+            modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("MODEL ACTION STATES", style = MaterialTheme.typography.labelMedium, color = colors.muted)
+            listOf(
+                model("EmbeddingGemma 300M", ModelRole.EMBEDDING, ModelStatus.NOT_DOWNLOADED, badge = "RECOMMENDED"),
+                model(
+                    "PaddleOCR Mobile", ModelRole.OCR, ModelStatus.DOWNLOADING,
+                    progress = ModelTransferProgress(9_000_000, 21_400_000, "det.onnx", 1, 3)
+                ),
+                model("Gemma 4 E2B", ModelRole.LLM_VISION, ModelStatus.DOWNLOADED, selected = true),
+                model("Gemma 4 E4B", ModelRole.LLM_VISION, ModelStatus.ACTIVE, selected = true, badge = "MAX QUALITY")
+            ).forEach { info ->
+                ModelSpecCard(info, {}, {}, {}, {}, {}, {}, {})
+            }
+        }
+    }
+
+    @Test
+    fun composerWithAttachment() {
+        val image = File(app.cacheDir, "IMG_20261216_1412.png")
+        image.outputStream().use { sampleBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        Robolectric.setupContentProvider(TestAttachmentProvider::class.java, TestAttachmentProvider.AUTHORITY)
+        val uri = Uri.parse("content://${TestAttachmentProvider.AUTHORITY}/${image.name}")
+        render("11_composer_attachment") {
+            StreamScreen(
+                memories = emptyList(),
+                draftText = "Train ticket to Leiden",
+                draftMediaUri = uri,
+                enginePillLabel = "LOCAL · FALLBACK",
+                isEngineDownloading = false,
+                hasActiveEngine = false,
+                onDraftTextChange = {},
+                onDraftMediaChange = {},
+                onSubmitCapture = {},
+                onSelectMemory = {},
+                onOpenMedia = {},
+                onOpenEngine = {},
+                resolveMediaFile = { null }
+            )
+        }
+    }
+
+    @Test
+    fun streamWhileProcessing() {
+        runBlocking {
+            val repo = app.container.repository
+            repo.captureQuickMemory("Wifi password at the cabin in Ommen: forest-otter-42", scheduleAsyncEnrichment = false)
+                ?.let { repo.enrichMemory(it.raw.id) }
+            repo.captureQuickMemory("Paid € 34,50 for the new bike lights at Halfords", scheduleAsyncEnrichment = false)
+                ?.let { repo.enrichMemory(it.raw.id) }
+            // Left un-enriched: these stay PENDING, so the cards show their processing state.
+            repo.captureQuickMemory("Parking at P+R Hoornwijck, level 3, row F", scheduleAsyncEnrichment = false)
+            repo.captureQuickMemory("Kees's birthday is 2027-03-04, likes single malt", scheduleAsyncEnrichment = false)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { shot("12_stream_processing") }
+    }
+
+    private fun model(
+        name: String,
+        role: ModelRole,
+        status: ModelStatus,
+        selected: Boolean = false,
+        badge: String? = null,
+        progress: ModelTransferProgress? = null
+    ) = LocalModelInfo(
+        id = name,
+        displayName = name,
+        role = role,
+        runtimeLabel = if (role == ModelRole.LLM_VISION) "LiteRT-LM" else "ONNX",
+        sizeBytes = if (role == ModelRole.LLM_VISION) 2_600_000_000 else 216_000_000,
+        license = "Apache 2.0",
+        details = "On-device model for ${role.name.lowercase().replace('_', ' ')}.",
+        status = status,
+        isSelectedForRole = selected,
+        recommendationBadge = badge,
+        transferProgress = progress,
+        isRuntimeWired = true
+    )
+
+    private fun sampleBitmap(): Bitmap {
+        val bmp = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(Color.rgb(36, 74, 120))
+        val paint = Paint().apply { color = Color.rgb(232, 76, 30) }
+        canvas.drawRect(40f, 120f, 280f, 200f, paint)
+        paint.color = Color.WHITE
+        canvas.drawCircle(160f, 70f, 30f, paint)
+        return bmp
+    }
+}
+
+@Config(qualifiers = "+night")
+class DarkComponentScreenshotTest : ComponentScreenshotTest() {
+    override val theme: String = "dark"
+}
