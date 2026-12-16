@@ -5,6 +5,7 @@ import io.github.tebben.kist.core.data.EnrichmentQueue
 import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.data.MediaStoreManager
+import io.github.tebben.kist.core.data.SummaryLanguageSetting
 import io.github.tebben.kist.core.data.models.HuggingFaceModelDownloader
 import io.github.tebben.kist.core.data.models.LiteRtLmEngine
 import io.github.tebben.kist.core.data.models.MemoryTrimMapper
@@ -24,6 +25,7 @@ import io.github.tebben.kist.core.engine.ManagedModelRuntime
 import io.github.tebben.kist.core.engine.MemoryLlmEnricher
 import io.github.tebben.kist.core.engine.ModelCatalog
 import io.github.tebben.kist.core.engine.OcrEngine
+import io.github.tebben.kist.core.engine.SemanticEchoGuard
 import io.github.tebben.kist.core.engine.StubLlmEngine
 import io.github.tebben.kist.core.engine.StubManagedModelRuntime
 import io.github.tebben.kist.core.engine.StubOcrEngine
@@ -122,10 +124,18 @@ class KistContainer(context: Context) {
 
     val spaceClassifier = EmbeddingSpaceClassifier(embeddingEngine)
 
+    /** Local Engine "Summary language": English (default), Auto, or Dutch for captions, summaries and tags. */
+    val summaryLanguage = SummaryLanguageSetting(appContext)
+
     /** Gemma 4 caption/summary/tag/Space pass; inert until a LiteRT-LM bundle is installed & selected. */
     val llmEnricher = MemoryLlmEnricher(
         acquireEngine = { llmEngine.acquirePrimary() },
-        isEngineAvailable = { llmEngine.hasSelectedPrimary }
+        isEngineAvailable = { llmEngine.hasSelectedPrimary },
+        summaryLanguage = { summaryLanguage.current },
+        // Only EmbeddingGemma vectors carry meaning across languages; the hash fallback would misjudge echoes.
+        semanticEcho = SemanticEchoGuard(
+            embed = { text -> embeddingEngine.embedDocument(text).takeIf { onnxEmbeddingEngine.isReady } }
+        )
     )
 
     val repository = KistRepository(

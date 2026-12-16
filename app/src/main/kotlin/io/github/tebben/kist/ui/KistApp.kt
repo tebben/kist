@@ -244,6 +244,7 @@ fun KistApp(
     val isEngineDownloading = models.any { it.status == ModelStatus.DOWNLOADING }
     val hasActiveEngine = models.any { it.status == ModelStatus.ACTIVE }
     val enrichmentMode by container.enrichmentQueue.mode.collectAsStateWithLifecycle()
+    val summaryLanguage by container.summaryLanguage.language.collectAsStateWithLifecycle()
     val isEnrichingNow by container.enrichmentQueue.isEnrichingNow.collectAsStateWithLifecycle()
     val heavyQueueState by container.enrichmentQueue.heavyQueueState
         .collectAsStateWithLifecycle(initialValue = HeavyQueueState.IDLE)
@@ -623,6 +624,8 @@ fun KistApp(
             ),
             onSelectEnrichmentMode = { mode -> container.enrichmentQueue.setMode(mode) },
             onEnrichPending = { container.enrichmentQueue.enrichPendingNow() },
+            summaryLanguage = summaryLanguage,
+            onSelectSummaryLanguage = container.summaryLanguage::set,
             onDownloadModel = { modelId -> container.modelManager.startDownload(modelId) },
             onImportModelFiles = { modelId, uris -> container.modelManager.startSafImport(modelId, uris) },
             onCancelTransfer = { modelId -> container.modelManager.cancelTransfer(modelId) },
