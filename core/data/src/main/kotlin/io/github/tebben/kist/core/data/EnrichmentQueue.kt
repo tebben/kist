@@ -106,7 +106,7 @@ class EnrichmentQueue(
         else -> HeavyQueueState.QUEUED
     }
 
-    private companion object {
+    companion object {
         const val PREFS_NAME = "kist_enrichment_queue"
         const val KEY_HEAVY_MODE = "heavy_enrichment_mode"
     }

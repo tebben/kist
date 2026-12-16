@@ -3,6 +3,8 @@ package io.github.tebben.kist.ui
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -77,6 +79,9 @@ import io.github.tebben.kist.ui.components.MemoryInspectorSheet
 import io.github.tebben.kist.ui.components.StreamGlyph
 import io.github.tebben.kist.ui.components.VaultGlyph
 import io.github.tebben.kist.ui.engine.AppLockCard
+import io.github.tebben.kist.ui.engine.BackupCard
+import io.github.tebben.kist.ui.engine.BackupDialogs
+import io.github.tebben.kist.ui.engine.BackupUiState
 import io.github.tebben.kist.ui.components.SectionHeader
 import io.github.tebben.kist.ui.engine.EnrichmentQueueUiState
 import io.github.tebben.kist.ui.engine.LocalEngineSheet
@@ -90,9 +95,9 @@ import java.time.LocalDate
 
 private const val PENDING_POLL_MS = 1_500L
 private const val VAULT_SEARCH_DEBOUNCE_MS = 180L
-private const val UI_PREFS = "kist_ui"
-private const val KEY_REINDEX_BANNER_DISMISSED = "reindex_banner_dismissed_v4"
-private const val KEY_HEADER_STYLE = "header_style"
+internal const val UI_PREFS = "kist_ui"
+internal const val KEY_REINDEX_BANNER_DISMISSED = "reindex_banner_dismissed_v4"
+internal const val KEY_HEADER_STYLE = "header_style"
 
 enum class KistTab(val label: String) {
     STREAM("Stream"),
@@ -223,6 +228,13 @@ fun KistApp(
     var pendingAsk by remember { mutableStateOf<PendingAsk?>(null) }
 
     var showEngineSheet by remember { mutableStateOf(false) }
+    val backupState by container.backupController.state.collectAsState()
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri -> container.backupController.onExportTargetPicked(uri) }
+    val backupRestoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> container.backupController.onRestoreFilePicked(uri) }
     var isReindexing by remember { mutableStateOf(false) }
     var inspectedMemory by remember { mutableStateOf<MemoryRecord?>(null) }
     var viewerMemory by remember { mutableStateOf<MemoryRecord?>(null) }
@@ -674,9 +686,41 @@ fun KistApp(
                     onSetEnabled = container.appLock::setEnabled,
                     onSetTimeout = container.appLock::setTimeout
                 )
+            },
+            backupSection = {
+                val lastBackup by container.backupController.lastBackup.collectAsState()
+                SectionHeader(
+                    number = "09",
+                    title = "BACKUP",
+                    led = when {
+                        backupState is BackupUiState.Working -> LocalKistColors.current.signal
+                        lastBackup != null -> LocalKistColors.current.ledGreen
+                        else -> LocalKistColors.current.muted
+                    },
+                    tag = "ENCRYPTED"
+                )
+                BackupCard(
+                    lastBackup = lastBackup,
+                    busy = backupState is BackupUiState.Working,
+                    onExport = container.backupController::startExport,
+                    onRestore = { backupRestoreLauncher.launch(arrayOf("*/*")) }
+                )
             }
         )
     }
+
+    // Outside the sheet so progress and results stay visible if Local Engine is closed mid-backup.
+    BackupDialogs(
+        state = backupState,
+        onExportPassphrase = { passphrase, includeLocation ->
+            container.backupController.setExportPassphrase(passphrase, includeLocation)
+            backupExportLauncher.launch(container.backupController.suggestedFileName)
+        },
+        onRestorePassphrase = container.backupController::unlockRestore,
+        onConfirmRestore = container.backupController::confirmRestore,
+        onDismiss = container.backupController::dismiss,
+        currentAppId = context.packageName
+    )
 
     inspectedMemory?.let { record ->
         MemoryInspectorSheet(

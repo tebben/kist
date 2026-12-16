@@ -5,6 +5,7 @@ import io.github.tebben.kist.core.data.EnrichmentQueue
 import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.data.MediaStoreManager
+import io.github.tebben.kist.core.data.VaultBackupManager
 import io.github.tebben.kist.core.data.models.HuggingFaceModelDownloader
 import io.github.tebben.kist.core.data.models.LiteRtLmEngine
 import io.github.tebben.kist.core.data.models.MemoryTrimMapper
@@ -31,6 +32,10 @@ import io.github.tebben.kist.core.model.MemoryPressureLevel
 import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.lock.AppLock
 import io.github.tebben.kist.lock.DeviceAuth
+import io.github.tebben.kist.ui.KEY_HEADER_STYLE
+import io.github.tebben.kist.ui.KEY_REINDEX_BANNER_DISMISSED
+import io.github.tebben.kist.ui.UI_PREFS
+import io.github.tebben.kist.ui.engine.BackupController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,6 +51,20 @@ class KistContainer(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val dbHelper = KistDatabaseHelper(appContext)
+
+    /**
+     * Roadmap 4.2: encrypted vault export / restore. Only display and queue preferences travel; the app-lock
+     * setting and the Hugging Face token stay on this phone.
+     */
+    val backupManager = VaultBackupManager(
+        context = appContext,
+        dbHelper = dbHelper,
+        settingsAllowlist = mapOf(
+            UI_PREFS to setOf(KEY_HEADER_STYLE),
+            EnrichmentQueue.PREFS_NAME to setOf(EnrichmentQueue.KEY_HEAVY_MODE)
+        ),
+        appVersion = BuildConfig.VERSION_NAME
+    ).also { it.cleanUpLeftovers() }
     val mediaManager = MediaStoreManager(appContext)
 
     val heuristicEmbeddingEngine = LocalHeuristicEmbeddingEngine()
@@ -151,6 +170,18 @@ class KistContainer(context: Context) {
         prefs = appContext.getSharedPreferences(AppLock.PREFS_NAME, Context.MODE_PRIVATE),
         defaultEnabled = !BuildConfig.DEBUG,
         isDeviceSecure = { DeviceAuth.isDeviceSecure(appContext) }
+    )
+
+    /** Export / restore runs on [appScope] so closing Local Engine does not stop it. */
+    val backupController = BackupController(
+        context = appContext,
+        manager = backupManager,
+        scope = appScope,
+        onBeforeRestart = {
+            // A restored vault may need re-detection again, so bring the re-index banner back.
+            appContext.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_REINDEX_BANNER_DISMISSED).commit()
+        }
     )
 
     val recallPipeline = HybridRecallPipeline(

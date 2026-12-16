@@ -16,7 +16,7 @@ Full visual token table lives in [docs/design/field-index.md](../design/field-in
 ## v1 Scope & Formatting Rules
 
 - **NO voice/microphone button** anywhere in v1 (hold-to-talk is explicitly out of scope).
-- **NO cloud backup/sync UI** anywhere in v1 (Proton / one-way export is out of scope for v1).
+- **NO cloud backup/sync UI** anywhere in v1. The encrypted backup file (Local Engine → Backup, ADR 0013) is a local export the user saves through the system picker; Kist never talks to a cloud service or syncs.
 - **European & Metric Standards Everywhere:**
   - Dates: ISO 8601 (`YYYY-MM-DD`, e.g., `2026-12-16`).
   - Times: 24-hour (`HH:mm`, e.g., `20:15`).

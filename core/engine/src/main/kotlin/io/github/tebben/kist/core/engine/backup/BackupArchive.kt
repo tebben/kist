@@ -1,0 +1,232 @@
+package io.github.tebben.kist.core.engine.backup
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.Properties
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipException
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/** What a backup holds, stored as `manifest.properties` inside the encrypted archive. */
+data class BackupManifest(
+    val archiveVersion: Int = ARCHIVE_VERSION,
+    /** `2026-12-16T21:40:00`, the phone's local time when the backup was made. */
+    val createdAtIso: String,
+    /** Package that wrote it, e.g. `io.github.tebben.kist` or `io.github.tebben.kist.debug`. */
+    val sourceAppId: String,
+    val sourceAppVersion: String,
+    /** `PRAGMA user_version` of the database snapshot. */
+    val databaseVersion: Int,
+    val memoryCount: Int,
+    val mediaCount: Int,
+    val mediaBytes: Long,
+    /** False when location was stripped on export (the default); see ADR 0013. */
+    val locationIncluded: Boolean = false
+) {
+    fun toProperties(): Properties = Properties().apply {
+        setProperty("archive_version", archiveVersion.toString())
+        setProperty("created_at", createdAtIso)
+        setProperty("source_app_id", sourceAppId)
+        setProperty("source_app_version", sourceAppVersion)
+        setProperty("database_version", databaseVersion.toString())
+        setProperty("memory_count", memoryCount.toString())
+        setProperty("media_count", mediaCount.toString())
+        setProperty("media_bytes", mediaBytes.toString())
+        setProperty("location_included", locationIncluded.toString())
+    }
+
+    companion object {
+        const val ARCHIVE_VERSION: Int = 1
+
+        fun fromProperties(p: Properties): BackupManifest {
+            fun req(key: String): String = p.getProperty(key) ?: throw BackupException.Corrupt("manifest misses $key")
+            fun int(key: String): Int = req(key).toIntOrNull() ?: throw BackupException.Corrupt("manifest $key is not a number")
+            val version = int("archive_version")
+            if (version > ARCHIVE_VERSION) throw BackupException.UnsupportedVersion(version)
+            return BackupManifest(
+                archiveVersion = version,
+                createdAtIso = req("created_at"),
+                sourceAppId = req("source_app_id"),
+                sourceAppVersion = p.getProperty("source_app_version").orEmpty(),
+                databaseVersion = int("database_version"),
+                memoryCount = int("memory_count"),
+                mediaCount = int("media_count"),
+                mediaBytes = req("media_bytes").toLongOrNull() ?: throw BackupException.Corrupt("manifest media_bytes is not a number"),
+                locationIncluded = p.getProperty("location_included") == "true"
+            )
+        }
+    }
+}
+
+/**
+ * Layout of the plaintext ZIP inside a Kist backup. Entry names are a closed set, so restore can refuse
+ * anything else (no `../`, no absolute paths, no surprise files in the app sandbox).
+ */
+object BackupArchive {
+    const val MANIFEST_ENTRY = "manifest.properties"
+    const val SETTINGS_ENTRY = "settings.properties"
+    const val DATABASE_ENTRY = "db/kist.db"
+    const val MEDIA_PREFIX = "media/"
+
+    private val MEDIA_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,199}")
+
+    /** File-name part of a media entry, or `null` when [entryName] is not a safe `media/<name>` entry. */
+    fun mediaFileName(entryName: String): String? {
+        if (!entryName.startsWith(MEDIA_PREFIX)) return null
+        val name = entryName.removePrefix(MEDIA_PREFIX)
+        return name.takeIf { MEDIA_NAME.matches(it) && ".." !in it }
+    }
+
+    fun isAllowedEntry(entryName: String): Boolean =
+        entryName == MANIFEST_ENTRY || entryName == SETTINGS_ENTRY || entryName == DATABASE_ENTRY ||
+            mediaFileName(entryName) != null
+}
+
+/** Streams a backup archive into [out] (normally an [EncryptedBackupOutputStream]). */
+class BackupArchiveWriter(out: OutputStream) : AutoCloseable {
+    private val zip = ZipOutputStream(out)
+    private val buffer = ByteArray(64 * 1024)
+
+    fun writeManifest(manifest: BackupManifest) = writeProperties(BackupArchive.MANIFEST_ENTRY, manifest.toProperties())
+
+    fun writeSettings(settings: Properties) = writeProperties(BackupArchive.SETTINGS_ENTRY, settings)
+
+    fun writeDatabase(file: File, onBytes: (Long) -> Unit = {}) =
+        writeFile(BackupArchive.DATABASE_ENTRY, file, Deflater.DEFAULT_COMPRESSION, onBytes)
+
+    /**
+     * Media is already compressed (JPEG, PDF); store it to save battery. [name] is the vault file name when
+     * [file] is a temporary (location-stripped) copy.
+     */
+    fun writeMedia(file: File, name: String = file.name, onBytes: (Long) -> Unit = {}) {
+        val entry = BackupArchive.MEDIA_PREFIX + name
+        require(BackupArchive.mediaFileName(entry) != null) { "unsafe media name: $name" }
+        writeFile(entry, file, Deflater.NO_COMPRESSION, onBytes)
+    }
+
+    private fun writeProperties(name: String, props: Properties) {
+        val bytes = ByteArrayOutputStream().also { props.store(it, null) }.toByteArray()
+        zip.setLevel(Deflater.DEFAULT_COMPRESSION)
+        zip.putNextEntry(ZipEntry(name))
+        zip.write(bytes)
+        zip.closeEntry()
+    }
+
+    private fun writeFile(name: String, file: File, level: Int, onBytes: (Long) -> Unit) {
+        zip.setLevel(level)
+        zip.putNextEntry(ZipEntry(name).apply { time = file.lastModified() })
+        file.inputStream().use { input ->
+            while (true) {
+                val n = input.read(buffer)
+                if (n == -1) break
+                zip.write(buffer, 0, n)
+                onBytes(n.toLong())
+            }
+        }
+        zip.closeEntry()
+    }
+
+    override fun close() {
+        zip.close()
+    }
+}
+
+/** A backup unpacked into a staging folder; nothing in the live vault has been touched yet. */
+data class StagedBackup(
+    val manifest: BackupManifest,
+    val settings: Properties,
+    val databaseFile: File,
+    val mediaDir: File,
+    val mediaFiles: Int
+)
+
+/**
+ * Unpacks a decrypted archive into [stagingDir]. Refuses unknown or unsafe entry names, duplicate entries,
+ * and archives without a manifest or database. The caller owns [stagingDir] and deletes it on failure.
+ */
+object BackupArchiveReader {
+
+    fun extract(input: InputStream, stagingDir: File, onBytes: (Long) -> Unit = {}): StagedBackup {
+        val mediaDir = File(stagingDir, "media").apply { mkdirs() }
+        val databaseFile = File(stagingDir, "kist.db")
+        var manifest: BackupManifest? = null
+        var settings = Properties()
+        var sawDatabase = false
+        var mediaFiles = 0
+        val seen = HashSet<String>()
+        val buffer = ByteArray(64 * 1024)
+
+        try {
+            val zip = ZipInputStream(input)
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val name = entry.name
+                if (entry.isDirectory || !BackupArchive.isAllowedEntry(name)) {
+                    throw BackupException.Corrupt("unexpected entry")
+                }
+                if (!seen.add(name)) throw BackupException.Corrupt("duplicate entry")
+                when (name) {
+                    BackupArchive.MANIFEST_ENTRY -> manifest = BackupManifest.fromProperties(readProperties(zip))
+                    BackupArchive.SETTINGS_ENTRY -> settings = readProperties(zip)
+                    BackupArchive.DATABASE_ENTRY -> {
+                        copy(zip, databaseFile, buffer, onBytes)
+                        sawDatabase = true
+                    }
+                    else -> {
+                        val fileName = BackupArchive.mediaFileName(name)!!
+                        copy(zip, File(mediaDir, fileName), buffer, onBytes)
+                        mediaFiles++
+                    }
+                }
+                zip.closeEntry()
+            }
+            // Drain to the end so the encrypted stream authenticates its final chunk.
+            while (input.read(buffer) != -1) Unit
+        } catch (e: BackupException) {
+            throw e
+        } catch (e: ZipException) {
+            throw BackupException.Corrupt("archive is malformed", e)
+        } catch (e: IOException) {
+            val cause = e.cause
+            if (cause is BackupException) throw cause
+            throw e
+        }
+        if (input is EncryptedBackupInputStream && !input.isComplete) throw BackupException.Corrupt("file cut short")
+        val m = manifest ?: throw BackupException.Corrupt("no manifest")
+        if (!sawDatabase) throw BackupException.Corrupt("no database")
+        if (mediaFiles != m.mediaCount) throw BackupException.Corrupt("expected ${m.mediaCount} media files, found $mediaFiles")
+        return StagedBackup(m, settings, databaseFile, mediaDir, mediaFiles)
+    }
+
+    private fun readProperties(zip: ZipInputStream): Properties {
+        // Not readNBytes: that is API 33+ on Android.
+        val out = ByteArrayOutputStream()
+        val chunk = ByteArray(4096)
+        while (true) {
+            val n = zip.read(chunk)
+            if (n == -1) break
+            out.write(chunk, 0, n)
+            if (out.size() > MAX_PROPERTIES_BYTES) throw BackupException.Corrupt("properties too large")
+        }
+        return Properties().apply { load(ByteArrayInputStream(out.toByteArray())) }
+    }
+
+    private fun copy(zip: ZipInputStream, target: File, buffer: ByteArray, onBytes: (Long) -> Unit) {
+        target.outputStream().use { out ->
+            while (true) {
+                val n = zip.read(buffer)
+                if (n == -1) break
+                out.write(buffer, 0, n)
+                onBytes(n.toLong())
+            }
+        }
+    }
+
+    private const val MAX_PROPERTIES_BYTES = 64 * 1024
+}

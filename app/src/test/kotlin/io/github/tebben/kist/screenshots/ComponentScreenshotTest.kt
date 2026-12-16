@@ -10,7 +10,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +37,15 @@ import io.github.tebben.kist.core.model.ModelTransferProgress
 import io.github.tebben.kist.lock.AppLockState
 import io.github.tebben.kist.lock.LockScreen
 import io.github.tebben.kist.lock.LockTimeout
+import io.github.tebben.kist.core.engine.backup.BackupManifest
 import io.github.tebben.kist.ui.engine.AppLockCard
+import io.github.tebben.kist.ui.engine.BackupCard
+import io.github.tebben.kist.ui.engine.BackupUiState
+import io.github.tebben.kist.ui.engine.BackupWorkingDialog
+import io.github.tebben.kist.ui.engine.ConfirmRestoreDialog
+import io.github.tebben.kist.ui.engine.ExportPassphraseContent
+import io.github.tebben.kist.ui.engine.LastBackupInfo
+import io.github.tebben.kist.ui.engine.RestorePassphraseContent
 import io.github.tebben.kist.ui.engine.ModelSpecCard
 import io.github.tebben.kist.ui.stream.StreamScreen
 import io.github.tebben.kist.ui.theme.KistSpacing
@@ -186,6 +196,69 @@ open class ComponentScreenshotTest {
                 onSetTimeout = {}
             )
         }
+    }
+
+    @Test
+    fun backupCard() = render("16_backup_card") {
+        val colors = LocalKistColors.current
+        Column(
+            modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("NEVER BACKED UP", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            BackupCard(lastBackup = null, busy = false, onExport = {}, onRestore = {})
+            Text("AFTER AN EXPORT", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            BackupCard(
+                lastBackup = LastBackupInfo("2026-12-16T21:40:12", memoryCount = 312, bytes = 1_234_000_000),
+                busy = false,
+                onExport = {},
+                onRestore = {}
+            )
+        }
+    }
+
+    @Test
+    fun backupExportPassphrase() = render("17_backup_export_passphrase") {
+        // Inline: a text field inside a dialog window never goes idle under Robolectric.
+        DialogBackdrop { ExportPassphraseContent(onConfirm = { _, _ -> }, onDismiss = {}) }
+    }
+
+    @Test
+    fun backupWorking() = render("18_backup_working") {
+        BackupWorkingDialog(BackupUiState.Working("Exporting backup", "412 MB / 1,2 GB", 0.34f))
+    }
+
+    @Test
+    fun backupConfirmRestore() = render("19_backup_confirm_restore") {
+        ConfirmRestoreDialog(
+            manifest = BackupManifest(
+                createdAtIso = "2026-12-16T21:40:12",
+                sourceAppId = "io.github.tebben.kist",
+                sourceAppVersion = "0.1.0",
+                databaseVersion = 4,
+                memoryCount = 312,
+                mediaCount = 120,
+                mediaBytes = 1_180_000_000
+            ),
+            currentMemoryCount = 4,
+            missingMediaCount = 0,
+            currentAppId = "io.github.tebben.kist.debug",
+            onConfirm = {},
+            onDismiss = {}
+        )
+    }
+
+    @Test
+    fun backupWrongPassphrase() = render("20_backup_wrong_passphrase") {
+        DialogBackdrop { RestorePassphraseContent(error = "Wrong passphrase. Try again.", onConfirm = {}, onDismiss = {}) }
+    }
+
+    @Composable
+    private fun DialogBackdrop(content: @Composable () -> Unit) {
+        Box(
+            modifier = Modifier.fillMaxSize().background(LocalKistColors.current.canvas).padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) { content() }
     }
 
     private fun lockState(

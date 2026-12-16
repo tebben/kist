@@ -84,7 +84,8 @@ fun LocalEngineSheet(
     onDismiss: () -> Unit,
     headerStyle: HeaderStyle = HeaderStyle.STRIP,
     onSelectHeaderStyle: (HeaderStyle) -> Unit = {},
-    securitySection: (@Composable () -> Unit)? = null
+    securitySection: (@Composable () -> Unit)? = null,
+    backupSection: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalKistColors.current
     var pendingImportModelId by remember { mutableStateOf<String?>(null) }
@@ -242,9 +243,11 @@ fun LocalEngineSheet(
 
                     // 08 SECURITY: the caller draws its own section header so the LED can follow the lock state.
                     securitySection?.invoke()
+                    // 09 BACKUP (roadmap 4.2): drawn by the caller, which owns the file pickers and dialogs.
+                    backupSection?.invoke()
 
                     SectionHeader(
-                        number = if (securitySection != null) "09" else "08",
+                        number = "%02d".format(8 + listOfNotNull(securitySection, backupSection).size),
                         title = "ARCHIVE INDEX",
                         led = if (isReindexing) colors.signal else colors.ledGreen,
                         tag = "V${stats.pipelineVersion}"
