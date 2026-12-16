@@ -1,6 +1,7 @@
 package io.github.tebben.kist
 
 import android.content.Context
+import io.github.tebben.kist.core.data.EnrichmentQueue
 import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.data.MediaStoreManager
@@ -132,6 +133,14 @@ class KistContainer(context: Context) {
         ocrEngine = ocrEngine,
         spaceClassifier = spaceClassifier,
         llmEnricher = llmEnricher
+    )
+
+    /** Roadmap 3.4: heavy VLM pass inline vs. deferred to charging + idle, plus manual Enrich pending. */
+    val enrichmentQueue = EnrichmentQueue(
+        context = appContext,
+        repository = repository,
+        isLlmAvailable = { llmEngine.hasSelectedPrimary },
+        scope = appScope
     )
 
     val recallPipeline = HybridRecallPipeline(

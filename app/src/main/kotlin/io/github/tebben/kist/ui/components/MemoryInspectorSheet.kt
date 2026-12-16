@@ -52,6 +52,7 @@ fun MemoryInspectorSheet(
     onAssignSpace: (Long) -> Unit,
     onEditText: (String) -> Unit,
     onDeleteMemory: () -> Unit,
+    onOpenMedia: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = LocalKistColors.current
@@ -85,7 +86,7 @@ fun MemoryInspectorSheet(
                 SpaceInlineMarker(record.space)
             }
 
-            RawLayerCard(record, mediaFile)
+            RawLayerCard(record, mediaFile, onOpenMedia)
             if (isEditing) {
                 EditTextCard(
                     initialText = record.raw.text,
@@ -146,7 +147,7 @@ private fun CardTitle(text: String, color: Color) {
 }
 
 @Composable
-private fun RawLayerCard(record: MemoryRecord, mediaFile: File?) {
+private fun RawLayerCard(record: MemoryRecord, mediaFile: File?, onOpenMedia: () -> Unit) {
     val colors = LocalKistColors.current
     InspectorCard {
         CardTitle(
@@ -160,6 +161,12 @@ private fun RawLayerCard(record: MemoryRecord, mediaFile: File?) {
                     .fillMaxWidth()
                     .height(140.dp)
                     .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onOpenMedia)
+            )
+            Text(
+                text = "TAP IMAGE FOR FULL RESOLUTION ↗",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted
             )
         }
         Text(

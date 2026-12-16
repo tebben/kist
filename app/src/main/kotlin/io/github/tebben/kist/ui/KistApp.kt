@@ -35,8 +35,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tebben.kist.KistContainer
 import io.github.tebben.kist.SharedIntakePayload
 import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
+import io.github.tebben.kist.core.engine.HeavyQueueState
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.VaultStats
@@ -44,13 +46,16 @@ import io.github.tebben.kist.ui.ask.AnsweredAsk
 import io.github.tebben.kist.ui.ask.AskScreen
 import io.github.tebben.kist.ui.ask.PendingAsk
 import io.github.tebben.kist.ui.components.AskGlyph
+import io.github.tebben.kist.ui.components.FullScreenMediaViewer
 import io.github.tebben.kist.ui.components.MemoryInspectorSheet
 import io.github.tebben.kist.ui.components.StreamGlyph
 import io.github.tebben.kist.ui.components.VaultGlyph
+import io.github.tebben.kist.ui.engine.EnrichmentQueueUiState
 import io.github.tebben.kist.ui.engine.LocalEngineSheet
 import io.github.tebben.kist.ui.stream.StreamScreen
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import io.github.tebben.kist.ui.vault.VaultScreen
+import io.github.tebben.kist.widget.QuickCaptureRequest
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -64,7 +69,9 @@ enum class KistTab(val label: String) {
 fun KistApp(
     container: KistContainer,
     sharedIntake: SharedIntakePayload?,
-    onConsumeSharedIntake: () -> Unit
+    onConsumeSharedIntake: () -> Unit,
+    quickCapture: QuickCaptureRequest? = null,
+    onConsumeQuickCapture: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val scope = rememberCoroutineScope()
@@ -91,6 +98,7 @@ fun KistApp(
     var showEngineSheet by remember { mutableStateOf(false) }
     var isReindexing by remember { mutableStateOf(false) }
     var inspectedMemory by remember { mutableStateOf<MemoryRecord?>(null) }
+    var viewerMemory by remember { mutableStateOf<MemoryRecord?>(null) }
 
     val models by container.modelManager.models.collectAsStateWithLifecycle()
     val installedModelsBytes by container.modelManager.installedModelsBytes.collectAsStateWithLifecycle()
@@ -98,6 +106,10 @@ fun KistApp(
     val enginePillLabel = remember(models) { DefaultModelLifecycleManager.computeStatusPillLabel(models) }
     val isEngineDownloading = models.any { it.status == ModelStatus.DOWNLOADING }
     val hasActiveEngine = models.any { it.status == ModelStatus.ACTIVE }
+    val enrichmentMode by container.enrichmentQueue.mode.collectAsStateWithLifecycle()
+    val isEnrichingNow by container.enrichmentQueue.isEnrichingNow.collectAsStateWithLifecycle()
+    val heavyQueueState by container.enrichmentQueue.heavyQueueState
+        .collectAsStateWithLifecycle(initialValue = HeavyQueueState.IDLE)
 
     suspend fun refreshVaultData() {
         spaces = container.repository.listSpaces()
@@ -121,6 +133,21 @@ fun KistApp(
 
     LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId) {
         vaultMemories = container.repository.listMemories(vaultSearchQuery, vaultSelectedSpaceId)
+    }
+
+    // Manual or background AI passes finished: pick up new captions, summaries, tags, and Spaces.
+    LaunchedEffect(isEnrichingNow, heavyQueueState) {
+        if (!isEnrichingNow && heavyQueueState != HeavyQueueState.RUNNING) refreshVaultData()
+    }
+
+    // Widget shortcut: surface the Stream composer; StreamScreen focuses it or opens the camera.
+    LaunchedEffect(quickCapture?.id) {
+        if (quickCapture != null) {
+            activeTab = KistTab.STREAM
+            showEngineSheet = false
+            inspectedMemory = null
+            viewerMemory = null
+        }
     }
 
     LaunchedEffect(sharedIntake?.id) {
@@ -225,14 +252,18 @@ fun KistApp(
                             refreshVaultData()
                             container.repository.enrichMemory(inserted.raw.id)
                             refreshVaultData()
-                            if (container.repository.enrichMemoryWithLlm(inserted.raw.id)) {
+                            // Inline Gemma pass, or deferred to charging + idle per Local Engine setting.
+                            if (container.enrichmentQueue.afterFastPass(inserted.raw.id)) {
                                 refreshVaultData()
                             }
                         }
                     },
                     onSelectMemory = { inspectedMemory = it },
+                    onOpenMedia = { viewerMemory = it },
                     onOpenEngine = { showEngineSheet = true },
-                    resolveMediaFile = container::resolveMediaFile
+                    resolveMediaFile = container::resolveMediaFile,
+                    quickCapture = quickCapture,
+                    onConsumeQuickCapture = onConsumeQuickCapture
                 )
 
                 KistTab.VAULT -> VaultScreen(
@@ -265,6 +296,7 @@ fun KistApp(
                         }
                     },
                     onSelectMemory = { inspectedMemory = it },
+                    onOpenMedia = { viewerMemory = it },
                     onOpenEngine = { showEngineSheet = true },
                     resolveMediaFile = container::resolveMediaFile
                 )
@@ -319,6 +351,18 @@ fun KistApp(
             installedModelsBytes = installedModelsBytes,
             hasHfToken = hasHfToken,
             isReindexing = isReindexing,
+            enrichmentQueue = EnrichmentQueueUiState(
+                mode = enrichmentMode,
+                queueState = heavyQueueState,
+                pendingAiCount = vaultStats.pendingLlmEnrichmentCount,
+                hasInstalledLlm = models.any {
+                    it.role == ModelRole.LLM_VISION &&
+                        (it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE)
+                },
+                isEnrichingNow = isEnrichingNow
+            ),
+            onSelectEnrichmentMode = { mode -> container.enrichmentQueue.setMode(mode) },
+            onEnrichPending = { container.enrichmentQueue.enrichPendingNow() },
             onDownloadModel = { modelId -> container.modelManager.startDownload(modelId) },
             onImportModelFiles = { modelId, uris -> container.modelManager.startSafImport(modelId, uris) },
             onCancelTransfer = { modelId -> container.modelManager.cancelTransfer(modelId) },
@@ -388,7 +432,7 @@ fun KistApp(
                         if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
                     }
                     refreshVaultData()
-                    if (container.repository.enrichMemoryWithLlm(memoryId)) {
+                    if (container.enrichmentQueue.afterFastPass(memoryId)) {
                         val enriched = container.repository.getRecordsByIds(listOf(memoryId)).firstOrNull()
                         if (enriched != null && inspectedMemory?.raw?.id == memoryId) inspectedMemory = enriched
                         refreshVaultData()
@@ -402,7 +446,21 @@ fun KistApp(
                     refreshVaultData()
                 }
             },
+            onOpenMedia = { viewerMemory = record },
             onDismiss = { inspectedMemory = null }
         )
+    }
+
+    viewerMemory?.let { record ->
+        val file = container.resolveMediaFile(record.raw.mediaRelPath)
+        if (file == null) {
+            viewerMemory = null
+        } else {
+            FullScreenMediaViewer(
+                file = file,
+                stamp = "${record.raw.code} · ${record.raw.capturedDate} ${record.raw.capturedTime}",
+                onDismiss = { viewerMemory = null }
+            )
+        }
     }
 }
