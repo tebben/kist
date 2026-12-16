@@ -29,7 +29,7 @@ clean:
 build:
     scripts/gradle.sh :app:assembleDebug
 
-# Build the debug APK, install it on the phone and launch it
+# Build the debug APK ("Kist Dev", its own app and data), install it on the phone and launch it
 [group('debug')]
 deploy: build
     scripts/install.sh debug
@@ -41,7 +41,7 @@ deploy: build
 keystore:
     scripts/keystore.sh
 
-# Build a signed release APK (key: own | debug — debug keeps data from a debug install)
+# Build a signed release APK (key: own | debug — debug only if your daily Kist was installed debug-signed)
 [group('release')]
 release key="own":
     scripts/release.sh {{ key }}
@@ -51,7 +51,7 @@ release key="own":
 install-release:
     scripts/install.sh release
 
-# Build, sign and install the release in one go (key: own | debug)
+# Build, sign and install the daily Kist in one go; updates keep your data (key: own | debug)
 [group('release')]
 deploy-release key="own": (release key) install-release
 
@@ -67,22 +67,22 @@ verify:
 devices:
     @scripts/phone.sh devices
 
-# Launch Kist on the phone
+# Launch the app on the phone (build: debug = Kist Dev | release = Kist)
 [group('phone')]
-launch:
-    @scripts/phone.sh launch
+launch build="debug":
+    @scripts/phone.sh launch {{ build }}
 
-# Follow Kist's log output (starts the app if it isn't running)
+# Follow the app's log output, starting it if needed (build: debug | release)
 [group('phone')]
-logs:
-    @scripts/phone.sh logs
+logs build="debug":
+    @scripts/phone.sh logs {{ build }}
 
-# Show the installed version (DEBUGGABLE flag = debug build)
+# Show the installed version (build: debug | release)
 [group('phone')]
-info:
-    @scripts/phone.sh info
+info build="debug":
+    @scripts/phone.sh info {{ build }}
 
-# Uninstall Kist — asks first, DELETES the vault and downloaded models
+# Uninstall one app — asks first, DELETES that app's vault and downloaded models (build: debug | release)
 [group('phone')]
-uninstall:
-    @scripts/phone.sh uninstall
+uninstall build="debug":
+    @scripts/phone.sh uninstall {{ build }}
