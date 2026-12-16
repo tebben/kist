@@ -40,6 +40,38 @@ CREATE TABLE memory_user_types (
     set_at_iso TEXT NOT NULL
 );
 
+-- v6 (ADR 0013): coordinates recorded at capture, written once like raw_memories. EXIF GPS from the file,
+-- or the phone's own location for in-app notes / camera shots (opt-in). An existing row is never replaced.
+CREATE TABLE memory_locations (
+    memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    accuracy_m REAL,                -- device fixes only
+    source TEXT NOT NULL,           -- 'EXIF' | 'DEVICE'
+    recorded_at_iso TEXT NOT NULL
+);
+
+-- v6: user-named zones (Home, Work, custom) with a radius; written only from Local Engine > Places
+CREATE TABLE known_places (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    radius_m INTEGER NOT NULL,      -- 50..2000
+    created_at_iso TEXT NOT NULL
+);
+
+-- v6: derived, rebuildable place labels
+CREATE TABLE memory_places (
+    memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+    known_place_id INTEGER REFERENCES known_places(id) ON DELETE SET NULL,
+    offline_label TEXT,             -- bundled GeoNames town, e.g. 'Gent, BE'
+    geocoder_label TEXT,            -- opt-in Android Geocoder, e.g. 'Korenmarkt, Gent, BE'
+    geocoded_at_iso TEXT,           -- set once asked (also when nothing was found), so it is never asked twice
+    pipeline_version INTEGER NOT NULL,
+    resolved_at_iso TEXT NOT NULL
+);
+
 CREATE TABLE derived_enrichments (
     memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
     space_id INTEGER NOT NULL REFERENCES spaces(id),
@@ -71,7 +103,7 @@ CREATE VIRTUAL TABLE memory_fts USING fts4(
     summary,
     structured_facts,
     tags,
-    exif_location,
+    exif_location,                  -- v6: searchable place name (PlaceLabels.searchable); empty inside known places
     notindexed=memory_id,
     tokenize=unicode61
 );
@@ -95,3 +127,5 @@ CREATE TABLE chat_space_scopes (
 7. **Type corrections** live in `memory_user_types` and win over detection (`MemoryRecord.mediaType`). Choosing **AUTO** in the Inspector deletes the row. Like text edits, they survive **Re-index vault** (ADR 0010).
 8. **Duplicates are hints only.** `media_sha256` (same file) and `ReceiptIdentity` (same date, total, and compatible store) feed the Inspector and the Share sheet; Kist never merges or deletes anything by itself.
 9. **Editing a Space** changes `name`, `description` and `color_hex` only; `code` (and its `#tag`) is stable. **Deleting a Space** (never `INBOX`) moves its memories to Inbox with `space_user_locked = 0` and the Space tag removed (other tags kept), then deletes the row; `chat_space_scopes` cascade.
+10. **Location** (ADR 0013): `memory_locations` is capture data and never rewritten. `memory_places` is derived and rebuilt by `KistRepository.resolvePlaces` (known place + offline town) and the opt-in `GeocodeWorker` (street names; only coordinates are sent). Inside a known place the place text is left out of the FTS row, the vector and model prompts. Migration to v6 parses the legacy `exif_location` text into `memory_locations`. Backups include all three tables like any other memory data.
+11. `memory_fts.memory_id` holds an integer in a column without type affinity, so deletes must bind it as a number (`deleteFtsRows`); a text-bound delete never matched.

@@ -20,7 +20,7 @@ sealed class BackupException(message: String, cause: Throwable? = null) : Except
 class BackupKeys(val encryptionKey: ByteArray, val keyCheck: ByteArray)
 
 /**
- * Passphrase → key derivation for Kist backups (ADR 0013).
+ * Passphrase → key derivation for Kist backups (ADR 0014).
  *
  * PBKDF2-HMAC-SHA256 is computed here over HMAC rather than through `SecretKeyFactory`, so the exact
  * password bytes (NFC-normalised UTF-8) are the same on the JVM and on every Android provider. Argon2id

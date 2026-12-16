@@ -471,10 +471,15 @@ private fun AttachmentTray(uri: Uri, onRemove: () -> Unit) {
 
 private fun createTempCameraUri(context: Context): Uri {
     val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-    val photoFile = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+    val photoFile = File(dir, "$CAMERA_FILE_PREFIX${System.currentTimeMillis()}.jpg")
     return FileProvider.getUriForFile(
         context,
         "${context.packageName}.fileprovider",
         photoFile
     )
 }
+
+/** `true` for the temp file [createTempCameraUri] hands the camera app, i.e. a photo taken just now. */
+fun isInAppCameraUri(uri: Uri): Boolean = uri.lastPathSegment?.startsWith(CAMERA_FILE_PREFIX) == true
+
+private const val CAMERA_FILE_PREFIX = "capture_"

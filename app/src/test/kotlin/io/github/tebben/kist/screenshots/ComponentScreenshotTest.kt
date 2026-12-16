@@ -30,6 +30,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.MainActivity
+import io.github.tebben.kist.core.engine.SummaryLanguage
 import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
@@ -47,6 +48,7 @@ import io.github.tebben.kist.ui.engine.ExportPassphraseContent
 import io.github.tebben.kist.ui.engine.LastBackupInfo
 import io.github.tebben.kist.ui.engine.RestorePassphraseContent
 import io.github.tebben.kist.ui.engine.ModelSpecCard
+import io.github.tebben.kist.ui.engine.SummaryLanguageCard
 import io.github.tebben.kist.ui.stream.StreamScreen
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.KistTheme
@@ -199,7 +201,24 @@ open class ComponentScreenshotTest {
     }
 
     @Test
-    fun backupCard() = render("16_backup_card") {
+    fun summaryLanguageSettings() = render("16_summary_language_card") {
+        val colors = LocalKistColors.current
+        Column(
+            modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            listOf(
+                SummaryLanguage.DEFAULT,
+                SummaryLanguage.Auto,
+                SummaryLanguage.fromStored("nl")
+            ).forEach { language ->
+                SummaryLanguageCard(language = language, onSelect = {})
+            }
+        }
+    }
+
+    @Test
+    fun backupCard() = render("21_backup_card") {
         val colors = LocalKistColors.current
         Column(
             modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
@@ -218,18 +237,18 @@ open class ComponentScreenshotTest {
     }
 
     @Test
-    fun backupExportPassphrase() = render("17_backup_export_passphrase") {
+    fun backupExportPassphrase() = render("22_backup_export_passphrase") {
         // Inline: a text field inside a dialog window never goes idle under Robolectric.
         DialogBackdrop { ExportPassphraseContent(onConfirm = {}, onDismiss = {}) }
     }
 
     @Test
-    fun backupWorking() = render("18_backup_working") {
+    fun backupWorking() = render("23_backup_working") {
         BackupWorkingDialog(BackupUiState.Working("Exporting backup", "412 MB / 1,2 GB", 0.34f))
     }
 
     @Test
-    fun backupConfirmRestore() = render("19_backup_confirm_restore") {
+    fun backupConfirmRestore() = render("24_backup_confirm_restore") {
         ConfirmRestoreDialog(
             manifest = BackupManifest(
                 createdAtIso = "2026-12-16T21:40:12",
@@ -249,7 +268,7 @@ open class ComponentScreenshotTest {
     }
 
     @Test
-    fun backupWrongPassphrase() = render("20_backup_wrong_passphrase") {
+    fun backupWrongPassphrase() = render("25_backup_wrong_passphrase") {
         DialogBackdrop { RestorePassphraseContent(error = "Wrong passphrase. Try again.", onConfirm = {}, onDismiss = {}) }
     }
 

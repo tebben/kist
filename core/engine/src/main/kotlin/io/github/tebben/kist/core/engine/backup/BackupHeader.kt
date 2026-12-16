@@ -6,7 +6,7 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 
 /**
- * Plaintext header at the start of every `.kistbackup` file (ADR 0013). All integers are big-endian.
+ * Plaintext header at the start of every `.kistbackup` file (ADR 0014). All integers are big-endian.
  *
  * ```
  * offset size  field

@@ -49,7 +49,7 @@ import io.github.tebben.kist.ui.components.SegmentMeter
 import io.github.tebben.kist.ui.theme.LocalKistColors
 
 /**
- * Local Engine **Backup** card (roadmap 4.2, ADR 0013): export the vault to one encrypted file the user saves
+ * Local Engine **Backup** card (roadmap 4.2, ADR 0014): export the vault to one encrypted file the user saves
  * anywhere through the system picker, or restore one. Orange keys write; the restore confirmation is red
  * because it replaces the vault.
  */

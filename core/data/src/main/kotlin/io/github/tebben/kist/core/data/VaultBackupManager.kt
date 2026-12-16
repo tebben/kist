@@ -47,7 +47,7 @@ data class RestorePreview(
 data class ExportResult(val manifest: BackupManifest, val bytesWritten: Long)
 
 /**
- * Encrypted export and restore of the whole vault (roadmap 4.2, ADR 0013): a consistent SQLite snapshot,
+ * Encrypted export and restore of the whole vault (roadmap 4.2, ADR 0014): a consistent SQLite snapshot,
  * every file in `filesDir/media/`, and a short allowlist of settings, sealed with a passphrase. Everything the
  * database holds travels as is, location and place data included, and photos keep their EXIF.
  *

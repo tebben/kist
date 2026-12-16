@@ -54,6 +54,7 @@ import io.github.tebben.kist.core.model.SearchRank
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.StreamPaging
 import io.github.tebben.kist.core.model.VaultFilter
+import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.ui.components.AskGlyph
 import io.github.tebben.kist.ui.components.CloseGlyph
 import io.github.tebben.kist.ui.components.MemoryCardView
@@ -92,7 +93,11 @@ fun VaultScreen(
     /** Memories in the whole vault, shown in the header while browsing everything. */
     totalMemoryCount: Int? = null,
     searchMode: SearchMode = SearchMode.MIX,
-    onSearchModeChange: (SearchMode) -> Unit = {}
+    onSearchModeChange: (SearchMode) -> Unit = {},
+    /** Known places (Home, Work, ...): filter chips, since their names stay out of search (ADR 0013). */
+    knownPlaces: List<KnownPlace> = emptyList(),
+    selectedKnownPlaceId: Long? = null,
+    onSelectKnownPlace: (Long?) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     var showCreateSpaceDialog by remember { mutableStateOf(false) }
@@ -232,6 +237,14 @@ fun VaultScreen(
                         dotColor = null,
                         selected = selectedFilter == filter,
                         onClick = { onSelectFilter(if (selectedFilter == filter) null else filter) }
+                    )
+                }
+                knownPlaces.forEach { place ->
+                    SpaceFilterChip(
+                        label = "@" + place.name.uppercase(),
+                        dotColor = null,
+                        selected = selectedKnownPlaceId == place.id,
+                        onClick = { onSelectKnownPlace(if (selectedKnownPlaceId == place.id) null else place.id) }
                     )
                 }
             }
