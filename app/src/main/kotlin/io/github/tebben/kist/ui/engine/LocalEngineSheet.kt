@@ -89,7 +89,9 @@ fun LocalEngineSheet(
     /** Places (ADR 0013); like [securitySection] the caller draws its own numbered header. */
     placesSection: (@Composable () -> Unit)? = null,
     summaryLanguage: SummaryLanguage = SummaryLanguage.DEFAULT,
-    onSelectSummaryLanguage: (SummaryLanguage) -> Unit = {}
+    onSelectSummaryLanguage: (SummaryLanguage) -> Unit = {},
+    /** Encrypted backup (ADR 0014), drawn by the caller, which owns the file pickers and dialogs. */
+    backupSection: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalKistColors.current
     var pendingImportModelId by remember { mutableStateOf<String?>(null) }
@@ -252,8 +254,11 @@ fun LocalEngineSheet(
                     // 09 PLACES: also drawn by the caller, after Security.
                     placesSection?.invoke()
 
+                    // 10 BACKUP (roadmap 4.2): drawn by the caller, after Places.
+                    backupSection?.invoke()
+
                     SectionHeader(
-                        number = "%02d".format(8 + listOfNotNull(securitySection, placesSection).size),
+                        number = "%02d".format(8 + listOfNotNull(securitySection, placesSection, backupSection).size),
                         title = "ARCHIVE INDEX",
                         led = if (isReindexing) colors.signal else colors.ledGreen,
                         tag = "V${stats.pipelineVersion}"

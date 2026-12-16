@@ -97,6 +97,8 @@ open class AppScreenshotTest {
             shot("06_local_engine")
             composeRule.onNodeWithText("↻ re-index vault").performScrollTo()
             shot("06b_local_engine_bottom")
+            composeRule.onNodeWithText("↓ export").performScrollTo()
+            shot("06c_local_engine_backup")
         }
     }
 
