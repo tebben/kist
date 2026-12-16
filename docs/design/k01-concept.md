@@ -1,4 +1,4 @@
-# K.01 — Kist redesign concept (not for merge)
+# K.01 — Instrument layout (ADR 0012)
 
 A full-redesign concept that keeps the Teenage Engineering voice but treats the phone as **one instrument**:
 a display on top, a work surface in the middle, a keybed at the bottom.
@@ -35,9 +35,13 @@ for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tr
 - Slots in flight get an orange number + orange hairline and the existing 5-segment scanner.
 - Keys cross-fade their fill on arm; the working LED blinks.
 
-## 5. Invariants this bends
-- The top-bar hardware pill moves into the display (still one tap to the Local Engine sheet).
-- Query slips become filled blue labels (still square-cornered, not rounded bubbles).
+## 5. Header switch and slots
+- Header style is a user setting (`kist_ui` prefs, `header_style` = `STRIP` | `PANEL`), chosen in Local Engine
+  or by tapping the dot matrix. The *panel* is the big LCD with the dot-matrix mode word and clock.
+- Slots: `MEM` + number at one size, all-caps 9,5.sp meta line (`■ INBOX  TODAY 19:42 · RCPT`), 3 text lines max,
+  relative dates up to four weeks (`TODAY 19:42`, `YESTERDAY 09:07`, `3D AGO`, `2W AGO`) then `YYYY-MM-DD`.
+  Type codes: PHOTO, SCRN, RCPT, TCKT, DOC. Tickets get a notched stub, receipts the sawtooth edge.
+- Vault search mode key cycles `MIX` / `FTS` / `VEC`.
 
 ## 6. Memory inspector
 Spec-sheet layout: 40.sp slot number header with type, capture stamp and Space; hero image with a FULL RES tag;
