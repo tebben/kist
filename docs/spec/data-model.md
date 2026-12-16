@@ -35,7 +35,7 @@ CREATE TABLE derived_enrichments (
     tags_json TEXT NOT NULL,        -- JSON array e.g. '["#receipt"]'
     pipeline_version INTEGER NOT NULL,
     model_id TEXT NOT NULL,
-    status TEXT NOT NULL,           -- 'PENDING' | 'INDEXED' | 'OCR_INDEXED' | 'FAILED'
+    status TEXT NOT NULL,           -- 'PENDING' | 'INDEXED' | 'OCR_INDEXED' | 'LLM_INDEXED' | 'FAILED'
     updated_at_iso TEXT NOT NULL
 );
 

@@ -41,6 +41,14 @@ kotlin {
     jvmToolchain(21)
 }
 
+// FOSS guard (AGENTS.md invariant 1, ADR 0007): fail-safe exclusion of proprietary Play / GMS
+// artifacts that any transitive dependency (e.g., LiteRT `litert-api`) might pull in.
+configurations.configureEach {
+    exclude(group = "com.google.android.gms")
+    exclude(group = "com.google.android.play")
+    exclude(group = "com.google.firebase")
+}
+
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:engine"))

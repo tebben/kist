@@ -11,7 +11,7 @@ work = "2.10.0"
 junit4 = "4.13.2"
 
 # Milestone 2 FOSS on-device runtimes
-# litertLm = "0.18.0"
+litertLm = "0.19.1"
 onnxRuntime = "1.24.3"
 
 [libraries]
@@ -35,7 +35,7 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 junit4 = { group = "junit", name = "junit", version.ref = "junit4" }
 
 # Milestone 2 FOSS runtimes (Apache 2.0 / MIT — zero Play Services blobs)
-# litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertLm" }
+litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertLm" }
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxRuntime" }
 
 [plugins]

@@ -5,6 +5,7 @@ import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.data.MediaStoreManager
 import io.github.tebben.kist.core.data.models.HuggingFaceModelDownloader
+import io.github.tebben.kist.core.data.models.LiteRtLmEngine
 import io.github.tebben.kist.core.data.models.MemoryTrimMapper
 import io.github.tebben.kist.core.data.models.ModelFileStore
 import io.github.tebben.kist.core.data.models.ModelManager
@@ -12,12 +13,14 @@ import io.github.tebben.kist.core.data.models.OnnxEmbeddingGemmaEngine
 import io.github.tebben.kist.core.data.models.OnnxPaddleOcrEngine
 import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
 import io.github.tebben.kist.core.engine.DelegatingEmbeddingEngine
+import io.github.tebben.kist.core.engine.DelegatingLlmEngine
 import io.github.tebben.kist.core.engine.DelegatingOcrEngine
 import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.engine.EmbeddingSpaceClassifier
 import io.github.tebben.kist.core.engine.HybridRecallPipeline
 import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
 import io.github.tebben.kist.core.engine.ManagedModelRuntime
+import io.github.tebben.kist.core.engine.MemoryLlmEnricher
 import io.github.tebben.kist.core.engine.ModelCatalog
 import io.github.tebben.kist.core.engine.OcrEngine
 import io.github.tebben.kist.core.engine.StubLlmEngine
@@ -46,7 +49,12 @@ class KistContainer(context: Context) {
     val onnxEmbeddingEngine = OnnxEmbeddingGemmaEngine()
     val stubOcrEngine = StubOcrEngine()
     val onnxOcrEngine = OnnxPaddleOcrEngine()
-    val llmEngine = StubLlmEngine()
+    val stubLlmEngine = StubLlmEngine()
+    private val liteRtCacheDir = File(appContext.cacheDir, "litertlm")
+    private val liteRtEngines: Map<String, LiteRtLmEngine> =
+        listOf(ModelCatalog.GEMMA_4_E2B_ID, ModelCatalog.GEMMA_4_E4B_ID).associateWith { id ->
+            LiteRtLmEngine(modelId = id, cacheDir = liteRtCacheDir)
+        }
 
     val modelFileStore = ModelFileStore(appContext)
     val modelDownloader = HuggingFaceModelDownloader(modelFileStore)
@@ -56,13 +64,14 @@ class KistContainer(context: Context) {
             model.id to when (model.id) {
                 ModelCatalog.EMBEDDING_GEMMA_ID -> onnxEmbeddingEngine
                 ModelCatalog.PADDLE_OCR_ID -> onnxOcrEngine
+                in liteRtEngines -> liteRtEngines.getValue(model.id)
                 else -> StubManagedModelRuntime(
                     modelId = model.id,
                     role = model.role,
                     memoryTier = model.memoryTier,
                     onUnload = {
                         when (model.role) {
-                            ModelRole.LLM_VISION -> llmEngine.unload()
+                            ModelRole.LLM_VISION -> stubLlmEngine.unload()
                             ModelRole.EMBEDDING -> heuristicEmbeddingEngine.unload()
                             ModelRole.OCR -> stubOcrEngine.unload()
                         }
@@ -99,7 +108,21 @@ class KistContainer(context: Context) {
         onPrimaryUsed = { modelLifecycleManager.touchModel(ModelCatalog.PADDLE_OCR_ID) }
     )
 
+    val llmEngine = DelegatingLlmEngine(
+        primaries = liteRtEngines,
+        fallback = stubLlmEngine,
+        selectedPrimaryId = { modelLifecycleManager.selectedModelId(ModelRole.LLM_VISION) },
+        ensurePrimaryLoaded = { id -> modelManager.ensureAutoLoaded(id) },
+        onPrimaryUsed = { id -> modelLifecycleManager.touchModel(id) }
+    )
+
     val spaceClassifier = EmbeddingSpaceClassifier(embeddingEngine)
+
+    /** Gemma 4 caption/summary/tag/Space pass; inert until a LiteRT-LM bundle is installed & selected. */
+    val llmEnricher = MemoryLlmEnricher(
+        acquireEngine = { llmEngine.acquirePrimary() },
+        isEngineAvailable = { llmEngine.hasSelectedPrimary }
+    )
 
     val repository = KistRepository(
         context = appContext,
@@ -107,7 +130,8 @@ class KistContainer(context: Context) {
         mediaManager = mediaManager,
         embeddingEngine = embeddingEngine,
         ocrEngine = ocrEngine,
-        spaceClassifier = spaceClassifier
+        spaceClassifier = spaceClassifier,
+        llmEnricher = llmEnricher
     )
 
     val recallPipeline = HybridRecallPipeline(

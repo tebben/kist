@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -28,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,11 +56,12 @@ import java.io.File
 
 @Composable
 fun AskScreen(
-    answers: List<AskResult>,
+    answers: List<AnsweredAsk>,
     spaces: List<Space>,
     selectedScopeSpace: Space?,
     queryText: String,
     isQuerying: Boolean,
+    pendingAsk: PendingAsk?,
     onQueryTextChange: (String) -> Unit,
     onSelectScope: (Space?) -> Unit,
     onSubmitQuery: (String) -> Unit,
@@ -68,6 +71,13 @@ fun AskScreen(
 ) {
     val colors = LocalKistColors.current
     var scopeMenuExpanded by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val pendingQuestion = pendingAsk?.question
+    LaunchedEffect(answers.size, pendingQuestion) {
+        // Items: one per answer, plus the pending card; the empty-state card is hidden while pending.
+        val lastIndex = answers.size + (if (pendingQuestion != null) 1 else 0) - 1
+        if (lastIndex > 0) listState.animateScrollToItem(lastIndex)
+    }
 
     Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
         Row(
@@ -129,11 +139,12 @@ fun AskScreen(
         HorizontalDivider(thickness = 1.dp, color = colors.border)
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = KistSpacing.screenPad, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (answers.isEmpty()) {
+            if (answers.isEmpty() && pendingAsk == null) {
                 item {
                     Column(
                         modifier = Modifier
@@ -161,12 +172,19 @@ fun AskScreen(
 
             items(answers) { item ->
                 AnswerCardBlock(
-                    result = item,
+                    result = item.result,
+                    steps = item.steps,
                     onClickCitation = onClickCitation,
                     resolveMediaFile = resolveMediaFile
                 )
                 Spacer(Modifier.height(10.dp))
                 HorizontalDivider(thickness = 1.dp, color = colors.border)
+            }
+
+            pendingAsk?.let { pending ->
+                item(key = "pending-${pending.startedAtMs}") {
+                    PendingAnswerCard(pending)
+                }
             }
         }
 
@@ -192,7 +210,7 @@ fun AskScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     if (queryText.isEmpty()) {
                         Text(
-                            text = if (isQuerying) "Searching local archive..." else "Query your archive...",
+                            text = if (isQuerying) "Working on your question…" else "Query your archive...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.muted
                         )
@@ -231,6 +249,7 @@ fun AskScreen(
 @Composable
 private fun AnswerCardBlock(
     result: AskResult,
+    steps: List<AskStep>,
     onClickCitation: (Long) -> Unit,
     resolveMediaFile: (String?) -> File?
 ) {
@@ -244,30 +263,13 @@ private fun AnswerCardBlock(
             style = MaterialTheme.typography.titleMedium,
             color = colors.ink
         )
-        Text(
-            text = result.answer,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.ink
+        CitedAnswerText(
+            answer = result.answer,
+            citations = result.citations,
+            onClickCitation = onClickCitation
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            result.citations.forEach { cite ->
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.stampBg)
-                        .border(1.dp, colors.stampBorder, RoundedCornerShape(4.dp))
-                        .clickable { onClickCitation(cite.memoryId) }
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "[${cite.memoryCode}]",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.signal,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-            if (result.usedDateMath) {
+        if (result.usedDateMath) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
@@ -284,6 +286,8 @@ private fun AnswerCardBlock(
                 }
             }
         }
+
+        AskTimingFooter(steps)
 
         result.citations.forEach { cite ->
             EvidenceCard(
