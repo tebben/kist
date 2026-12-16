@@ -195,6 +195,6 @@ class KistDatabaseHelper(context: Context) :
     companion object {
         const val DATABASE_NAME = "kist.db"
         const val DATABASE_VERSION = 4
-        const val PIPELINE_VERSION = 2
+        const val PIPELINE_VERSION = 3
     }
 }
