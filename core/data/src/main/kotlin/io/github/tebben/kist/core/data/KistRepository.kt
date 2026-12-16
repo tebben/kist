@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.data
 
+import io.github.tebben.kist.core.model.KistClock
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
@@ -116,7 +117,7 @@ class KistRepository(
             ?.let { mediaManager.resolveMediaFile(it) }
             ?.let { ExifContextReader.read(it) }
 
-        val now = LocalDateTime.now()
+        val now = KistClock.now()
         val capturedDate = exif?.capturedDate ?: now.toLocalDate().toString()
         val capturedTime = exif?.capturedTime ?: now.format(DateTimeFormatter.ofPattern("HH:mm"))
         val capturedAtIso = "${capturedDate}T${capturedTime}:00"
@@ -328,7 +329,7 @@ class KistRepository(
         val derivedModelId = listOfNotNull(vectorModelId, ocrModelId, llm?.modelId)
             .joinToString(MODEL_ID_SEPARATOR)
 
-        val nowIso = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+        val nowIso = KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         val db = dbHelper.writableDatabase
         db.beginTransaction()
         try {
@@ -387,7 +388,7 @@ class KistRepository(
         val existingCodes = listSpaces().map { it.code }.toSet()
         val code = generateUniqueSpaceCode(cleanName, existingCodes)
         val cleanDesc = description.trim()
-        val nowIso = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+        val nowIso = KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
 
         val insertedId = dbHelper.writableDatabase.insertOrThrow("spaces", null, ContentValues().apply {
             put("code", code)
@@ -416,7 +417,7 @@ class KistRepository(
         val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withContext null
         val targetSpace = listSpaces().firstOrNull { it.id == spaceId } ?: return@withContext null
         val tags = SpaceTagging.retag(current.derived.tags, current.mediaType, current.space, targetSpace)
-        val nowIso = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+        val nowIso = KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
 
         val db = dbHelper.writableDatabase
         db.beginTransaction()
@@ -467,7 +468,7 @@ class KistRepository(
                 db.replaceOrThrow("memory_user_edits", null, ContentValues().apply {
                     put("memory_id", memoryId)
                     put("edited_text", clean)
-                    put("edited_at_iso", LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
+                    put("edited_at_iso", KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
                 })
             }
             // OCR depends only on the image, so reuse stored OCR unless the first pass never ran.
@@ -494,7 +495,7 @@ class KistRepository(
                 db.replaceOrThrow("memory_user_types", null, ContentValues().apply {
                     put("memory_id", memoryId)
                     put("media_type", type.name)
-                    put("set_at_iso", LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
+                    put("set_at_iso", KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
                 })
             }
             val ocrNeverRan = current.derived.status == EnrichmentStatus.PENDING
@@ -595,7 +596,7 @@ class KistRepository(
             if (target.id == inboxId || target.code == SpaceTagging.INBOX_CODE) return@withLock null
             val inbox = spaces.firstOrNull { it.id == inboxId }
             val affected = queryOrderedRecords(spaceId)
-            val nowIso = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+            val nowIso = KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
 
             val db = dbHelper.writableDatabase
             db.beginTransaction()
@@ -759,7 +760,7 @@ class KistRepository(
         query: String = "",
         spaceId: Long? = null,
         filter: VaultFilter? = null,
-        today: LocalDate = LocalDate.now()
+        today: LocalDate = KistClock.today()
     ): List<MemoryRecord> = searchVault(query, spaceId, filter, today = today).records
 
     /**
@@ -775,7 +776,7 @@ class KistRepository(
         spaceId: Long? = null,
         filter: VaultFilter? = null,
         limit: Int? = null,
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate = KistClock.today(),
         mode: SearchMode = SearchMode.MIX
     ): VaultSearchResult = withContext(ioDispatcher) {
         val window = limit?.coerceAtLeast(1)

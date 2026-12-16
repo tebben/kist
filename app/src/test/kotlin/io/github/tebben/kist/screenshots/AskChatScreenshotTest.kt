@@ -1,5 +1,6 @@
 package io.github.tebben.kist.screenshots
 
+import io.github.tebben.kist.core.model.KistClock
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
@@ -86,7 +87,7 @@ class AskChatScreenshotTest {
     /** Model already loaded, now writing: all three steps visible, the last one running. */
     @Test
     fun darkGenerating() {
-        val now = System.currentTimeMillis()
+        val now = KistClock.millis()
         render(
             dark = true,
             name = "dark_generating",
@@ -99,7 +100,7 @@ class AskChatScreenshotTest {
     }
 
     private fun render(dark: Boolean, name: String? = null, steps: List<AskStep>? = null) {
-        val now = System.currentTimeMillis()
+        val now = KistClock.millis()
         val pending = PendingAsk(
             question = "What did I pay for the bike lights?",
             steps = steps ?: listOf(

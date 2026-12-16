@@ -17,6 +17,10 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :core:model:test :core:engine:t
 # JVM screenshots of the main screens (no device/emulator needed) → app/build/outputs/roborazzi/*.png
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:recordRoborazziDebug
 
+# CI (.github/workflows/ci.yml) runs on every PR and push to main: the tests above, lint, the debug APK,
+# and (PRs only) a screenshot compare against the base branch. Screenshot tests pin the wall clock via
+# KistClock in ScreenshotKistApplication; read time through KistClock, never LocalDate.now(), so renders stay repeatable.
+
 # Full debug APK build
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:assembleDebug
 

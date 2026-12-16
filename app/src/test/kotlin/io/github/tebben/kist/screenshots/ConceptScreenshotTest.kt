@@ -1,5 +1,6 @@
 package io.github.tebben.kist.screenshots
 
+import io.github.tebben.kist.core.model.KistClock
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -143,7 +144,7 @@ class ConceptScreenshotTest {
     /** Spread capture dates over the past months so the slots show relative and absolute dates. */
     private fun backdate() {
         val db = app.container.dbHelper.writableDatabase
-        val today = java.time.LocalDate.now()
+        val today = KistClock.today()
         val ages = mapOf(1L to 140L, 2L to 64L, 3L to 19L, 4L to 9L, 5L to 3L, 1021L to 1L)
         ages.forEach { (id, days) ->
             val d = today.minusDays(days).toString()

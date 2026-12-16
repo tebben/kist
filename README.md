@@ -1,5 +1,7 @@
 # Kist
 
+[![CI](https://github.com/tebben/kist/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tebben/kist/actions/workflows/ci.yml)
+
 **Kist** (*keepsake chest*) is a 100% local, open-source Android personal memory archive built with **Kotlin** and **Jetpack Compose** in the **Field Index** design aesthetic.
 
 Drop in quick facts, dining notes, warranty receipts, and photos—everything stays on your phone, gets indexed for hybrid full-text + vector recall, and answers grounded questions with clickable raw evidence cards.
