@@ -283,8 +283,6 @@ class KistRepository(
             !ocrText.isNullOrBlank() -> EnrichmentStatus.OCR_INDEXED
             else -> EnrichmentStatus.INDEXED
         }
-        val derivedModelId = listOfNotNull(embeddingEngine.modelId, ocrModelId, llm?.modelId)
-            .joinToString(MODEL_ID_SEPARATOR)
 
         val vectorInput = listOfNotNull(
             raw.text,
@@ -297,6 +295,11 @@ class KistRepository(
             raw.exifLocation
         ).joinToString(" ")
         val vector = embeddingEngine.embedDocument(vectorInput)
+        // Read after embedding: the call may have warmed the real model, so this names the model that
+        // actually produced [vector] rather than the fallback that was active beforehand.
+        val vectorModelId = embeddingEngine.modelId
+        val derivedModelId = listOfNotNull(vectorModelId, ocrModelId, llm?.modelId)
+            .joinToString(MODEL_ID_SEPARATOR)
 
         val nowIso = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         val db = dbHelper.writableDatabase
@@ -323,7 +326,7 @@ class KistRepository(
             val vectorValues = ContentValues().apply {
                 put("memory_id", memoryId)
                 put("dimensions", vector.size)
-                put("model_id", embeddingEngine.modelId)
+                put("model_id", vectorModelId)
                 put("vector_blob", VectorCodec.toBytes(vector))
             }
             db.replaceOrThrow("memory_vectors", null, vectorValues)
@@ -748,7 +751,10 @@ class KistRepository(
         val db = dbHelper.readableDatabase
         val count = db.rawQuery("SELECT COUNT(*) FROM raw_memories", null)
             .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-        val activeModelId = embeddingEngine.modelId
+        // Compare against the model vectors will carry once warm, not the one loaded right now: after an
+        // app restart or idle eviction the real model is cold and [EmbeddingEngine.modelId] reports the
+        // fallback, which made every vector look stale.
+        val activeModelId = embeddingEngine.indexModelId
         val staleCount = db.rawQuery(
             """
             SELECT COUNT(*) FROM raw_memories r
