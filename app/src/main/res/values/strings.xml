@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Kist</string>
     <string name="share_target_label">Save to Kist</string>
+    <string name="process_text_label">Save to Kist</string>
     <string name="widget_quick_capture_label">Kist quick capture</string>
     <string name="widget_quick_capture_description">Jump straight into a new note, camera shot, or image from your gallery.</string>
     <string name="widget_action_note">NOTE</string>
