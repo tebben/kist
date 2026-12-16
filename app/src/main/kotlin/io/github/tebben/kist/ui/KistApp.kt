@@ -42,6 +42,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.drop
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tebben.kist.BuildConfig
@@ -96,7 +100,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-private const val PENDING_POLL_MS = 1_500L
+private const val CHANGE_REFRESH_GAP_MS = 300L
 private const val VAULT_SEARCH_DEBOUNCE_MS = 180L
 private const val UI_PREFS = "kist_ui"
 private const val KEY_REINDEX_BANNER_DISMISSED = "reindex_banner_dismissed_v4"
@@ -317,9 +321,11 @@ fun KistApp(
         vaultStats = container.repository.getVaultStats()
     }
 
-    // The pending poll skips the Vault list while it is off screen; catch up when it opens.
+    // Change refreshes skip the Vault list while it is off screen; catch up when it opens. Opening Ask starts
+    // loading the models in the background, so the first question does not wait for multi-gigabyte weights.
     LaunchedEffect(activeTab) {
         if (activeTab == KistTab.VAULT) loadVault()
+        if (activeTab == KistTab.ASK) container.prewarmAsk()
     }
 
     LaunchedEffect(streamLimit) {
@@ -350,13 +356,21 @@ fun KistApp(
         scope.launch { refreshVaultData() }
     }
 
-    // While anything is still being read, poll so cards move from READING… to their detected type.
     val hasPendingMemories = streamMemories.any { it.derived.status == EnrichmentStatus.PENDING }
-    LaunchedEffect(hasPendingMemories) {
-        if (!hasPendingMemories) return@LaunchedEffect
-        while (true) {
-            delay(PENDING_POLL_MS)
-            refreshVaultData(includeVault = activeTab == KistTab.VAULT)
+
+    // Every committed write (fast pass, AI pass, Share Sheet capture, worker) bumps repository.changes, so
+    // cards move from READING… to their detected type without polling. Bursts are coalesced to one refresh
+    // per CHANGE_REFRESH_GAP_MS, and nothing runs while Kist is in the background (ON_RESUME catches up).
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            container.repository.changes
+                .drop(1)
+                .conflate()
+                .collect {
+                    refreshVaultData(includeVault = activeTab == KistTab.VAULT)
+                    delay(CHANGE_REFRESH_GAP_MS)
+                }
         }
     }
 
@@ -613,7 +627,8 @@ fun KistApp(
                                             question = trimmed,
                                             today = KistClock.today(),
                                             spaceId = askScopeSpace?.id,
-                                            onProgress = { stage -> pendingAsk = pendingAsk?.advance(stage) }
+                                            onProgress = { stage -> pendingAsk = pendingAsk?.advance(stage) },
+                                            onPartialAnswer = { text -> pendingAsk = pendingAsk?.copy(partialAnswer = text) }
                                         )
                                         val answered = pendingAsk?.complete(res) ?: AnsweredAsk(res)
                                         askResults = askResults + answered

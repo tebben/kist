@@ -42,7 +42,8 @@ class HybridRecallPipeline(
         today: LocalDate,
         spaceId: Long? = null,
         topK: Int = 5,
-        onProgress: (AskProgress) -> Unit = {}
+        onProgress: (AskProgress) -> Unit = {},
+        onPartialAnswer: (String) -> Unit = {}
     ): AskResult {
         val trimmed = question.trim()
         require(trimmed.isNotEmpty()) { "Question cannot be empty" }
@@ -76,7 +77,11 @@ class HybridRecallPipeline(
         }
         onProgress(AskProgress.Generating(llmEngine.modelId))
         val generated = if (llmEngine.isReady) {
-            val cleaned = LlmEnrichmentParser.cleanModelText(llmEngine.generate(prompt, maxTokens = ANSWER_MAX_TOKENS))
+            // Streamed so the answer appears as it is written instead of after the last token.
+            val streamed = llmEngine.generateInteractive(prompt, maxTokens = ANSWER_MAX_TOKENS) { partial ->
+                onPartialAnswer(LlmEnrichmentParser.cleanModelText(partial))
+            }
+            val cleaned = LlmEnrichmentParser.cleanModelText(streamed)
             NameSpellingGuard.restore(cleaned, nameSources(trimmed, candidates))
         } else {
             ""
