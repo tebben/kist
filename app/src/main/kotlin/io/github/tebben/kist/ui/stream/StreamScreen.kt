@@ -61,6 +61,9 @@ fun StreamScreen(
     draftText: String,
     draftMediaUri: Uri?,
     draftKind: MemoryKind,
+    enginePillLabel: String,
+    isEngineDownloading: Boolean,
+    hasActiveEngine: Boolean,
     onDraftTextChange: (String) -> Unit,
     onDraftMediaChange: (Uri?, MemoryKind) -> Unit,
     onDraftKindChange: (MemoryKind) -> Unit,
@@ -105,7 +108,9 @@ fun StreamScreen(
                 color = colors.ink
             )
             LocalEngineStatusPill(
-                label = "LOCAL · GEMMA 4",
+                label = enginePillLabel,
+                isDownloading = isEngineDownloading,
+                isLoaded = hasActiveEngine,
                 onClick = onOpenEngine
             )
         }

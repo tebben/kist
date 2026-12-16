@@ -1,6 +1,9 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.ModelMemoryTier
+import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.QueryTokenizer
+import java.io.File
 import kotlin.math.sqrt
 
 /**
@@ -103,4 +106,31 @@ class StubOcrEngine(
     override val isReady: Boolean = true
 
     override suspend fun recognizeText(imagePath: String): String = ""
+}
+
+/**
+ * Placeholder [ManagedModelRuntime] verifying installed model directory readiness on disk
+ * until Milestone 2.2–2.4 attach real ONNX / LiteRT-LM sessions.
+ */
+class StubManagedModelRuntime(
+    override val modelId: String,
+    override val role: ModelRole,
+    override val memoryTier: ModelMemoryTier,
+    private val onUnload: suspend () -> Unit = {}
+) : ManagedModelRuntime {
+    @Volatile
+    override var isLoaded: Boolean = false
+        private set
+
+    override suspend fun load(modelDirPath: String): Boolean {
+        val dir = File(modelDirPath)
+        if (!dir.isDirectory) return false
+        isLoaded = true
+        return true
+    }
+
+    override suspend fun unload() {
+        isLoaded = false
+        onUnload()
+    }
 }

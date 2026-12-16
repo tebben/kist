@@ -56,6 +56,9 @@ fun VaultScreen(
     spaces: List<Space>,
     searchQuery: String,
     selectedSpaceId: Long?,
+    enginePillLabel: String,
+    isEngineDownloading: Boolean,
+    hasActiveEngine: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onSelectSpace: (Long?) -> Unit,
     onCreateSpace: (name: String, description: String, colorHex: Long) -> Unit,
@@ -89,7 +92,9 @@ fun VaultScreen(
                 )
             }
             LocalEngineStatusPill(
-                label = "LOCAL · GEMMA 4",
+                label = enginePillLabel,
+                isDownloading = isEngineDownloading,
+                isLoaded = hasActiveEngine,
                 onClick = onOpenEngine
             )
         }

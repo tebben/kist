@@ -23,9 +23,11 @@ captures/
 *.tflite
 *.task
 *.onnx
+*.onnx_data
 *.gguf
 *.bin
-models/
+/models/
+app/src/main/assets/models/
 
 # OS / Scratch
 .DS_Store

@@ -51,6 +51,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   - [docs/decisions/0001-pure-foss-kotlin-stack.md](docs/decisions/0001-pure-foss-kotlin-stack.md)
   - [docs/decisions/0002-immutable-raw-vs-derived-storage.md](docs/decisions/0002-immutable-raw-vs-derived-storage.md)
   - [docs/decisions/0003-field-index-ux-and-hybrid-rag.md](docs/decisions/0003-field-index-ux-and-hybrid-rag.md)
+  - [docs/decisions/0004-model-storage-lifecycle-and-download.md](docs/decisions/0004-model-storage-lifecycle-and-download.md)
 - **Specs & Design:**
   - [docs/spec/roadmap.md](docs/spec/roadmap.md) *(Active Milestones & Next Tasks)*
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)

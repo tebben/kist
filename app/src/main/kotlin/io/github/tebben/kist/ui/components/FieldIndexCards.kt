@@ -110,10 +110,17 @@ fun SpaceInlineMarker(space: Space, modifier: Modifier = Modifier) {
 @Composable
 fun LocalEngineStatusPill(
     label: String,
+    isDownloading: Boolean = false,
+    isLoaded: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
+    val ledColor = when {
+        isDownloading -> colors.signal
+        isLoaded -> colors.ledGreen
+        else -> colors.muted
+    }
     Surface(
         modifier = modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(7.dp),
@@ -129,7 +136,7 @@ fun LocalEngineStatusPill(
                 modifier = Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(colors.ledGreen)
+                    .background(ledColor)
             )
             Text(
                 text = label,
