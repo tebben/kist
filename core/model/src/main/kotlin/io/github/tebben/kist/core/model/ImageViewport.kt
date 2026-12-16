@@ -18,6 +18,12 @@ data class ImageViewport(
         const val MIN_SCALE = 1f
         const val MAX_SCALE = 6f
         const val DOUBLE_TAP_SCALE = 2.5f
+
+        /**
+         * Share of the image's on-screen extent (or of the container, when the image is larger) that
+         * must stay inside the container while panning. Everything else may be dragged off-screen.
+         */
+        const val MIN_VISIBLE_FRACTION = 0.25f
     }
 }
 
@@ -26,8 +32,9 @@ object ImageViewportMath {
 
     /**
      * Applies one gesture step: zooms by [zoom] about the focus point ([focusX], [focusY], relative to
-     * the container centre), then pans by ([panX], [panY]). The result is clamped so the image never
-     * leaves the container.
+     * the container centre), then pans by ([panX], [panY]). Panning is free: the image may be dragged past
+     * its edges, and is only stopped once less than [ImageViewport.MIN_VISIBLE_FRACTION] of it would
+     * still be on screen.
      */
     fun transform(
         current: ImageViewport,
@@ -53,13 +60,26 @@ object ImageViewportMath {
         return transform(current, zoom, focusX, focusY, 0f, 0f, bounds)
     }
 
+    /**
+     * Where the viewport comes to rest when the fingers lift: back to centred fit when not zoomed in,
+     * otherwise exactly where the user left it.
+     */
+    fun settle(viewport: ImageViewport): ImageViewport =
+        if (viewport.isZoomed) viewport else ImageViewport()
+
     fun clamp(viewport: ImageViewport, bounds: ViewportBounds): ImageViewport {
-        val maxX = max(0f, (bounds.fittedWidth * viewport.scale - bounds.containerWidth) / 2f)
-        val maxY = max(0f, (bounds.fittedHeight * viewport.scale - bounds.containerHeight) / 2f)
+        val maxX = maxOffset(bounds.fittedWidth * viewport.scale, bounds.containerWidth)
+        val maxY = maxOffset(bounds.fittedHeight * viewport.scale, bounds.containerHeight)
         return viewport.copy(
             offsetX = viewport.offsetX.coerceIn(-maxX, maxX),
             offsetY = viewport.offsetY.coerceIn(-maxY, maxY)
         )
+    }
+
+    /** Largest centre offset that still keeps [ImageViewport.MIN_VISIBLE_FRACTION] of the image visible. */
+    private fun maxOffset(scaledSize: Float, containerSize: Float): Float {
+        val minVisible = min(scaledSize, containerSize) * ImageViewport.MIN_VISIBLE_FRACTION
+        return max(0f, (scaledSize + containerSize) / 2f - minVisible)
     }
 
     /**

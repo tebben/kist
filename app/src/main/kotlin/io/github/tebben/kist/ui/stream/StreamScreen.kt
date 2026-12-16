@@ -2,6 +2,9 @@ package io.github.tebben.kist.ui.stream
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Size
+import androidx.compose.foundation.Image
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,6 +41,13 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import io.github.tebben.kist.widget.QuickCaptureMode
 import io.github.tebben.kist.widget.QuickCaptureRequest
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -258,37 +268,7 @@ fun StreamScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (draftMediaUri != null) {
-                val attachedLabel = remember(draftMediaUri) { attachmentLabel(context, draftMediaUri) }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "TYPE DETECTED ON SAVE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = colors.card,
-                        border = BorderStroke(1.dp, colors.border),
-                        modifier = Modifier.clickable { onDraftMediaChange(null) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Text(
-                                text = attachedLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.ink
-                            )
-                            CloseGlyph(color = colors.muted, size = 10.dp)
-                        }
-                    }
-                }
+                AttachmentTray(uri = draftMediaUri, onRemove = { onDraftMediaChange(null) })
             }
 
             val canSend = draftText.isNotBlank() || draftMediaUri != null
@@ -346,7 +326,7 @@ fun StreamScreen(
                         .clickable { launchGallery() },
                     contentAlignment = Alignment.Center
                 ) {
-                    GalleryGlyph(color = colors.muted, size = 18.dp)
+                    GalleryGlyph(color = if (draftMediaUri != null) colors.signal else colors.muted, size = 18.dp)
                 }
 
                 Box(
@@ -426,13 +406,102 @@ private fun ReindexBanner(count: Int, isReindexing: Boolean, onReindex: () -> Un
 
 private val ATTACHABLE_FILE_MIMES = arrayOf("application/pdf", "text/plain", "text/markdown", "text/x-markdown")
 
-/** Composer chip text; the repository makes the real image-vs-file decision on save. */
-private fun attachmentLabel(context: Context, uri: Uri): String {
-    val mime = context.contentResolver.getType(uri).orEmpty()
-    return when {
-        mime.startsWith("image/") -> "IMAGE ATTACHED"
-        mime == "application/pdf" -> "PDF ATTACHED"
-        else -> "FILE ATTACHED"
+/** What the composer shows for a pending attachment; the repository makes the real image-vs-file call on save. */
+private data class AttachmentPreview(val kindLabel: String, val name: String, val isImage: Boolean, val thumbnail: ImageBitmap?)
+
+private fun describeAttachment(context: Context, uri: Uri): AttachmentPreview {
+    val resolver = context.contentResolver
+    val mime = resolver.getType(uri).orEmpty()
+    val isImage = mime.startsWith("image/")
+    val name = runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment ?: "attachment"
+    val kindLabel = when {
+        isImage -> "IMAGE"
+        mime == "application/pdf" -> "PDF"
+        else -> "FILE"
+    }
+    val thumbnail = if (isImage) {
+        runCatching { resolver.loadThumbnail(uri, Size(144, 144), null).asImageBitmap() }.getOrNull()
+    } else {
+        null
+    }
+    return AttachmentPreview(kindLabel, name, isImage, thumbnail)
+}
+
+/**
+ * Attachment tray above the composer: a thumbnail (or file glyph) tile, the file name, and a REMOVE key, so it
+ * is obvious something is attached before sending.
+ */
+@Composable
+private fun AttachmentTray(uri: Uri, onRemove: () -> Unit) {
+    val colors = LocalKistColors.current
+    val context = LocalContext.current
+    val preview by produceState<AttachmentPreview?>(initialValue = null, uri) {
+        value = withContext(Dispatchers.IO) { describeAttachment(context, uri) }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.card)
+            .border(1.dp, colors.signal, RoundedCornerShape(10.dp))
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(colors.recessed)
+                .border(1.dp, colors.border, RoundedCornerShape(7.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            val thumb = preview?.thumbnail
+            when {
+                thumb != null -> Image(
+                    bitmap = thumb,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                preview?.isImage == true -> GalleryGlyph(color = colors.signal, size = 22.dp)
+                else -> FileGlyph(color = colors.signal, size = 22.dp)
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = "● ${preview?.kindLabel ?: "FILE"} ATTACHED",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.signal,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = preview?.name.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "TYPE DETECTED ON SAVE",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .border(1.dp, colors.border, RoundedCornerShape(7.dp))
+                .clickable(onClick = onRemove),
+            contentAlignment = Alignment.Center
+        ) {
+            CloseGlyph(color = colors.ink, size = 12.dp)
+        }
     }
 }
 

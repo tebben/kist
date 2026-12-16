@@ -258,7 +258,7 @@ fun KistApp(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp),
+                            .height(62.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -268,15 +268,16 @@ fun KistApp(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(54.dp)
+                                    .height(62.dp)
                                     .clickable { activeTab = tab },
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                // Breathing room between glyph and label so they read as one key, not a stack.
+                                verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
                             ) {
                                 when (tab) {
-                                    KistTab.STREAM -> StreamGlyph(color = tint, size = 18.dp)
-                                    KistTab.VAULT -> VaultGlyph(color = tint, size = 18.dp)
-                                    KistTab.ASK -> AskGlyph(color = tint, size = 18.dp)
+                                    KistTab.STREAM -> StreamGlyph(color = tint, size = 20.dp)
+                                    KistTab.VAULT -> VaultGlyph(color = tint, size = 20.dp)
+                                    KistTab.ASK -> AskGlyph(color = tint, size = 20.dp)
                                 }
                                 Text(
                                     text = tab.label,

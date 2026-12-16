@@ -1,5 +1,10 @@
 package io.github.tebben.kist.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -166,13 +171,50 @@ private fun progressLabel(record: MemoryRecord): String? {
 @Composable
 private fun ProgressLine(record: MemoryRecord) {
     val label = progressLabel(record) ?: return
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall,
-        color = LocalKistColors.current.signal,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(bottom = 3.dp)
+    Row(
+        modifier = Modifier.padding(bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ProcessingMeter()
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = LocalKistColors.current.signal,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+private const val METER_SEGMENTS = 5
+
+/**
+ * Small LED scanner (5 square segments) shown while a memory is being read or summarised: one segment lit
+ * in signal orange sweeps left to right with a fading tail, like a hardware level meter.
+ */
+@Composable
+fun ProcessingMeter(modifier: Modifier = Modifier) {
+    val colors = LocalKistColors.current
+    val sweep = rememberInfiniteTransition(label = "processing-meter")
+    val head by sweep.animateFloat(
+        initialValue = 0f,
+        targetValue = METER_SEGMENTS.toFloat(),
+        animationSpec = infiniteRepeatable(tween(durationMillis = 1_000, easing = LinearEasing)),
+        label = "processing-meter-head"
     )
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        repeat(METER_SEGMENTS) { index ->
+            // Distance behind the moving head, wrapping around so the tail carries over.
+            val behind = (head - index + METER_SEGMENTS) % METER_SEGMENTS
+            val glow = (1f - behind / 3f).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(if (glow > 0f) colors.signal.copy(alpha = 0.2f + 0.8f * glow) else colors.border)
+            )
+        }
+    }
 }
 
 @Composable
@@ -303,15 +345,22 @@ private fun ReceiptCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = buildString {
-                        append("${record.raw.code} · RECEIPT · ")
-                        if (record.raw.kind == MemoryKind.FILE) append("PDF · ")
-                        append(progressLabel(record) ?: statusLabel(record.derived.status))
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted
-                )
+                val receiptProgress = progressLabel(record)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (receiptProgress != null) ProcessingMeter()
+                    Text(
+                        text = buildString {
+                            append("${record.raw.code} · RECEIPT · ")
+                            if (record.raw.kind == MemoryKind.FILE) append("PDF · ")
+                            append(receiptProgress ?: statusLabel(record.derived.status))
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.muted
+                    )
+                }
                 SpaceInlineMarker(record.space)
             }
             Spacer(Modifier.height(5.dp))
@@ -357,7 +406,7 @@ private fun FactIndexCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(colors.recessed.copy(alpha = 0.45f))
-                    .padding(horizontal = KistSpacing.cardPadH, vertical = 6.dp),
+                    .padding(horizontal = KistSpacing.cardPadH, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -406,7 +455,7 @@ private fun FileIndexCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(colors.recessed.copy(alpha = 0.45f))
-                    .padding(horizontal = KistSpacing.cardPadH, vertical = 6.dp),
+                    .padding(horizontal = KistSpacing.cardPadH, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {

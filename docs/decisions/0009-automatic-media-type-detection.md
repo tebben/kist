@@ -41,3 +41,13 @@ Rejected alternatives:
 - Files beyond 5 pages or 20 000 characters are indexed only up to that limit, and semantic search sees only the first ~400 words (EmbeddingGemma's 512-token input).
 - Files open in an on-device viewer app through a per-intent, read-only `FileProvider` grant on `filesDir/media/`.
 - The widget's third button changes from RECEIPT to IMAGE (gallery picker). The `QUICK_PHOTO` / `QUICK_RECEIPT` actions on already-placed widgets map to the camera.
+
+## Amendment (2026-12-16): Ticket type
+
+An uploaded concert e-ticket was typed **RECEIPT**: its PDF carries an order number, a total, VAT, and a payment line, so it passed the receipt evidence. It is primarily a ticket, so `MediaType` gains **`TICKET`** (`#ticket`) for event, travel, and boarding tickets, on images and files alike.
+
+- `TicketEvidence` (`:core:engine`) looks for ticket words (`E-TICKET`, `BOARDING PASS`, `INSTAPKAART`, `TOEGANGSBEWIJS`, `EINTRITTSKARTE`, plain `TICKET`, ...) and counts distinct ticket field groups (seat, row, block, entrance or gate, boarding, flight number, departure or arrival, platform or carriage, passenger, doors open, booking reference, travel class). It is a ticket with a strong ticket word plus one field, a plain `TICKET` plus two, or three fields without any ticket word. `KASSATICKET` / `KASTICKET` and `TICKET DE CAISSE` are receipts and do not count.
+- `MediaTypeDetector` checks tickets **before** receipts, for images (including screenshots) and files.
+- Tickets get their own caption prompt (event or trip, date, time, venue or route, seat, booking code), a **TICKETS** Vault filter, and Space routing context `ticket`. The Inspector offers TICKET for files too.
+- Tickets are not counted in spending summaries, which stay receipt-only.
+- Existing memories pick up the new type on their next enrichment pass or **Re-index vault**; the Inspector type picker works right away.

@@ -46,12 +46,18 @@ object LlmEnrichmentPrompts {
         "This is a photo of a document. In one or two factual sentences (max 45 words) say what kind of " +
             "document it is, who it is from, and what it is about, keeping names, numbers, and dates verbatim."
 
+    const val TICKET_CAPTION_PROMPT =
+        "This is a ticket. In one or two factual sentences (max 45 words) say what event, trip, or flight it is " +
+            "for, with the date, time, venue or route, seat, and booking code verbatim. Do not guess anything that is " +
+            "not visible."
+
     /** Vision prompt for [type], or `null` when the image needs no caption (receipts use OCR facts). */
     fun captionPrompt(type: MediaType, ocrText: String?): String? {
         val base = when (type) {
             MediaType.PHOTO -> return PHOTO_CAPTION_PROMPT
             MediaType.RECEIPT -> return null
             MediaType.SCREENSHOT -> SCREENSHOT_CAPTION_PROMPT
+            MediaType.TICKET -> TICKET_CAPTION_PROMPT
             MediaType.DOCUMENT -> DOCUMENT_CAPTION_PROMPT
         }
         val ocr = ocrText?.takeIf { it.isNotBlank() } ?: return base
@@ -88,6 +94,7 @@ object LlmEnrichmentPrompts {
 
     private fun captionLabel(type: MediaType?): String = when (type) {
         MediaType.SCREENSHOT -> "Screenshot"
+        MediaType.TICKET -> "Ticket"
         MediaType.DOCUMENT -> "Document"
         else -> "Photo"
     }
@@ -95,7 +102,7 @@ object LlmEnrichmentPrompts {
 
 /**
  * Single-pass local AI enrichment: an optional type-specific image caption via [LlmEngine.describeImage]
- * (photos, screenshots, and documents; receipts rely on OCR facts), then one
+ * (photos, screenshots, tickets, and documents; receipts rely on OCR facts), then one
  * [LlmEngine.generate] call yielding summary, topic tags, and (optionally) an LLM-proposed Space.
  *
  * [acquireEngine] must return a *real*, loaded model or `null`; the extractive stub is never used here
