@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -115,7 +116,7 @@ class ModelLifecycleManagerTest {
             val (manager, _) = createManager(storage, scope, { 0L })
 
             val list = manager.listModels()
-            assertEquals(4, list.size)
+            assertEquals(ModelCatalog.defaultModels.size, list.size)
             assertTrue(list.all { it.status == ModelStatus.NOT_DOWNLOADED })
             assertEquals("LOCAL · FALLBACK", manager.statusPillLabel())
         } finally {
@@ -394,6 +395,43 @@ class ModelLifecycleManagerTest {
 
             assertEquals("gemma-4-e2b-litertlm", manager.selectedModelId(ModelRole.LLM_VISION))
             assertTrue(manager.listModels().first { it.id == "gemma-4-e2b-litertlm" }.isSelectedForRole)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `side-loading a second embedding model keeps the selected one loaded and selected`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            val storage = FakeModelStorage()
+            storage.install(ModelCatalog.EMBEDDING_GEMMA_ID)
+            storage.install(ModelCatalog.EMBEDDING_GEMMA_2_ID)
+            val (manager, runtimes) = createManager(storage, scope, { 0L })
+            assertTrue(manager.selectModelForRole(ModelCatalog.EMBEDDING_GEMMA_ID))
+
+            val seenLoaded = manager.withSideLoaded(ModelCatalog.EMBEDDING_GEMMA_2_ID) {
+                runtimes.getValue(ModelCatalog.EMBEDDING_GEMMA_2_ID).isLoaded
+            }
+
+            assertEquals(true, seenLoaded)
+            assertFalse(runtimes.getValue(ModelCatalog.EMBEDDING_GEMMA_2_ID).isLoaded)
+            assertTrue(runtimes.getValue(ModelCatalog.EMBEDDING_GEMMA_ID).isLoaded)
+            assertEquals(ModelCatalog.EMBEDDING_GEMMA_ID, manager.selectedModelId(ModelRole.EMBEDDING))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `side-loading refuses heavy and missing models`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            val storage = FakeModelStorage()
+            storage.install(ModelCatalog.GEMMA_4_E2B_ID)
+            val (manager, _) = createManager(storage, scope, { 0L })
+            assertNull(manager.withSideLoaded(ModelCatalog.GEMMA_4_E2B_ID) { 1 })
+            assertNull(manager.withSideLoaded(ModelCatalog.EMBEDDING_GEMMA_2_ID) { 1 })
         } finally {
             scope.cancel()
         }

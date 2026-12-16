@@ -57,6 +57,10 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import io.github.tebben.kist.core.model.VectorCoverage
+import io.github.tebben.kist.ui.engine.CompareColumn
+import io.github.tebben.kist.ui.engine.CompareHit
+import io.github.tebben.kist.ui.engine.SearchCompareCard
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -110,6 +114,58 @@ open class ComponentScreenshotTest {
             ).forEach { info ->
                 ModelSpecCard(info, {}, {}, {}, {}, {}, {}, {})
             }
+        }
+    }
+
+    /** ADR 0015: the experimental EmbeddingGemma 2 card next to the default, and the Kist Dev search compare. */
+    @Test
+    fun searchModelsAndCompare() = render("26_search_models") {
+        val colors = LocalKistColors.current
+        Column(
+            modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val catalog = io.github.tebben.kist.core.engine.ModelCatalog
+            ModelSpecCard(
+                catalog.findById(catalog.EMBEDDING_GEMMA_ID)!!.copy(status = ModelStatus.ACTIVE, isSelectedForRole = true),
+                {}, {}, {}, {}, {}, {}, {}
+            )
+            ModelSpecCard(
+                catalog.findById(catalog.EMBEDDING_GEMMA_2_ID)!!.copy(status = ModelStatus.DOWNLOADED),
+                {}, {}, {}, {}, {}, {}, {}
+            )
+            SearchCompareCard(
+                columns = listOf(
+                    CompareColumn(
+                        modelId = catalog.EMBEDDING_GEMMA_ID,
+                        displayName = "EmbeddingGemma 300M",
+                        coverage = VectorCoverage(412, 0),
+                        textHits = listOf(
+                            CompareHit(88, "MEM·088 · Fietsenmaker: band geplakt, € 12,50", 0.512),
+                            CompareHit(301, "MEM·301 · Route naar Utrecht langs de Vecht", 0.388)
+                        ),
+                        photoHits = emptyList(),
+                        queryMs = 41
+                    ),
+                    CompareColumn(
+                        modelId = catalog.EMBEDDING_GEMMA_2_ID,
+                        displayName = "EmbeddingGemma 2",
+                        coverage = VectorCoverage(412, 157),
+                        textHits = listOf(
+                            CompareHit(88, "MEM·088 · Fietsenmaker: band geplakt, € 12,50", 0.547),
+                            CompareHit(214, "MEM·214 · A bicycle leaning against a canal railing", 0.431)
+                        ),
+                        photoHits = listOf(
+                            CompareHit(214, "MEM·214 · A bicycle leaning against a canal railing", 0.291),
+                            CompareHit(377, "MEM·377 · Zaterdag in het Vondelpark", 0.268),
+                            CompareHit(120, "MEM·120 · Market stall in Haarlem", 0.198, kept = false)
+                        ),
+                        queryMs = 63
+                    )
+                ),
+                isRunning = false,
+                onCompare = {}
+            )
         }
     }
 

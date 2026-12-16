@@ -61,6 +61,19 @@ interface EmbeddingEngine {
     suspend fun embedDocument(text: String): FloatArray
     suspend fun embedQuery(query: String): FloatArray
     suspend fun unload() = Unit
+
+    /**
+     * True when the model behind [indexModelId] can place an image in the same space as text queries
+     * (EmbeddingGemma 2), so a photo can be found from its pixels even when no caption names what is in it.
+     */
+    val supportsImages: Boolean
+        get() = false
+
+    /**
+     * Image vector comparable with [embedQuery] vectors, or `null` when this model has no vision encoder or the
+     * image could not be read. Unlike text, there is no fallback: a hash of pixels means nothing to a query.
+     */
+    suspend fun embedImage(imagePath: String): FloatArray? = null
 }
 
 /** On-device image text OCR engine (e.g. PaddleOCR Mobile via ONNX/NCNN). */
@@ -115,6 +128,7 @@ object ModelCatalog {
     const val GEMMA_4_E2B_ID = "gemma-4-e2b-litertlm"
     const val GEMMA_4_E4B_ID = "gemma-4-e4b-litertlm"
     const val EMBEDDING_GEMMA_ID = "embeddinggemma-300m-q4"
+    const val EMBEDDING_GEMMA_2_ID = "embeddinggemma-2-text-vision-440m"
     const val PADDLE_OCR_ID = "paddleocr-v5-mobile"
 
     val defaultModels: List<LocalModelInfo> = listOf(
@@ -193,6 +207,31 @@ object ModelCatalog {
                     downloadUrl = "https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX/resolve/main/tokenizer.json",
                     expectedBytes = 18_000_000L,
                     allowedExtensions = setOf("json")
+                )
+            )
+        ),
+        // ADR 0015: experimental. Text and photos in one 768-dim space, 4K-token reads; EmbeddingGemma 300M stays
+        // the default until it is compared on this phone. The text+vision bundle leaves out the audio encoder.
+        LocalModelInfo(
+            id = EMBEDDING_GEMMA_2_ID,
+            displayName = "EmbeddingGemma 2",
+            role = ModelRole.EMBEDDING,
+            runtimeLabel = "LiteRT-LM · 768-dim · photos",
+            sizeBytes = 388_000_000L,
+            license = "Apache 2.0",
+            details = "Experimental. Also finds photos by what they show, and reads long notes and PDFs " +
+                "(about 3 000 words). Needs a vector update after switching.",
+            status = ModelStatus.NOT_DOWNLOADED,
+            memoryTier = ModelMemoryTier.WARM,
+            requiresHfToken = false,
+            recommendationBadge = "EXPERIMENTAL",
+            isRuntimeWired = true,
+            artifacts = listOf(
+                ModelArtifactSpec(
+                    localFileName = "embeddinggemma-2-text-vision-440m.litertlm",
+                    downloadUrl = "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/main/embeddinggemma-2-text-vision-440m.litertlm",
+                    expectedBytes = 388_000_000L,
+                    allowedExtensions = setOf("litertlm")
                 )
             )
         ),
