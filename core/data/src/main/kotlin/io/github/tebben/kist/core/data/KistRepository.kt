@@ -711,6 +711,14 @@ class KistRepository(
     }
 
     /**
+     * Stream window: the newest [limit] memories, newest first. The Stream grows [limit] page by page
+     * while scrolling, so a vault with thousands of memories never loads (or re-polls) all of them.
+     */
+    suspend fun listRecentMemories(limit: Int): List<MemoryRecord> = withContext(ioDispatcher) {
+        queryOrderedRecords(spaceId = null, limit = limit.coerceAtLeast(1))
+    }
+
+    /**
      * Stream / Vault listing: newest first, or hybrid-ranked for a [query]; narrowed by [filter]. The
      * [VaultFilter.UPCOMING] filter sorts by the soonest mentioned date instead.
      */
@@ -889,11 +897,12 @@ class KistRepository(
         return "$base$index"
     }
 
-    private fun queryOrderedRecords(spaceId: Long?): List<MemoryRecord> {
+    private fun queryOrderedRecords(spaceId: Long?, limit: Int? = null): List<MemoryRecord> {
         val sql = buildString {
             append(BASE_RECORD_SELECT)
             if (spaceId != null) append(" WHERE d.space_id = ? ")
             append(" ORDER BY r.captured_date DESC, r.captured_time DESC, r.id DESC")
+            if (limit != null) append(" LIMIT $limit")
         }
         val args = if (spaceId != null) arrayOf(spaceId.toString()) else null
         val list = mutableListOf<MemoryRecord>()
