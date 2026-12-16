@@ -6,10 +6,10 @@ import org.junit.Test
 
 class StubLlmEngineTest {
 
-    private fun prompt(vararg recordLines: String) = buildString {
+    private fun prompt(vararg recordLines: String, question: String = "When is the dentist?") = buildString {
         appendLine("Archive:")
         recordLines.forEach { appendLine(it) }
-        appendLine("Question: When is the dentist?")
+        appendLine("Question: $question")
     }
 
     @Test
@@ -23,7 +23,7 @@ class StubLlmEngineTest {
             maxTokens = 64
         )
         assertEquals(
-            "Dentist appointment 2026-12-22 at 09:30, Dr. Kuipers, Parkweg 8 (2026-12-16) [MEM·002]",
+            "Dentist appointment 2026-12-22 at 09:30, Dr. Kuipers, Parkweg 8 [MEM·002]",
             answer
         )
     }
@@ -38,6 +38,32 @@ class StubLlmEngineTest {
             ),
             maxTokens = 64
         )
-        assertEquals("HALFORDS bike lights · 2026-12-10 · € 34,50 (2026-12-10) [MEM·003]", answer)
+        assertEquals("HALFORDS bike lights · 2026-12-10 · € 34,50 [MEM·003]", answer)
+    }
+
+    @Test
+    fun `capture date is left out when the question is not about time`() = runBlocking {
+        val answer = StubLlmEngine().generate(
+            prompt(
+                "[MEM·001] (2026-12-14, INBOX)",
+                "Raw: Wifi password at the cabin in Ommen: forest-otter-42",
+                question = "What's the wifi password at the cabin?"
+            ),
+            maxTokens = 64
+        )
+        assertEquals("Wifi password at the cabin in Ommen: forest-otter-42 [MEM·001]", answer)
+    }
+
+    @Test
+    fun `capture date is added for a time question when the note has no date`() = runBlocking {
+        val answer = StubLlmEngine().generate(
+            prompt(
+                "[MEM·004] (2026-11-02, INBOX)",
+                "Raw: Lent the ladder to Bram",
+                question = "When did I lend the ladder?"
+            ),
+            maxTokens = 64
+        )
+        assertEquals("Lent the ladder to Bram (2026-11-02) [MEM·004]", answer)
     }
 }
