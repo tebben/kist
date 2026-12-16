@@ -353,13 +353,25 @@ class KistRepository(
         }
 
     suspend fun getVaultStats(): VaultStats = withContext(ioDispatcher) {
-        val count = dbHelper.readableDatabase.rawQuery("SELECT COUNT(*) FROM raw_memories", null)
+        val db = dbHelper.readableDatabase
+        val count = db.rawQuery("SELECT COUNT(*) FROM raw_memories", null)
             .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        val activeModelId = embeddingEngine.modelId
+        val staleCount = db.rawQuery(
+            """
+            SELECT COUNT(*) FROM raw_memories r
+            LEFT JOIN memory_vectors v ON v.memory_id = r.id
+            WHERE v.memory_id IS NULL OR v.model_id != ?
+            """.trimIndent(),
+            arrayOf(activeModelId)
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
         VaultStats(
             memoryCount = count,
             totalSizeBytes = mediaManager.totalVaultBytes(),
             pipelineVersion = KistDatabaseHelper.PIPELINE_VERSION,
-            vectorDimensions = embeddingEngine.dimensions
+            vectorDimensions = embeddingEngine.dimensions,
+            activeEmbeddingModelId = activeModelId,
+            staleVectorCount = staleCount
         )
     }
 
@@ -398,12 +410,18 @@ class KistRepository(
         spaceId: Long?,
         limit: Int
     ): List<RankedHit> = withContext(ioDispatcher) {
+        val activeModelId = embeddingEngine.modelId
         val sql = buildString {
             append("SELECT v.memory_id, v.vector_blob FROM memory_vectors v ")
             append("JOIN derived_enrichments d ON d.memory_id = v.memory_id ")
-            if (spaceId != null) append("WHERE d.space_id = ?")
+            append("WHERE v.model_id = ? ")
+            if (spaceId != null) append("AND d.space_id = ?")
         }
-        val args = if (spaceId != null) arrayOf(spaceId.toString()) else null
+        val args = if (spaceId != null) {
+            arrayOf(activeModelId, spaceId.toString())
+        } else {
+            arrayOf(activeModelId)
+        }
         val hits = mutableListOf<RankedHit>()
         dbHelper.readableDatabase.rawQuery(sql, args).use { c ->
             while (c.moveToNext()) {

@@ -86,7 +86,9 @@ data class VaultStats(
     val memoryCount: Int,
     val totalSizeBytes: Long,
     val pipelineVersion: Int,
-    val vectorDimensions: Int
+    val vectorDimensions: Int,
+    val activeEmbeddingModelId: String = "",
+    val staleVectorCount: Int = 0
 )
 
 /** Built-in Inbox fallback Space; users define all custom Spaces themselves. */
