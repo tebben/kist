@@ -5,6 +5,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import io.github.tebben.kist.core.model.DefaultSpaces
+import io.github.tebben.kist.core.model.GeoMath
+import io.github.tebben.kist.core.model.LocationSource
 
 /**
  * Local SQLite schema separating immutable raw user memories from rebuildable
@@ -50,6 +52,7 @@ class KistDatabaseHelper(context: Context) :
 
         createUserEditsTable(db)
         createUserTypesTable(db)
+        createLocationTables(db)
 
         db.execSQL(
             """
@@ -140,6 +143,11 @@ class KistDatabaseHelper(context: Context) :
                 db.execSQL("ALTER TABLE derived_enrichments ADD COLUMN event_dates TEXT")
                 createUserTypesTable(db)
             }
+            // Version 5 is reserved for the database performance change (indexes + FTS docid), merged separately.
+            if (oldVersion < 6) {
+                createLocationTables(db)
+                copyLegacyExifLocations(db)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -178,6 +186,69 @@ class KistDatabaseHelper(context: Context) :
         )
     }
 
+    /**
+     * Location (ADR 0013). `memory_locations` is capture-time data, written once like `raw_memories`;
+     * `known_places` is user-authored (Home, Work, ...); `memory_places` is derived and rebuildable.
+     */
+    private fun createLocationTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS memory_locations (
+                memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+                latitude REAL NOT NULL,
+                longitude REAL NOT NULL,
+                accuracy_m REAL,
+                source TEXT NOT NULL,
+                recorded_at_iso TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS known_places (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                latitude REAL NOT NULL,
+                longitude REAL NOT NULL,
+                radius_m INTEGER NOT NULL,
+                created_at_iso TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS memory_places (
+                memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+                known_place_id INTEGER REFERENCES known_places(id) ON DELETE SET NULL,
+                offline_label TEXT,
+                geocoder_label TEXT,
+                geocoded_at_iso TEXT,
+                pipeline_version INTEGER NOT NULL,
+                resolved_at_iso TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    /** Version 6: EXIF coordinates were only kept as formatted text; parse them into `memory_locations`. */
+    private fun copyLegacyExifLocations(db: SQLiteDatabase) {
+        db.rawQuery(
+            "SELECT id, exif_location, captured_at_iso FROM raw_memories WHERE exif_location IS NOT NULL",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val (lat, lon) = GeoMath.parseCoordinates(c.getString(1)) ?: continue
+                db.insertWithOnConflict("memory_locations", null, ContentValues().apply {
+                    put("memory_id", c.getLong(0))
+                    put("latitude", lat)
+                    put("longitude", lon)
+                    put("source", LocationSource.EXIF.name)
+                    put("recorded_at_iso", c.getString(2))
+                }, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+        }
+    }
+
     private fun seedDefaultSpaces(db: SQLiteDatabase) {
         val nowIso = "2026-12-16T00:00:00"
         val inbox = DefaultSpaces.Inbox
@@ -194,7 +265,10 @@ class KistDatabaseHelper(context: Context) :
 
     companion object {
         const val DATABASE_NAME = "kist.db"
-        const val DATABASE_VERSION = 4
+        const val DATABASE_VERSION = 6
         const val PIPELINE_VERSION = 3
+
+        /** Version of the place-label rules in `memory_places`; bump to re-resolve every memory. */
+        const val PLACE_PIPELINE_VERSION = 1
     }
 }
