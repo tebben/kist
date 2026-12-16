@@ -193,7 +193,7 @@ class VaultBackupManager(
                 val dbFile = liveDbFile()
                 dbFile.parentFile?.mkdirs()
                 if (!staged.databaseFile.renameTo(dbFile)) throw IOException("could not place restored database")
-                if (!staged.mediaDir.renameTo(mediaDir)) throw IOException("could not place restored media")
+                if (!moveDirectory(staged.mediaDir, mediaDir)) throw IOException("could not place restored media")
                 // Opens the restored database once: runs onUpgrade for an older backup and proves it opens.
                 dbHelper.writableDatabase
                 dbHelper.close()
@@ -230,13 +230,34 @@ class VaultBackupManager(
                 }
                 val previousMedia = File(previousDir, MediaStoreManager.MEDIA_DIR_NAME)
                 if (previousMedia.exists()) {
-                    mediaDir.deleteRecursively()
-                    previousMedia.renameTo(mediaDir)
+                    // Whatever is in media/ now came from the half-placed backup.
+                    mediaDir.listFiles()?.forEach { it.deleteRecursively() }
+                    if (!moveDirectory(previousMedia, mediaDir)) {
+                        // Keep the previous vault on disk rather than lose it; the next start tries again.
+                        return
+                    }
                 }
             }
         }
         previousDir.deleteRecursively()
         stagingDir.deleteRecursively()
+    }
+
+    /**
+     * Moves [from] to [to]. A plain rename fails when [to] already exists (for example when something touched
+     * the media folder and recreated it), so then the files move one by one. Returns false if any file stayed.
+     */
+    private fun moveDirectory(from: File, to: File): Boolean {
+        if (!to.exists() && from.renameTo(to)) return true
+        to.mkdirs()
+        var ok = true
+        from.listFiles()?.forEach { child ->
+            val target = File(to, child.name)
+            target.deleteRecursively()
+            if (!child.renameTo(target)) ok = false
+        }
+        if (ok) from.deleteRecursively()
+        return ok
     }
 
     private fun liveDbFile(): File = appContext.getDatabasePath(KistDatabaseHelper.DATABASE_NAME)
