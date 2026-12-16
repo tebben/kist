@@ -81,14 +81,14 @@ object ReceiptFactExtractor {
     private val dateTimeOnlyPattern = Regex("""^[\d\s\-./:]+$""")
 
     private val labeledCodePattern = Regex(
-        """(?i)\b(?:MODEL|TYPE|S/N|SN|SERIAL(?:\s*(?:NO|NR|NUMBER))?|SERIENUMMER|SERIENNR|ART\.?\s*NR|ARTIKELNR|E-NR|SKU|P/N|PROD\.?\s*NR)\b\.?(?:\s*[:#-]\s*|\s+)([A-Z0-9][A-Z0-9\-/]{3,23})"""
+        """(?i)\b(?:MODEL|TYPE|S/N|SN|SERIAL(?:\s*(?:NO|NR|NUMBER))?|SERIENUMMER|SERIENNR|ART\.?\s*NR|ARTIKELNR|E-NR|SKU|P/N|PROD\.?\s*NR)\b\.?(?:\s*[\:#-]\s*|\s+)([A-Z0-9][A-Z0-9\-/]{3,23})"""
     )
     private val standaloneCodePattern = Regex("""\b[A-Z0-9]{2,}(?:[-/][A-Z0-9]+)*\b""")
     private val dutchPostalCodePattern = Regex("""^\d{4}[A-Z]{2}$""")
     private val currencyCodePattern = Regex("""^(?:EUR|USD|GBP|CHF)\d+.*$""")
     private val vatIdPattern = Regex("""^(?:NL\d{9}B\d{2}|DE\d{9}|BE0?\d{9}|FR[A-Z0-9]{2}\d{9})$""")
     private val nonModelPrefixPattern = Regex(
-        """(?i)\b(?:BTW|VAT|KVK|IBAN|BIC|BON|TRANS|REF|AUTH|AID|PAN|TERM|MERCHANT|KASSA|ORDER|FACTUUR|INVOICE|RECHNUNG|TICKET|TEL|FAX|UST|STEUER|UID|POSTCODE)\s*[:#-]?\s*$"""
+        """(?i)\b(?:BTW|VAT|KVK|IBAN|BIC|BON|TRANS|REF|AUTH|AID|PAN|TERM|MERCHANT|KASSA|ORDER|FACTUUR|INVOICE|RECHNUNG|TICKET|TEL|FAX|UST|STEUER|UID|POSTCODE)\s*[\:#-]?\s*$"""
     )
 
     private val dateLabelPattern = Regex(
@@ -135,7 +135,7 @@ object ReceiptFactExtractor {
         """(?i)\b(\d{1,2})\s*(?:M|MO|MOS|MONTH|MONTHS|MAAND|MAANDEN|MONAT|MONATE|MOIS|MESE|MESI)\s*(?:WARRANTY|GARANTIE|GARANZIA)\b"""
     )
     private val warrantyPrefixPattern = Regex(
-        """(?i)\b(?:WARRANTY|GARANTIE|GARANZIA)\s*[:\-]?\s*(\d{1,2})\s*(?:Y|YR|YRS|YEAR|YEARS|JAAR|JAREN|JAHR|JAHRE)\b"""
+        """(?i)\b(?:WARRANTY|GARANTIE|GARANZIA)\s*[\:\-]?\s*(\d{1,2})\s*(?:Y|YR|YRS|YEAR|YEARS|JAAR|JAREN|JAHR|JAHRE)\b"""
     )
 
     private val trailingPricePattern = Regex(
