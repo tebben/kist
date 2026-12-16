@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
 import android.os.Build
-import androidx.exifinterface.media.ExifInterface
 import androidx.work.WorkManager
 import io.github.tebben.kist.core.engine.backup.BackupArchiveReader
 import io.github.tebben.kist.core.engine.backup.BackupArchiveWriter
@@ -49,8 +48,8 @@ data class ExportResult(val manifest: BackupManifest, val bytesWritten: Long)
 
 /**
  * Encrypted export and restore of the whole vault (roadmap 4.2, ADR 0013): a consistent SQLite snapshot,
- * every file in `filesDir/media/`, and a short allowlist of settings, sealed with a passphrase. Location
- * (EXIF place text, location tables, GPS tags in photos) is stripped unless the user includes it.
+ * every file in `filesDir/media/`, and a short allowlist of settings, sealed with a passphrase. Everything the
+ * database holds travels as is, location and place data included, and photos keep their EXIF.
  *
  * Models are left out (they are large and can be downloaded or imported again), and so are the app-lock
  * setting and the Hugging Face token, which belong to one phone. The live vault is only replaced in
@@ -62,8 +61,6 @@ class VaultBackupManager(
     private val dbHelper: KistDatabaseHelper,
     /** SharedPreferences file name → keys that travel with a backup. */
     private val settingsAllowlist: Map<String, Set<String>>,
-    /** Location settings (e.g. a home zone): exported only when the user includes location. */
-    private val locationSettingsAllowlist: Map<String, Set<String>> = emptyMap(),
     private val appVersion: String,
     private val iterations: Int = BackupCrypto.DEFAULT_ITERATIONS
 ) {
@@ -90,7 +87,6 @@ class VaultBackupManager(
     suspend fun export(
         out: OutputStream,
         passphrase: CharArray,
-        includeLocation: Boolean = false,
         onProgress: (BackupProgress) -> Unit = {}
     ): ExportResult = mutex.withLock {
         withContext(Dispatchers.IO) {
@@ -99,7 +95,6 @@ class VaultBackupManager(
             try {
                 onProgress(BackupProgress.Snapshotting)
                 val snapshot = snapshotDatabase(File(snapshotDir, KistDatabaseHelper.DATABASE_NAME))
-                if (!includeLocation) stripLocation(snapshot)
                 val (dbVersion, memoryCount) = readDatabaseFacts(snapshot)
                 val media = mediaDir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
                 val manifest = BackupManifest(
@@ -109,8 +104,7 @@ class VaultBackupManager(
                     databaseVersion = dbVersion,
                     memoryCount = memoryCount,
                     mediaCount = media.size,
-                    mediaBytes = media.sumOf { it.length() },
-                    locationIncluded = includeLocation
+                    mediaBytes = media.sumOf { it.length() }
                 )
                 val total = snapshot.length() + manifest.mediaBytes
                 var done = 0L
@@ -124,20 +118,9 @@ class VaultBackupManager(
                 val encrypted = EncryptedBackupOutputStream.open(counting, passphrase, iterations = iterations)
                 BackupArchiveWriter(encrypted).use { writer ->
                     writer.writeManifest(manifest)
-                    writer.writeSettings(readSettings(includeLocation))
+                    writer.writeSettings(readSettings())
                     writer.writeDatabase(snapshot, tick)
-                    media.forEach { file ->
-                        if (includeLocation) {
-                            writer.writeMedia(file, onBytes = tick)
-                        } else {
-                            val copy = withoutGpsExif(file)
-                            try {
-                                writer.writeMedia(copy, name = file.name) { tick(it) }
-                            } finally {
-                                if (copy != file) copy.delete()
-                            }
-                        }
-                    }
+                    media.forEach { writer.writeMedia(it, tick) }
                 }
                 ExportResult(manifest, counting.count)
             } finally {
@@ -302,57 +285,6 @@ class VaultBackupManager(
     }
 
     /**
-     * Removes location from the snapshot copy (never the live vault): the EXIF place text, its FTS column,
-     * and every [LOCATION_TABLES] table. FTS `optimize` and `VACUUM` rewrite the file so the old values do not
-     * linger in deleted index segments or free pages. AI summaries and embeddings that mention a place by name
-     * are left as they are.
-     */
-    private fun stripLocation(snapshot: File) {
-        SQLiteDatabase.openDatabase(snapshot.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-            val tables = db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { c ->
-                buildSet { while (c.moveToNext()) add(c.getString(0)) }
-            }
-            db.beginTransaction()
-            try {
-                db.execSQL("UPDATE raw_memories SET exif_location = NULL")
-                if ("memory_fts" in tables) db.execSQL("UPDATE memory_fts SET exif_location = ''")
-                LOCATION_TABLES.filter { it in tables }.forEach { db.execSQL("DELETE FROM $it") }
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
-            }
-            if ("memory_fts" in tables) db.execSQL("INSERT INTO memory_fts(memory_fts) VALUES('optimize')")
-            db.execSQL("VACUUM")
-        }
-        File(snapshot.path + "-wal").delete()
-        File(snapshot.path + "-shm").delete()
-    }
-
-    /**
-     * A temporary copy of [file] without GPS EXIF tags, or [file] itself when it carries none. Throws when a
-     * photo has a location that cannot be removed, rather than leak it.
-     */
-    private fun withoutGpsExif(file: File): File {
-        if (file.extension.lowercase() !in EXIF_EXTENSIONS) return file
-        val hasGps = runCatching {
-            ExifInterface(file).let { it.latLong != null || it.getAttribute(ExifInterface.TAG_GPS_LATITUDE) != null }
-        }.getOrDefault(false)
-        if (!hasGps) return file
-        val copy = File(snapshotDir, "media-" + file.name)
-        file.copyTo(copy, overwrite = true)
-        try {
-            val exif = ExifInterface(copy)
-            GPS_TAGS.forEach { exif.setAttribute(it, null) }
-            exif.saveAttributes()
-            check(ExifInterface(copy).latLong == null)
-        } catch (e: Exception) {
-            copy.delete()
-            throw IOException("could not remove the location from ${file.name}; export with location included instead", e)
-        }
-        return copy
-    }
-
-    /**
      * Opens the staged copy and checks it; returns how many media files it names but lacks. Read-write because
      * SQLite's check of the FTS4 index needs it; this is the throwaway staging copy, never the live vault.
      */
@@ -399,11 +331,10 @@ class VaultBackupManager(
         return version to count
     }
 
-    /** Settings as `file/key = type:value`, limited to the allowlists. */
-    private fun readSettings(includeLocation: Boolean): Properties {
+    /** Settings as `file/key = type:value`, limited to [settingsAllowlist]. */
+    private fun readSettings(): Properties {
         val props = Properties()
-        val lists = if (includeLocation) listOf(settingsAllowlist, locationSettingsAllowlist) else listOf(settingsAllowlist)
-        lists.flatMap { it.entries }.forEach { (file, keys) ->
+        settingsAllowlist.forEach { (file, keys) ->
             val prefs = appContext.getSharedPreferences(file, Context.MODE_PRIVATE)
             keys.forEach { key ->
                 when (val value = prefs.all[key]) {
@@ -424,7 +355,7 @@ class VaultBackupManager(
         props.stringPropertyNames().forEach { name ->
             val file = name.substringBefore('/', "")
             val key = name.substringAfter('/', "")
-            if (key !in settingsAllowlist[file].orEmpty() && key !in locationSettingsAllowlist[file].orEmpty()) return@forEach
+            if (key !in settingsAllowlist[file].orEmpty()) return@forEach
             val raw = props.getProperty(name)
             val editor = editors.getOrPut(file) { appContext.getSharedPreferences(file, Context.MODE_PRIVATE).edit() }
             val value = raw.substring(2)
@@ -475,29 +406,6 @@ class VaultBackupManager(
         private const val SNAPSHOT_DIR = "backup-snapshot"
         private const val COMMITTED_MARKER = "COMMITTED"
 
-        /** Tables holding coordinates or place names, emptied when a backup leaves location out. */
-        val LOCATION_TABLES: List<String> = listOf("memory_places", "memory_locations", "known_places")
-
-        private val EXIF_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
-
-        private val GPS_TAGS = listOf(
-            ExifInterface.TAG_GPS_VERSION_ID,
-            ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LATITUDE,
-            ExifInterface.TAG_GPS_LONGITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE,
-            ExifInterface.TAG_GPS_ALTITUDE_REF, ExifInterface.TAG_GPS_ALTITUDE,
-            ExifInterface.TAG_GPS_TIMESTAMP, ExifInterface.TAG_GPS_DATESTAMP,
-            ExifInterface.TAG_GPS_SATELLITES, ExifInterface.TAG_GPS_STATUS, ExifInterface.TAG_GPS_MEASURE_MODE,
-            ExifInterface.TAG_GPS_DOP, ExifInterface.TAG_GPS_SPEED_REF, ExifInterface.TAG_GPS_SPEED,
-            ExifInterface.TAG_GPS_TRACK_REF, ExifInterface.TAG_GPS_TRACK,
-            ExifInterface.TAG_GPS_IMG_DIRECTION_REF, ExifInterface.TAG_GPS_IMG_DIRECTION,
-            ExifInterface.TAG_GPS_MAP_DATUM,
-            ExifInterface.TAG_GPS_DEST_LATITUDE_REF, ExifInterface.TAG_GPS_DEST_LATITUDE,
-            ExifInterface.TAG_GPS_DEST_LONGITUDE_REF, ExifInterface.TAG_GPS_DEST_LONGITUDE,
-            ExifInterface.TAG_GPS_DEST_BEARING_REF, ExifInterface.TAG_GPS_DEST_BEARING,
-            ExifInterface.TAG_GPS_DEST_DISTANCE_REF, ExifInterface.TAG_GPS_DEST_DISTANCE,
-            ExifInterface.TAG_GPS_PROCESSING_METHOD, ExifInterface.TAG_GPS_AREA_INFORMATION,
-            ExifInterface.TAG_GPS_DIFFERENTIAL, ExifInterface.TAG_GPS_H_POSITIONING_ERROR
-        )
         private val DB_SUFFIXES = listOf("", "-wal", "-shm", "-journal")
     }
 }

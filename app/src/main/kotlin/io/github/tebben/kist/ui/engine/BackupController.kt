@@ -61,7 +61,6 @@ class BackupController(
     val lastBackup: StateFlow<LastBackupInfo?> = _lastBackup.asStateFlow()
 
     private var pendingExportPassphrase: CharArray? = null
-    private var pendingIncludeLocation = false
 
     val suggestedFileName: String get() = manager.suggestedFileName()
 
@@ -70,9 +69,8 @@ class BackupController(
     }
 
     /** Passphrase accepted; the caller now opens the "save as" picker. */
-    fun setExportPassphrase(passphrase: String, includeLocation: Boolean) {
+    fun setExportPassphrase(passphrase: String) {
         pendingExportPassphrase = passphrase.toCharArray()
-        pendingIncludeLocation = includeLocation
         _state.value = BackupUiState.Idle
     }
 
@@ -102,9 +100,7 @@ class BackupController(
         scope.launch {
             try {
                 val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("the file could not be opened")
-                val result = manager.export(out, passphrase, includeLocation = pendingIncludeLocation) { progress ->
-                    report(title, progress)
-                }
+                val result = manager.export(out, passphrase) { progress -> report(title, progress) }
                 val info = LastBackupInfo(result.manifest.createdAtIso, result.manifest.memoryCount, result.bytesWritten)
                 saveLastBackup(info)
                 _state.value = BackupUiState.Done(

@@ -69,9 +69,9 @@ class VaultBackupManagerTest {
         .rawQuery("SELECT raw_text FROM raw_memories ORDER BY id", null)
         .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
 
-    private fun export(includeLocation: Boolean = false): ByteArray = runBlocking {
+    private fun export(): ByteArray = runBlocking {
         val out = ByteArrayOutputStream()
-        manager.export(out, passphrase, includeLocation = includeLocation)
+        manager.export(out, passphrase)
         out.toByteArray()
     }
 
@@ -235,39 +235,14 @@ class VaultBackupManagerTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `location is stripped by default from database, search index and photo EXIF`() {
+    fun `location, places and photo GPS all survive a round trip`() {
         addLocatedPhoto()
         val backup = export()
-        // The live vault keeps its location; only the backup copy is stripped.
-        assertEquals("Utrecht 52,09 N 5,12 E", scalar("SELECT exif_location FROM raw_memories"))
-        assertTrue(ExifInterface(File(mediaDir, "KIST_gps.jpg")).latLong != null)
-        // Nothing in the decrypted archive mentions the place any more.
-        val staging = java.io.File(context.cacheDir, "inspect").apply { deleteRecursively(); mkdirs() }
-        io.github.tebben.kist.core.engine.backup.EncryptedBackupInputStream.open(ByteArrayInputStream(backup), passphrase).use {
-            io.github.tebben.kist.core.engine.backup.BackupArchiveReader.extract(it, staging)
-        }
-        val dbBytes = File(staging, "kist.db").readBytes()
-        assertFalse(String(dbBytes, Charsets.ISO_8859_1).contains("Utrecht"))
-
-        restoreFrom(backup)
-
-        assertNull(scalar("SELECT exif_location FROM raw_memories"))
-        assertEquals("0", scalar("SELECT COUNT(*) FROM known_places"))
-        assertEquals("0", scalar("SELECT COUNT(*) FROM memory_fts WHERE memory_fts MATCH 'Utrecht'"))
-        val photo = ExifInterface(File(mediaDir, "KIST_gps.jpg"))
-        assertNull(photo.latLong)
-        assertEquals("Google", photo.getAttribute(ExifInterface.TAG_MAKE))
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `location is kept when the user includes it`() {
-        addLocatedPhoto()
-        val backup = export(includeLocation = true)
         restoreFrom(backup)
         assertEquals("Utrecht 52,09 N 5,12 E", scalar("SELECT exif_location FROM raw_memories"))
         assertEquals("1", scalar("SELECT COUNT(*) FROM known_places"))
         assertTrue(ExifInterface(File(mediaDir, "KIST_gps.jpg")).latLong != null)
+        assertEquals("1", scalar("SELECT COUNT(*) FROM memory_fts WHERE memory_fts MATCH 'Utrecht'"))
     }
 
     @Test

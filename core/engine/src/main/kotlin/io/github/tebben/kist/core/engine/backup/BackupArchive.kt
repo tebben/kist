@@ -25,9 +25,7 @@ data class BackupManifest(
     val databaseVersion: Int,
     val memoryCount: Int,
     val mediaCount: Int,
-    val mediaBytes: Long,
-    /** False when location was stripped on export (the default); see ADR 0013. */
-    val locationIncluded: Boolean = false
+    val mediaBytes: Long
 ) {
     fun toProperties(): Properties = Properties().apply {
         setProperty("archive_version", archiveVersion.toString())
@@ -38,7 +36,6 @@ data class BackupManifest(
         setProperty("memory_count", memoryCount.toString())
         setProperty("media_count", mediaCount.toString())
         setProperty("media_bytes", mediaBytes.toString())
-        setProperty("location_included", locationIncluded.toString())
     }
 
     companion object {
@@ -57,8 +54,7 @@ data class BackupManifest(
                 databaseVersion = int("database_version"),
                 memoryCount = int("memory_count"),
                 mediaCount = int("media_count"),
-                mediaBytes = req("media_bytes").toLongOrNull() ?: throw BackupException.Corrupt("manifest media_bytes is not a number"),
-                locationIncluded = p.getProperty("location_included") == "true"
+                mediaBytes = req("media_bytes").toLongOrNull() ?: throw BackupException.Corrupt("manifest media_bytes is not a number")
             )
         }
     }
@@ -100,13 +96,10 @@ class BackupArchiveWriter(out: OutputStream) : AutoCloseable {
     fun writeDatabase(file: File, onBytes: (Long) -> Unit = {}) =
         writeFile(BackupArchive.DATABASE_ENTRY, file, Deflater.DEFAULT_COMPRESSION, onBytes)
 
-    /**
-     * Media is already compressed (JPEG, PDF); store it to save battery. [name] is the vault file name when
-     * [file] is a temporary (location-stripped) copy.
-     */
-    fun writeMedia(file: File, name: String = file.name, onBytes: (Long) -> Unit = {}) {
-        val entry = BackupArchive.MEDIA_PREFIX + name
-        require(BackupArchive.mediaFileName(entry) != null) { "unsafe media name: $name" }
+    /** Media is already compressed (JPEG, PDF); store it to save battery. */
+    fun writeMedia(file: File, onBytes: (Long) -> Unit = {}) {
+        val entry = BackupArchive.MEDIA_PREFIX + file.name
+        require(BackupArchive.mediaFileName(entry) != null) { "unsafe media name: ${file.name}" }
         writeFile(entry, file, Deflater.NO_COMPRESSION, onBytes)
     }
 

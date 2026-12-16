@@ -88,7 +88,7 @@ fun BackupCard(
             }
         }
         Text(
-            text = "One file with every memory, photo, file and your edits, locked with a passphrase. " +
+            text = "One file with every memory, photo, file, place and your edits, locked with a passphrase. " +
                 "Save it off this phone (Drive, a computer, a USB stick). Models stay out; download or import them again.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.muted
@@ -133,7 +133,7 @@ fun BackupCard(
 @Composable
 fun BackupDialogs(
     state: BackupUiState,
-    onExportPassphrase: (passphrase: String, includeLocation: Boolean) -> Unit,
+    onExportPassphrase: (String) -> Unit,
     onRestorePassphrase: (android.net.Uri, String) -> Unit,
     onConfirmRestore: (io.github.tebben.kist.core.data.RestorePreview) -> Unit,
     onDismiss: () -> Unit,
@@ -162,18 +162,17 @@ fun BackupDialogs(
 }
 
 @Composable
-fun ExportPassphraseDialog(onConfirm: (passphrase: String, includeLocation: Boolean) -> Unit, onDismiss: () -> Unit) {
+fun ExportPassphraseDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     BackupDialogFrame(onDismiss = onDismiss) { ExportPassphraseContent(onConfirm, onDismiss) }
 }
 
 /** Body of [ExportPassphraseDialog]; separate so JVM screenshots can render it without a dialog window. */
 @Composable
-internal fun ExportPassphraseContent(onConfirm: (passphrase: String, includeLocation: Boolean) -> Unit, onDismiss: () -> Unit) {
+internal fun ExportPassphraseContent(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     val colors = LocalKistColors.current
     var first by remember { mutableStateOf("") }
     var second by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
-    var includeLocation by remember { mutableStateOf(false) }
     val longEnough = first.length >= BackupCrypto.MIN_PASSPHRASE_LENGTH
     val matches = first == second
     DialogSurface {
@@ -201,36 +200,12 @@ internal fun ExportPassphraseContent(onConfirm: (passphrase: String, includeLoca
             style = MaterialTheme.typography.labelSmall,
             color = if (second.isNotEmpty() && !matches) colors.danger else colors.muted
         )
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
-        FieldLabel("LOCATION")
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(false to "leave out", true to "include").forEach { (value, label) ->
-                KeyCap(
-                    color = colors.signal,
-                    armed = includeLocation == value,
-                    onClick = { includeLocation = value },
-                    modifier = Modifier.weight(1f).height(38.dp),
-                    showLed = false
-                ) { ink ->
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        Text(
-            text = if (includeLocation) {
-                "Places and photo GPS go into the backup."
-            } else {
-                "Places and photo GPS are removed from the backup. A restore from it has no locations."
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted
-        )
         DialogActions(
             leading = { FieldTextAction(if (visible) "HIDE" else "SHOW", onClick = { visible = !visible }) },
             confirmLabel = "CHOOSE FILE",
             confirmColor = colors.signal,
             confirmEnabled = longEnough && matches,
-            onConfirm = { onConfirm(first, includeLocation) },
+            onConfirm = { onConfirm(first) },
             onDismiss = onDismiss
         )
     }
@@ -287,7 +262,6 @@ fun ConfirmRestoreDialog(
             InfoRow("FROM", appLabel(manifest.sourceAppId, currentAppId) + manifest.sourceAppVersion.let { if (it.isBlank()) "" else " $it" })
             InfoRow("MEMORIES", "${manifest.memoryCount}")
             InfoRow("FILES", "${manifest.mediaCount} · ${EuropeanFormat.formatBytes(manifest.mediaBytes)}")
-            InfoRow("LOCATION", if (manifest.locationIncluded) "INCLUDED" else "LEFT OUT")
             InfoRow("ON THIS PHONE NOW", "$currentMemoryCount MEMORIES", highlight = currentMemoryCount > 0)
         }
         Text(
