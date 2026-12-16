@@ -1,6 +1,5 @@
 package io.github.tebben.kist.ui.engine
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,12 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.theme.LocalKistColors
 
 /** Collapsible hairline card for storing an optional Hugging Face token for gated Gemma 4 downloads. */
@@ -47,9 +47,9 @@ fun HuggingFaceTokenCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(colors.card)
-            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
             .padding(11.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -61,13 +61,13 @@ fun HuggingFaceTokenCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "HUGGING FACE TOKEN (GATED REPOS)",
+                text = if (hasToken) "TOKEN SAVED" else "NO TOKEN",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.muted,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = (if (hasToken) "SAVED · " else "") + if (expanded) "HIDE" else "EDIT",
+                text = if (expanded) "HIDE" else "EDIT",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.ink,
                 fontWeight = FontWeight.Bold
@@ -105,41 +105,37 @@ fun HuggingFaceTokenCard(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    modifier = Modifier.clickable(enabled = draftToken.isNotBlank()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KeyCap(
+                    color = colors.signal,
+                    armed = false,
+                    enabled = draftToken.isNotBlank(),
+                    onClick = {
                         onSave(draftToken)
                         draftToken = ""
                     },
-                    shape = RoundedCornerShape(7.dp),
-                    color = colors.recessed,
-                    border = BorderStroke(1.dp, if (draftToken.isNotBlank()) colors.signal else colors.border)
-                ) {
+                    modifier = Modifier.weight(1f).height(38.dp),
+                    showLed = false
+                ) { _ ->
                     Text(
-                        text = "SAVE",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "save",
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (draftToken.isNotBlank()) colors.signal else colors.muted,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        fontWeight = FontWeight.Bold
                     )
                 }
                 if (hasToken) {
-                    Surface(
-                        modifier = Modifier.clickable {
+                    KeyCap(
+                        color = colors.danger,
+                        armed = false,
+                        onClick = {
                             draftToken = ""
                             onClear()
                         },
-                        shape = RoundedCornerShape(7.dp),
-                        color = colors.recessed,
-                        border = BorderStroke(1.dp, colors.border)
-                    ) {
-                        Text(
-                            text = "CLEAR",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.ink,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                        modifier = Modifier.weight(1f).height(38.dp),
+                        showLed = false
+                    ) { _ ->
+                        Text("clear", style = MaterialTheme.typography.labelMedium, color = colors.danger, fontWeight = FontWeight.Bold)
                     }
                 }
             }

@@ -413,7 +413,7 @@ private const val SLOT_TEXT_LINES = 3
 private fun MetaStyle(): TextStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.7.sp)
 
 /** Four-to-five letter type codes for the slot column, like labels on a hardware panel. */
-private fun shortType(type: MediaType): String = when (type) {
+internal fun shortType(type: MediaType): String = when (type) {
     MediaType.PHOTO -> "PHOTO"
     MediaType.SCREENSHOT -> "SCRN"
     MediaType.RECEIPT -> "RCPT"
@@ -422,7 +422,7 @@ private fun shortType(type: MediaType): String = when (type) {
 }
 
 /** `MEM·005` -> `005`. */
-private fun slotNumber(code: String): String = code.substringAfterLast('·').substringAfterLast(' ').ifBlank { code }
+internal fun slotNumber(code: String): String = code.substringAfterLast('·').substringAfterLast(' ').ifBlank { code }
 
 @Composable
 private fun PhotoContactCard(

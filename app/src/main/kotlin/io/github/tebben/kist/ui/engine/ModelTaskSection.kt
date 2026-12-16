@@ -23,12 +23,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.ModelStatus
-import io.github.tebben.kist.ui.theme.KistSpacing
+import io.github.tebben.kist.ui.components.SectionHeader
 import io.github.tebben.kist.ui.theme.LocalKistColors
 
 /** Renders a task section header followed by every model card assigned to that role. */
 @Composable
 fun ModelTaskGroup(
+    number: String,
     title: String,
     requirementTag: String,
     fallbackLabel: String,
@@ -44,6 +45,7 @@ fun ModelTaskGroup(
 ) {
     val (statusSummary, statusActive) = taskStatusSummary(roleModels, fallbackLabel)
     ModelTaskHeader(
+        number = number,
         title = title,
         requirementTag = requirementTag,
         statusSummary = statusSummary,
@@ -84,6 +86,7 @@ fun taskStatusSummary(
 /** Section header explaining what a model task does, whether it is required, and what is currently active. */
 @Composable
 fun ModelTaskHeader(
+    number: String,
     title: String,
     requirementTag: String,
     statusSummary: String,
@@ -93,41 +96,16 @@ fun ModelTaskHeader(
 ) {
     val colors = LocalKistColors.current
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp),
+        modifier = modifier.fillMaxWidth().padding(top = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.ink,
-                fontWeight = FontWeight.Bold
-            )
-            Surface(
-                shape = RoundedCornerShape(5.dp),
-                color = colors.recessed,
-                border = BorderStroke(1.dp, colors.border)
-            ) {
-                Text(
-                    text = requirementTag,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
-        }
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted
+        SectionHeader(
+            number = number,
+            title = title,
+            led = if (statusActive) colors.ledGreen else colors.muted,
+            tag = requirementTag
         )
+        Text(text = description, style = MaterialTheme.typography.bodyMedium, color = colors.muted)
         Text(
             text = statusSummary,
             style = MaterialTheme.typography.labelSmall,
@@ -142,81 +120,21 @@ fun ModelTaskHeader(
 fun BuiltInRankingCard(modifier: Modifier = Modifier) {
     val colors = LocalKistColors.current
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier.fillMaxWidth().padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "RANKING & DATE MATH",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.ink,
-                fontWeight = FontWeight.Bold
-            )
-            Surface(
-                shape = RoundedCornerShape(5.dp),
-                color = colors.recessed,
-                border = BorderStroke(1.dp, colors.border)
-            ) {
-                Text(
-                    text = "BUILT-IN · NO DOWNLOAD",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.card)
-                .border(1.dp, colors.border, RoundedCornerShape(10.dp))
-                .padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Hybrid RRF & Calendar Math",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.ink
-                )
-                Surface(
-                    shape = RoundedCornerShape(5.dp),
-                    color = colors.recessed,
-                    border = BorderStroke(1.dp, colors.border)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(colors.ledGreen))
-                        Text(
-                            text = "IN USE · BUILT-IN",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.ink,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-            Text(
-                text = "Fuses keyword (FTS4) + vector results via RRF and computes exact dates/ages locally — no separate reranker model needed.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.muted
-            )
-        }
+        SectionHeader(number = "05", title = "RANKING & DATE MATH", led = colors.ledGreen, tag = "BUILT-IN")
+        Text(
+            text = "Fuses keyword (FTS4) and vector results via RRF and computes exact dates and ages locally. " +
+                "No separate reranker model needed.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.muted
+        )
+        Text(
+            text = "IN USE · NO DOWNLOAD",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.ledGreen,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
