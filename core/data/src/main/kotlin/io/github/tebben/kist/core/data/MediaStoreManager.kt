@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.data
 
+import io.github.tebben.kist.core.model.KistClock
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -58,8 +59,8 @@ class MediaStoreManager(private val context: Context) {
      */
     fun copyUriToVault(uri: Uri, extension: String): String? {
         val resolver = context.contentResolver
-        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
-        val suffix = UUID.randomUUID().toString().take(6)
+        val stamp = KistClock.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
+        val suffix = newFileSuffix()
         val relPath = "$MEDIA_DIR_NAME/KIST_${stamp}_$suffix.$extension"
         val destFile = File(context.filesDir, relPath).apply { parentFile?.mkdirs() }
 
@@ -105,5 +106,9 @@ class MediaStoreManager(private val context: Context) {
     companion object {
         const val MEDIA_DIR_NAME = "media"
         private val MARKDOWN_MIMES = setOf("text/markdown", "text/x-markdown")
+
+        /** Random 6-char suffix that keeps same-second copies apart; screenshot tests swap in a counter. */
+        @Volatile
+        var newFileSuffix: () -> String = { UUID.randomUUID().toString().take(6) }
     }
 }
