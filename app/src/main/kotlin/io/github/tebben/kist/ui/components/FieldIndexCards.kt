@@ -57,6 +57,8 @@ import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import java.io.File
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlin.math.max
 
 /** Sawtooth thermal receipt bottom silhouette with crisp uniform border support. */
@@ -280,9 +282,9 @@ private fun MemorySlot(
                     // 3 digits at full size; 4+ digits (MEM·1000 and up) step down so the column never grows.
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontSize = when {
-                            number.length <= 3 -> 20.sp
-                            number.length == 4 -> 16.sp
-                            else -> 13.sp
+                            number.length <= 3 -> 17.sp
+                            number.length == 4 -> 14.sp
+                            else -> 12.sp
                         }
                     ),
                     color = if (progress != null) colors.signal else colors.ink,
@@ -307,9 +309,7 @@ private fun MemorySlot(
                     SpaceInlineMarker(record.space)
                     Text(
                         text = buildString {
-                            append(record.raw.capturedDate)
-                            append(" ")
-                            append(record.raw.capturedTime)
+                            append(relativeStamp(record.raw.capturedDate, record.raw.capturedTime))
                             typeLabel?.let { append(" · ").append(it) }
                             record.raw.exifLocation?.let { append(" · ").append(it) }
                         },
@@ -350,6 +350,24 @@ private fun FileTile(extension: String?) {
             color = colors.muted,
             fontWeight = FontWeight.Bold
         )
+    }
+}
+
+/**
+ * Slot date: relative while it is recent, the ISO date once it is not. Time only where it helps tell
+ * today's and yesterday's entries apart; the inspector always shows the full `YYYY-MM-DD HH:mm`.
+ * `today 19:26` · `yesterday 08:10` · `3 d ago` · `2 wk ago` · `2026-10-03`.
+ */
+internal fun relativeStamp(date: String, time: String, today: LocalDate = LocalDate.now()): String {
+    val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return "$date $time"
+    val days = ChronoUnit.DAYS.between(day, today)
+    return when {
+        days < 0 -> date
+        days == 0L -> "today $time"
+        days == 1L -> "yesterday $time"
+        days < 7 -> "$days d ago"
+        days < 28 -> "${days / 7} wk ago"
+        else -> date
     }
 }
 
