@@ -219,7 +219,10 @@ class VaultBackupManagerTest {
 
         manager.cleanUpLeftovers()
 
-        assertFalse(previous.exists())
+        assertFalse(
+            "left in previous: " + previous.walkTopDown().map { it.relativeTo(previous).path + ":" + it.length() }.toList(),
+            previous.exists()
+        )
         assertEquals(listOf("keep me"), texts())
         assertTrue(File(mediaDir, "KIST_keep.jpg").exists())
         assertFalse(File(mediaDir, "KIST_from_backup.jpg").exists())
