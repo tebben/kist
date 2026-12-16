@@ -1,0 +1,52 @@
+# K.01 — Instrument layout (ADR 0012)
+
+A full-redesign concept that keeps the Teenage Engineering voice but treats the phone as **one instrument**:
+a display on top, a work surface in the middle, a keybed at the bottom.
+
+## 1. Layout system
+- **Display strip** (`InstrumentDisplay`, 40.dp): dot-matrix K mark with its one pixel in the tab's
+  function colour, a **ticker** drawn from the archive (`NEXT Dentist appointment · in 6 d`, `FIND 4 hits`,
+  `Q01 When is the dentist? → MEM·002`, `SAVED MEM·005`) and the engine LED (tap → Local Engine sheet).
+  While anything processes, the ticker swaps for the level meter (`READING`, `AI PASS`, `RECALL`).
+- **Work surface**: memory *slots* instead of index cards. Big Geist Mono slot number (`005`) and type on the
+  left, a hairline, then date/time, Space and text. Media slots add an 84.dp thumbnail on the right.
+- **Keybed** (`Keybed` + `KeyCap`): three keycaps replace the tab bar; capture deck keys (`cam`, `img`,
+  `file`, `save`) sit right above it on Stream; scope / field / send on Ask; filters / search on Vault.
+- Grid: 4.dp unit, 12.dp screen margins, 6.dp gaps. Corners: 3–5.dp on slots, 8.dp on keys, 10.dp on the display.
+
+## 2. Colour = function
+| Colour | Token | Means |
+| --- | --- | --- |
+| Orange `#FF5B1F` | `signal` | capture / write (Stream, save, + space) and "working" |
+| Yellow `#FFC21A` | `find` | find (Vault, filters, search, rank #1) |
+| Blue `#4A8CFF` | `ask` | ask / recall (Ask, query slips, citations) |
+| Green `#36D07A` | `ledGreen` | local engine ready |
+
+Armed keys fill with their colour and switch to near-black ink (`onKey`); unarmed keys keep a 5.dp LED in it.
+Dark canvas goes deeper (`#0C0C0D`), with `#161618` slots and `#2C2C31` hairlines.
+
+## 3. Type
+Geist Mono everywhere structural (labels, numbers, keys, readouts; 400–700 via the variable axis); sans only
+for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tracking.
+
+## 4. Motion
+- Activity meter: 40 bars, travelling waveform in orange whenever anything runs (reading, AI pass,
+  recall, re-index, download) with a label (`READING`, `AI PASS`, `RECALL`…); flat dim baseline when idle.
+- Slots in flight get an orange number + orange hairline and the existing 5-segment scanner.
+- Keys cross-fade their fill on arm; the working LED blinks.
+
+## 5. Header switch and slots
+- Header style is a user setting (`kist_ui` prefs, `header_style` = `STRIP` | `PANEL`), chosen in Local Engine
+  or by tapping the dot matrix. The *panel* is the big LCD with the dot-matrix mode word and clock.
+- Slots: `MEM` + number at one size, all-caps 9,5.sp meta line (`■ INBOX  TODAY 19:42 · RCPT`), 3 text lines max,
+  relative dates up to four weeks (`TODAY 19:42`, `YESTERDAY 09:07`, `3D AGO`, `2W AGO`) then `YYYY-MM-DD`.
+  Type codes: PHOTO, SCRN, RCPT, TCKT, DOC. Tickets get a notched stub, receipts the sawtooth edge.
+- Vault search mode key cycles `MIX` / `FTS` / `VEC`.
+
+## 6. Memory inspector
+Spec-sheet layout: 40.sp slot number header with type, capture stamp and Space; hero image with a FULL RES tag;
+the memory text at 18.sp; action keys (`edit` orange, `open`, `+ cal` green, `delete` red); then numbered
+sections on hairlines (01 SOURCE · IMMUTABLE, 02 INDEX · RE-INDEXABLE, 03 TYPE, 04 SPACE, 05 DATES) with
+key/value rows instead of boxed cards.
+
+Not yet redesigned: Local Engine sheet and Save to Kist sheet (they only inherit the palette and type).

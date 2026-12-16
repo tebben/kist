@@ -83,15 +83,15 @@ private fun InlineCitationChip(code: String, onClick: () -> Unit) {
             .fillMaxSize()
             .padding(start = CHIP_GAP_DP.dp)
             .clip(shape)
-            .background(colors.stampBg)
-            .border(1.dp, colors.stampBorder, shape)
+            .background(colors.ask.copy(alpha = 0.16f))
+            .border(1.dp, colors.ask.copy(alpha = 0.5f), shape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = code,
             style = MaterialTheme.typography.labelSmall,
-            color = colors.signal,
+            color = colors.ask,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false

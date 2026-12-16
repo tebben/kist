@@ -59,3 +59,12 @@ data class VaultSearchResult(
     val ranks: Map<Long, SearchRank> = emptyMap(),
     val rankedByRelevance: Boolean = false
 )
+
+/** Which index Vault search uses: both fused (default), keywords only (FTS), or meaning only (vectors). */
+enum class SearchMode(val label: String) {
+    MIX("MIX"),
+    WORDS("FTS"),
+    MEANING("VEC");
+
+    fun next(): SearchMode = entries[(ordinal + 1) % entries.size]
+}

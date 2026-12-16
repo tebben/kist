@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,7 @@ import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
+import io.github.tebben.kist.core.model.SearchMode
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.StreamPaging
 import io.github.tebben.kist.core.model.VaultFilter
@@ -60,7 +62,14 @@ import io.github.tebben.kist.ui.ask.AskScreen
 import io.github.tebben.kist.ui.ask.PendingAsk
 import io.github.tebben.kist.ui.components.AiPassState
 import io.github.tebben.kist.ui.components.AskGlyph
+import io.github.tebben.kist.ui.components.EngineLed
 import io.github.tebben.kist.ui.components.FullScreenMediaViewer
+import io.github.tebben.kist.ui.components.HeaderStyle
+import io.github.tebben.kist.ui.components.InstrumentDisplay
+import io.github.tebben.kist.ui.components.InstrumentPanel
+import io.github.tebben.kist.ui.components.KeyCap
+import io.github.tebben.kist.ui.components.TickerLine
+import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.ui.components.LocalAiPassState
 import io.github.tebben.kist.ui.components.MemoryInspectorSheet
 import io.github.tebben.kist.ui.components.StreamGlyph
@@ -79,11 +88,89 @@ private const val PENDING_POLL_MS = 1_500L
 private const val VAULT_SEARCH_DEBOUNCE_MS = 180L
 private const val UI_PREFS = "kist_ui"
 private const val KEY_REINDEX_BANNER_DISMISSED = "reindex_banner_dismissed_v4"
+private const val KEY_HEADER_STYLE = "header_style"
 
 enum class KistTab(val label: String) {
     STREAM("Stream"),
     VAULT("Vault"),
     ASK("Ask")
+}
+
+/** Stream ticker: the soonest upcoming date in your memories, else the last thing you saved. */
+private fun streamTicker(memories: List<MemoryRecord>): TickerLine {
+    val today = LocalDate.now()
+    val next = memories
+        .flatMap { record -> EventDate.upcoming(record.derived.eventDates, today).map { it to record } }
+        .minByOrNull { it.first }
+    if (next != null) {
+        val (date, record) = next
+        val days = java.time.temporal.ChronoUnit.DAYS.between(today, date.date)
+        val whenLabel = when (days) {
+            0L -> "today"
+            1L -> "tomorrow"
+            else -> "in $days d"
+        }
+        return TickerLine("NEXT", "${tickerTitle(record.raw.text)} · $whenLabel ${date.time?.toString() ?: ""}".trimEnd())
+    }
+    val last = memories.firstOrNull() ?: return TickerLine("EMPTY", "Drop your first memory below")
+    return TickerLine("SAVED", "${last.raw.code} · ${last.raw.capturedTime}")
+}
+
+/** Short ticker title: the text up to its first comma or date, cut on a word boundary. */
+private fun tickerTitle(text: String): String {
+    val head = text.split(',', '\n').first().replace(Regex("""\s+(on|at)?\s*\d{4}-\d{2}-\d{2}.*$"""), "").trim()
+    if (head.length <= 24) return head
+    return head.take(24).substringBeforeLast(' ').trimEnd() + "…"
+}
+
+/** Function colour per tab: orange = capture, yellow = find, blue = ask. */
+@Composable
+fun KistTab.color(): Color {
+    val c = LocalKistColors.current
+    return when (this) {
+        KistTab.STREAM -> c.signal
+        KistTab.VAULT -> c.find
+        KistTab.ASK -> c.ask
+    }
+}
+
+/**
+ * K.01 keybed: three keycaps instead of a tab bar. The active key is filled with its function colour;
+ * the others keep a small LED in theirs, so the colour code is learnt by just looking at the bar.
+ */
+@Composable
+private fun Keybed(activeTab: KistTab, onSelect: (KistTab) -> Unit) {
+    val colors = LocalKistColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.canvas)
+            .navigationBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        KistTab.entries.forEach { tab ->
+            KeyCap(
+                color = tab.color(),
+                armed = tab == activeTab,
+                onClick = { onSelect(tab) },
+                number = "${tab.ordinal + 1}",
+                modifier = Modifier.weight(1f).height(54.dp)
+            ) { ink ->
+                when (tab) {
+                    KistTab.STREAM -> StreamGlyph(color = ink, size = 17.dp)
+                    KistTab.VAULT -> VaultGlyph(color = ink, size = 17.dp)
+                    KistTab.ASK -> AskGlyph(color = ink, size = 17.dp)
+                }
+                Text(
+                    text = tab.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ink,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -113,7 +200,13 @@ fun KistApp(
     var vaultSearchQuery by remember { mutableStateOf("") }
     var vaultSelectedSpaceId by remember { mutableStateOf<Long?>(null) }
     var vaultFilter by remember { mutableStateOf<VaultFilter?>(null) }
+    var vaultSearchMode by remember { mutableStateOf(SearchMode.MIX) }
     val uiPrefs = remember { container.appContext.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
+    var headerStyle by remember {
+        mutableStateOf(
+            runCatching { HeaderStyle.valueOf(uiPrefs.getString(KEY_HEADER_STYLE, null) ?: "") }.getOrDefault(HeaderStyle.STRIP)
+        )
+    }
     var reindexBannerDismissed by remember { mutableStateOf(uiPrefs.getBoolean(KEY_REINDEX_BANNER_DISMISSED, false)) }
     var inspectedDuplicates by remember { mutableStateOf<List<DuplicateMatch>>(emptyList()) }
     // Memories whose inline AI pass is running right now, for the cards' progress line.
@@ -157,7 +250,8 @@ fun KistApp(
             query = vaultSearchQuery,
             spaceId = vaultSelectedSpaceId,
             filter = vaultFilter,
-            limit = vaultLimit
+            limit = vaultLimit,
+            mode = vaultSearchMode
         )
     }
 
@@ -213,12 +307,12 @@ fun KistApp(
         }
     }
 
-    LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter) {
+    LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter, vaultSearchMode) {
         // Let typing settle before embedding the query; a new keystroke cancels this effect.
         if (vaultSearchQuery.isNotBlank()) delay(VAULT_SEARCH_DEBOUNCE_MS)
         // New search terms start at rank 1 with a fresh window; plain refreshes (polling, edits, resume)
         // keep the scroll position and the pages already loaded.
-        val searchKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter"
+        val searchKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter|$vaultSearchMode"
         val isNewSearch = vaultLastSearchKey != null && vaultLastSearchKey != searchKey
         if (isNewSearch) vaultLimit = StreamPaging.PAGE_SIZE
         loadVault()
@@ -275,47 +369,7 @@ fun KistApp(
             containerColor = colors.canvas,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.card)
-                        .navigationBarsPadding()
-                ) {
-                    HorizontalDivider(thickness = 1.dp, color = colors.border)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(62.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        KistTab.entries.forEach { tab ->
-                            val selected = tab == activeTab
-                            val tint = if (selected) colors.signal else colors.muted
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(62.dp)
-                                    .clickable { activeTab = tab },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                // Breathing room between glyph and label so they read as one key, not a stack.
-                                verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
-                            ) {
-                                when (tab) {
-                                    KistTab.STREAM -> StreamGlyph(color = tint, size = 20.dp)
-                                    KistTab.VAULT -> VaultGlyph(color = tint, size = 20.dp)
-                                    KistTab.ASK -> AskGlyph(color = tint, size = 20.dp)
-                                }
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tint,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
+                Keybed(activeTab = activeTab, onSelect = { activeTab = it })
             }
         ) { innerPadding ->
             // Reserve bottomBar height, consume it from window insets, then apply imePadding()
@@ -328,6 +382,82 @@ fun KistApp(
                     .consumeWindowInsets(innerPadding)
                     .imePadding()
             ) {
+              Column(Modifier.fillMaxSize()) {
+                val busyLabel = when {
+                    isQuerying -> "RECALL"
+                    hasPendingMemories -> "READING"
+                    aiInFlight.isNotEmpty() || isEnrichingNow || heavyQueueState == HeavyQueueState.RUNNING -> "AI PASS"
+                    isReindexing -> "RE-INDEX"
+                    isEngineDownloading -> "DOWNLOAD"
+                    else -> null
+                }
+                val engineLed = when {
+                    isEngineDownloading -> EngineLed.BUSY
+                    hasActiveEngine -> EngineLed.READY
+                    else -> EngineLed.IDLE
+                }
+                val headerModifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+                val toggleHeader = {
+                    headerStyle = if (headerStyle == HeaderStyle.STRIP) HeaderStyle.PANEL else HeaderStyle.STRIP
+                    uiPrefs.edit().putString(KEY_HEADER_STYLE, headerStyle.name).apply()
+                }
+                if (headerStyle == HeaderStyle.PANEL) {
+                    InstrumentPanel(
+                        mode = activeTab.label,
+                        modeColor = activeTab.color(),
+                        index = activeTab.ordinal + 1,
+                        readouts = when (activeTab) {
+                            KistTab.STREAM -> listOf("MEM %03d".format(vaultStats.memoryCount), "${spaces.size} SP")
+                            KistTab.VAULT -> listOf(
+                                if (vaultSearchQuery.isBlank()) "%03d SHOWN".format(vaultResult.records.size)
+                                else "%02d HITS".format(vaultResult.records.size),
+                                spaces.firstOrNull { it.id == vaultSelectedSpaceId }?.code ?: "ALL"
+                            )
+                            KistTab.ASK -> listOf("Q%02d".format(askResults.size), askScopeSpace?.code ?: "ALL")
+                        },
+                        clock = remember(activeTab, askResults.size, streamMemories.size) {
+                            java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                        },
+                        engineLabel = enginePillLabel,
+                        engineLed = engineLed,
+                        busy = busyLabel != null,
+                        busyLabel = busyLabel,
+                        onOpenEngine = { showEngineSheet = true },
+                        onToggleStyle = toggleHeader,
+                        modifier = headerModifier
+                    )
+                } else {
+                InstrumentDisplay(
+                    modeColor = activeTab.color(),
+                    ticker = when (activeTab) {
+                        KistTab.STREAM -> streamTicker(streamMemories)
+                        KistTab.VAULT -> when {
+                            vaultSearchQuery.isNotBlank() -> TickerLine(
+                                "FIND",
+                                "${vaultResult.records.size} hits for \u201c${vaultSearchQuery.trim()}\u201d · ${vaultSearchMode.label}"
+                            )
+                            else -> TickerLine(
+                                "VAULT",
+                                "%03d memories · %d %s".format(vaultStats.memoryCount, spaces.size, if (spaces.size == 1) "space" else "spaces")
+                            )
+                        }
+                        KistTab.ASK -> askResults.lastOrNull()?.let { last ->
+                            TickerLine(
+                                "Q%02d".format(askResults.size),
+                                last.result.question + (last.result.citations.firstOrNull()?.let { " → ${it.memoryCode}" } ?: "")
+                            )
+                        } ?: TickerLine("ASK", "Scope ${askScopeSpace?.name ?: "all spaces"} · answers cite sources")
+                    },
+                    engineLabel = enginePillLabel,
+                    engineLed = engineLed,
+                    onToggleStyle = toggleHeader,
+                    busy = busyLabel != null,
+                    busyLabel = busyLabel,
+                    onOpenEngine = { showEngineSheet = true },
+                    modifier = headerModifier
+                )
+                }
+              Box(Modifier.weight(1f)) {
                 when (activeTab) {
                     KistTab.STREAM -> StreamScreen(
                         memories = streamMemories,
@@ -396,6 +526,8 @@ fun KistApp(
                         onSearchQueryChange = { vaultSearchQuery = it },
                         onSelectSpace = { vaultSelectedSpaceId = it },
                         selectedFilter = vaultFilter,
+                        searchMode = vaultSearchMode,
+                        onSearchModeChange = { vaultSearchMode = it },
                         onSelectFilter = { vaultFilter = it },
                         onCreateSpace = { name, description, colorHex ->
                             scope.launch {
@@ -462,6 +594,8 @@ fun KistApp(
                         resolveMediaFile = container::resolveMediaFile
                     )
                 }
+              }
+              }
             }
         }
     }
@@ -516,6 +650,11 @@ fun KistApp(
             onSaveHfToken = { token -> container.modelManager.saveHfToken(token) },
             onClearHfToken = { container.modelManager.clearHfToken() },
             onReindexVault = ::startReindex,
+            headerStyle = headerStyle,
+            onSelectHeaderStyle = { style ->
+                headerStyle = style
+                uiPrefs.edit().putString(KEY_HEADER_STYLE, style.name).apply()
+            },
             onDismiss = { showEngineSheet = false }
         )
     }
