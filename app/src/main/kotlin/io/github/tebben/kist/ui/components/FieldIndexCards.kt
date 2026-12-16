@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.components
 
+import io.github.tebben.kist.core.model.KistClock
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -392,7 +393,7 @@ private fun FileTile(extension: String?) {
  * today's and yesterday's entries apart; the inspector always shows the full `YYYY-MM-DD HH:mm`.
  * `today 19:26` · `yesterday 08:10` · `3D AGO` · `2W AGO` · `2026-10-03`.
  */
-internal fun relativeStamp(date: String, time: String, today: LocalDate = LocalDate.now()): String {
+internal fun relativeStamp(date: String, time: String, today: LocalDate = KistClock.today()): String {
     val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return "$date $time"
     val days = ChronoUnit.DAYS.between(day, today)
     return when {
