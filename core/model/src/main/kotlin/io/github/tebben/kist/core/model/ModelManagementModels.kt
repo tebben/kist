@@ -155,5 +155,8 @@ data class LocalModelInfo(
     val installSource: ModelInstallSource = ModelInstallSource.NONE,
     val transferProgress: ModelTransferProgress? = null,
     val errorMessage: String? = null,
-    val partialArtifactNames: List<String> = emptyList()
+    val partialArtifactNames: List<String> = emptyList(),
+    val isSelectedForRole: Boolean = false,
+    val recommendationBadge: String? = null,
+    val isRuntimeWired: Boolean = false
 )

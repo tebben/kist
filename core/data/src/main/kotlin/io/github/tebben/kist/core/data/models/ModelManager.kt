@@ -6,6 +6,7 @@ import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
 import io.github.tebben.kist.core.engine.ModelCatalog
 import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.MemoryPressureLevel
+import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelTransferFailure
 import io.github.tebben.kist.core.model.ModelTransferResult
 import kotlinx.coroutines.CancellationException
@@ -111,7 +112,16 @@ class ModelManager(
 
     suspend fun loadModel(modelId: String): Boolean {
         autoLoadSuppressed.remove(modelId)
-        return lifecycleManager.ensureLoaded(modelId)
+        val ok = lifecycleManager.ensureLoaded(modelId)
+        persistSelections()
+        return ok
+    }
+
+    suspend fun selectModel(modelId: String): Boolean {
+        autoLoadSuppressed.remove(modelId)
+        val ok = lifecycleManager.selectModelForRole(modelId)
+        persistSelections()
+        return ok
     }
 
     suspend fun ensureAutoLoaded(modelId: String): Boolean {
@@ -130,6 +140,7 @@ class ModelManager(
         autoLoadSuppressed.remove(modelId)
         activeTransfers.remove(modelId)?.cancel()
         lifecycleManager.deleteModel(modelId)
+        persistSelections()
         refreshDiskUsage()
     }
 
@@ -156,6 +167,7 @@ class ModelManager(
             is ModelTransferResult.Success -> {
                 autoLoadSuppressed.remove(modelId)
                 lifecycleManager.markTransferCompleted(modelId)
+                persistSelections()
             }
             is ModelTransferResult.PartialImport -> lifecycleManager.clearTransferState(modelId)
             is ModelTransferResult.Failure -> {
@@ -174,8 +186,33 @@ class ModelManager(
 
     private fun readHfToken(): String? = prefs.getString(KEY_HF_TOKEN, null)
 
+    private fun persistSelections() {
+        val editor = prefs.edit()
+        for (role in ModelRole.entries) {
+            val selectedId = lifecycleManager.selectedModelId(role)
+            val key = "$KEY_SELECTED_ROLE_PREFIX${role.name}"
+            if (selectedId != null) {
+                editor.putString(key, selectedId)
+            } else {
+                editor.remove(key)
+            }
+        }
+        editor.apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "kist_model_prefs"
         private const val KEY_HF_TOKEN = "hf_access_token"
+        private const val KEY_SELECTED_ROLE_PREFIX = "selected_role_"
+
+        fun readSavedSelections(context: Context): Map<ModelRole, String> {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return buildMap {
+                for (role in ModelRole.entries) {
+                    val id = prefs.getString("$KEY_SELECTED_ROLE_PREFIX${role.name}", null)
+                    if (!id.isNullOrBlank()) put(role, id)
+                }
+            }
+        }
     }
 }

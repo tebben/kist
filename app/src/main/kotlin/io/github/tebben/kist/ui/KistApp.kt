@@ -292,6 +292,12 @@ fun KistApp(
             onDownloadModel = { modelId -> container.modelManager.startDownload(modelId) },
             onImportModelFiles = { modelId, uris -> container.modelManager.startSafImport(modelId, uris) },
             onCancelTransfer = { modelId -> container.modelManager.cancelTransfer(modelId) },
+            onSelectModel = { modelId ->
+                scope.launch {
+                    container.modelManager.selectModel(modelId)
+                    vaultStats = container.repository.getVaultStats()
+                }
+            },
             onLoadModel = { modelId ->
                 scope.launch {
                     container.modelManager.loadModel(modelId)

@@ -43,6 +43,7 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.ModelMemoryTier
+import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.VaultStats
 import io.github.tebben.kist.ui.components.CloseGlyph
@@ -51,7 +52,7 @@ import io.github.tebben.kist.ui.theme.LocalKistColors
 
 /**
  * Full-height hardware & FOSS model sheet opened from the top-bar status pill.
- * Contains zero cloud backup or voice controls in v1.
+ * Groups models by task (Search, Ask/Vision, OCR, Built-in Ranking) with zero cloud/voice UI.
  */
 @Composable
 fun LocalEngineSheet(
@@ -63,6 +64,7 @@ fun LocalEngineSheet(
     onDownloadModel: (String) -> Unit,
     onImportModelFiles: (String, List<Uri>) -> Unit,
     onCancelTransfer: (String) -> Unit,
+    onSelectModel: (String) -> Unit,
     onLoadModel: (String) -> Unit,
     onUnloadModel: (String) -> Unit,
     onUnloadHeavyModels: () -> Unit,
@@ -96,6 +98,9 @@ fun LocalEngineSheet(
     val hasActiveHeavy = models.any {
         it.memoryTier == ModelMemoryTier.HEAVY && it.status == ModelStatus.ACTIVE
     }
+    val embeddingModels = models.filter { it.role == ModelRole.EMBEDDING }
+    val visionModels = models.filter { it.role == ModelRole.LLM_VISION }
+    val ocrModels = models.filter { it.role == ModelRole.OCR }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -144,58 +149,93 @@ fun LocalEngineSheet(
                         .padding(horizontal = KistSpacing.screenPad, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "RUNTIME & MODELS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.card)
                             .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 11.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 11.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Text(
-                            text = "IDLE UNLOAD: 2 MIN · AUTO-TRIM ON",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.muted
+                            text = "Works offline with built-in fallbacks. Download models below to upgrade specific tasks.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.ink
                         )
-                        Surface(
-                            modifier = Modifier.clickable(enabled = hasActiveHeavy, onClick = onUnloadHeavyModels),
-                            shape = RoundedCornerShape(6.dp),
-                            color = colors.recessed,
-                            border = BorderStroke(1.dp, if (hasActiveHeavy) colors.signal else colors.border)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "UNLOAD HEAVY",
+                                text = "HEAVY IDLE UNLOAD: 2 MIN · AUTO-TRIM",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (hasActiveHeavy) colors.signal else colors.muted,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                color = colors.muted
                             )
+                            Surface(
+                                modifier = Modifier.clickable(enabled = hasActiveHeavy, onClick = onUnloadHeavyModels),
+                                shape = RoundedCornerShape(6.dp),
+                                color = colors.recessed,
+                                border = BorderStroke(1.dp, if (hasActiveHeavy) colors.signal else colors.border)
+                            ) {
+                                Text(
+                                    text = "FREE HEAVY RAM",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (hasActiveHeavy) colors.signal else colors.muted,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
 
-                    models.forEach { model ->
-                        ModelSpecCard(
-                            model = model,
-                            onDownload = { onDownloadModel(model.id) },
-                            onImportFile = {
-                                pendingImportModelId = model.id
-                                safLauncher.launch(arrayOf("*/*"))
-                            },
-                            onCancel = { onCancelTransfer(model.id) },
-                            onLoad = { onLoadModel(model.id) },
-                            onUnload = { onUnloadModel(model.id) },
-                            onDelete = { onDeleteModel(model.id) }
-                        )
-                    }
+                    ModelTaskGroup(
+                        title = "SEMANTIC SEARCH",
+                        requirementTag = "RECOMMENDED",
+                        fallbackLabel = "BUILT-IN KEYWORD HASH",
+                        description = "Turns notes and queries into meaning vectors for hybrid Vault & Ask search.",
+                        roleModels = embeddingModels,
+                        onDownload = onDownloadModel,
+                        onImportFile = { id -> pendingImportModelId = id; safLauncher.launch(arrayOf("*/*")) },
+                        onCancel = onCancelTransfer,
+                        onSelect = onSelectModel,
+                        onLoad = onLoadModel,
+                        onUnload = onUnloadModel,
+                        onDelete = onDeleteModel
+                    )
+
+                    ModelTaskGroup(
+                        title = "ASK & PHOTO VISION",
+                        requirementTag = "OPTIONAL · PICK ONE",
+                        fallbackLabel = "BUILT-IN EXTRACTIVE RECALL",
+                        description = "Writes grounded answers in Ask and describes photos; optional — extractive recall works without it.",
+                        roleModels = visionModels,
+                        onDownload = onDownloadModel,
+                        onImportFile = { id -> pendingImportModelId = id; safLauncher.launch(arrayOf("*/*")) },
+                        onCancel = onCancelTransfer,
+                        onSelect = onSelectModel,
+                        onLoad = onLoadModel,
+                        onUnload = onUnloadModel,
+                        onDelete = onDeleteModel
+                    )
+
+                    ModelTaskGroup(
+                        title = "RECEIPT OCR",
+                        requirementTag = "OPTIONAL",
+                        fallbackLabel = "OFF (MANUAL CAPTION ONLY)",
+                        description = "Extracts verbatim store names, totals, dates, and serial numbers from receipt photos.",
+                        roleModels = ocrModels,
+                        onDownload = onDownloadModel,
+                        onImportFile = { id -> pendingImportModelId = id; safLauncher.launch(arrayOf("*/*")) },
+                        onCancel = onCancelTransfer,
+                        onSelect = onSelectModel,
+                        onLoad = onLoadModel,
+                        onUnload = onUnloadModel,
+                        onDelete = onDeleteModel
+                    )
+
+                    BuiltInRankingCard()
 
                     HuggingFaceTokenCard(
                         expanded = tokenExpanded,
