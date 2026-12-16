@@ -182,32 +182,35 @@ class VaultBackupManager(
 
             previousDir.deleteRecursively()
             previousDir.mkdirs()
-            dbHelper.close()
-            val moved = mutableListOf<Pair<File, File>>()
-            var placing = false
-            try {
-                liveDbFiles().forEach { moveAside(it, File(previousDir, it.name), moved) }
-                moveAside(mediaDir, File(previousDir, MediaStoreManager.MEDIA_DIR_NAME), moved)
+            // Every other thread's database request waits until the restored file is in place and has opened once.
+            dbHelper.withDatabaseSwap {
+                val moved = mutableListOf<Pair<File, File>>()
+                var placing = false
+                try {
+                    liveDbFiles().forEach { moveAside(it, File(previousDir, it.name), moved) }
+                    moveAside(mediaDir, File(previousDir, MediaStoreManager.MEDIA_DIR_NAME), moved)
+                    beforePlacingForTest?.invoke()
 
-                placing = true
-                val dbFile = liveDbFile()
-                dbFile.parentFile?.mkdirs()
-                if (!staged.databaseFile.renameTo(dbFile)) throw IOException("could not place restored database")
-                if (!moveDirectory(staged.mediaDir, mediaDir)) throw IOException("could not place restored media")
-                // Opens the restored database once: runs onUpgrade for an older backup and proves it opens.
-                dbHelper.writableDatabase
-                dbHelper.close()
-                File(previousDir, COMMITTED_MARKER).createNewFile()
-            } catch (e: Throwable) {
-                dbHelper.close()
-                // Roll back: drop whatever was placed and move the previous vault back where it was.
-                if (placing) {
-                    liveDbFiles().forEach { it.delete() }
-                    mediaDir.deleteRecursively()
+                    placing = true
+                    val dbFile = liveDbFile()
+                    dbFile.parentFile?.mkdirs()
+                    if (!staged.databaseFile.renameTo(dbFile)) throw IOException("could not place restored database")
+                    if (!moveDirectory(staged.mediaDir, mediaDir)) throw IOException("could not place restored media")
+                    // Opens the restored database once: runs onUpgrade for an older backup and proves it opens.
+                    dbHelper.writableDatabase
+                    dbHelper.close()
+                    File(previousDir, COMMITTED_MARKER).createNewFile()
+                } catch (e: Throwable) {
+                    dbHelper.close()
+                    // Roll back: drop whatever was placed and move the previous vault back where it was.
+                    if (placing) {
+                        liveDbFiles().forEach { it.delete() }
+                        mediaDir.deleteRecursively()
+                    }
+                    moved.asReversed().forEach { (original, aside) -> aside.renameTo(original) }
+                    previousDir.deleteRecursively()
+                    throw e
                 }
-                moved.asReversed().forEach { (original, aside) -> aside.renameTo(original) }
-                previousDir.deleteRecursively()
-                throw e
             }
             applySettings(staged.settings)
             previousDir.deleteRecursively()
@@ -222,25 +225,27 @@ class VaultBackupManager(
     fun cleanUpLeftovers() {
         snapshotDir.deleteRecursively()
         if (previousDir.exists() && !File(previousDir, COMMITTED_MARKER).exists()) {
-            val previousDb = File(previousDir, KistDatabaseHelper.DATABASE_NAME)
-            if (previousDb.exists()) {
-                liveDbFiles().forEach { it.delete() }
-                DB_SUFFIXES.forEach { suffix ->
-                    File(previousDir, KistDatabaseHelper.DATABASE_NAME + suffix).renameTo(File(liveDbFile().path + suffix))
-                }
-                val previousMedia = File(previousDir, MediaStoreManager.MEDIA_DIR_NAME)
-                if (previousMedia.exists()) {
-                    // Whatever is in media/ now came from the half-placed backup.
-                    mediaDir.listFiles()?.forEach { it.deleteRecursively() }
-                    if (!moveDirectory(previousMedia, mediaDir)) {
-                        // Keep the previous vault on disk rather than lose it; the next start tries again.
-                        return
-                    }
-                }
-            }
+            // Same hold as commitRestore: nothing may open the database while it is moved back.
+            if (!dbHelper.withDatabaseSwap { rollBackInterruptedSwap() }) return
         }
         previousDir.deleteRecursively()
         stagingDir.deleteRecursively()
+    }
+
+    /** Moves the previous vault back over a half-placed restore. False when media could not be moved back. */
+    private fun rollBackInterruptedSwap(): Boolean {
+        val previousDb = File(previousDir, KistDatabaseHelper.DATABASE_NAME)
+        if (!previousDb.exists()) return true
+        liveDbFiles().forEach { it.delete() }
+        DB_SUFFIXES.forEach { suffix ->
+            File(previousDir, KistDatabaseHelper.DATABASE_NAME + suffix).renameTo(File(liveDbFile().path + suffix))
+        }
+        val previousMedia = File(previousDir, MediaStoreManager.MEDIA_DIR_NAME)
+        if (!previousMedia.exists()) return true
+        // Whatever is in media/ now came from the half-placed backup.
+        mediaDir.listFiles()?.forEach { it.deleteRecursively() }
+        // On failure keep the previous vault on disk rather than lose it; the next start tries again.
+        return moveDirectory(previousMedia, mediaDir)
     }
 
     /**
@@ -270,11 +275,19 @@ class VaultBackupManager(
         moved += from to to
     }
 
+    /**
+     * Stops every worker that reads or writes the vault: enrichment, the AI pass, place naming and the geocoder.
+     * A worker that is mid-call when the swap starts waits on [KistDatabaseHelper.withDatabaseSwap] and then sees
+     * the restored vault; the app restarts right after a restore anyway.
+     */
     private fun cancelBackgroundWork() {
         val work = WorkManager.getInstance(appContext)
-        work.cancelUniqueWork(EnrichmentWorker.UNIQUE_WORK_NAME)
-        work.cancelUniqueWork(HeavyEnrichmentWorker.UNIQUE_WORK_NAME)
+        VAULT_WORK_NAMES.forEach(work::cancelUniqueWork)
     }
+
+    /** Test hook: runs after the live vault moved aside and before the backup is placed. */
+    @Volatile
+    var beforePlacingForTest: (() -> Unit)? = null
 
     /**
      * A consistent single-file copy of the live database. `VACUUM INTO` (SQLite 3.27, Android 11+) does this in
@@ -426,6 +439,15 @@ class VaultBackupManager(
         private const val PREVIOUS_DIR = "backup-restore-previous"
         private const val SNAPSHOT_DIR = "backup-snapshot"
         private const val COMMITTED_MARKER = "COMMITTED"
+
+        /** Unique work that touches the database; [cancelBackgroundWork] stops all of it before a restore. */
+        val VAULT_WORK_NAMES = listOf(
+            EnrichmentWorker.UNIQUE_WORK_NAME,
+            HeavyEnrichmentWorker.UNIQUE_WORK_NAME,
+            PlaceResolveWorker.UNIQUE_WORK_NAME,
+            GeocodeWorker.BACKFILL_WORK_NAME,
+            GeocodeWorker.NEW_WORK_NAME
+        )
 
         private val DB_SUFFIXES = listOf("", "-wal", "-shm", "-journal")
     }
