@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug build only: "Kist Dev" installs next to the release app, so every user-visible entry point gets a
+     distinct name (launcher, Share Sheet, text selection toolbar, widget picker). -->
+<resources>
+    <string name="app_name">Kist Dev</string>
+    <string name="share_target_label">Save to Kist Dev</string>
+    <string name="process_text_label">Save to Kist Dev</string>
+    <string name="widget_quick_capture_label">Kist Dev quick capture</string>
+</resources>
