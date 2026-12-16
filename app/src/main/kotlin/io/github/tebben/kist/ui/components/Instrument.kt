@@ -493,3 +493,47 @@ fun RoundLed(color: Color, size: Dp = 6.dp) {
 fun VerticalHairline(color: Color, modifier: Modifier = Modifier) {
     Box(modifier.width(1.dp).fillMaxHeight().background(color))
 }
+
+/**
+ * Numbered section header used on spec-sheet screens (inspector, Local Engine): a hairline, then
+ * `02 ■ TITLE` with an optional mono tag on the right.
+ */
+@Composable
+fun SectionHeader(number: String, title: String, led: Color, modifier: Modifier = Modifier, tag: String? = null) {
+    val colors = LocalKistColors.current
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(text = number, style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            Led(color = led, size = 5.dp)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ink,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            if (tag != null) {
+                Text(text = tag, style = MaterialTheme.typography.labelSmall, color = colors.muted, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Determinate segmented meter (e.g. download progress): [segments] blocks, lit up to [fraction]. */
+@Composable
+fun SegmentMeter(fraction: Float, color: Color, modifier: Modifier = Modifier, segments: Int = 24) {
+    val colors = LocalKistColors.current
+    val lit = (fraction.coerceIn(0f, 1f) * segments).toInt()
+    Row(modifier = modifier.fillMaxWidth().height(10.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        repeat(segments) { i ->
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(if (i < lit) color else colors.border)
+            )
+        }
+    }
+}
