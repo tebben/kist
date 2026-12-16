@@ -32,10 +32,13 @@ import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.lock.AppLock
 import io.github.tebben.kist.lock.DeviceAuth
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Manual constructor DI container keeping dependency wiring explicit and fast
@@ -158,6 +161,23 @@ class KistContainer(context: Context) {
         embeddingEngine = embeddingEngine,
         llmEngine = llmEngine
     )
+
+    private val askPrewarm = AtomicReference<Job?>(null)
+
+    /**
+     * Loads EmbeddingGemma and the selected Gemma ahead of the first question while the Ask screen is open. A
+     * no-op when a load is already running, the model is warm, or no Gemma is installed and selected; the
+     * heavy model is evicted as usual after 2 min without use.
+     */
+    fun prewarmAsk() {
+        if (askPrewarm.get()?.isActive == true) return
+        if (embeddingEngine.isReady && embeddingEngine.modelId == embeddingEngine.indexModelId && llmEngine.isWarm) return
+        val job = appScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            runCatching { embeddingEngine.embedQuery("warm-up") }
+            if (llmEngine.hasSelectedPrimary && !llmEngine.isWarm) runCatching { llmEngine.warmUp() }
+        }
+        if (askPrewarm.compareAndSet(askPrewarm.get(), job)) job.start() else job.cancel()
+    }
 
     fun onTrimMemory(level: Int) {
         val pressure = MemoryTrimMapper.fromTrimLevel(level) ?: return

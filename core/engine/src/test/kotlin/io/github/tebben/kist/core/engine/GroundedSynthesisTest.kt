@@ -107,6 +107,44 @@ class GroundedSynthesisTest {
     }
 
     @Test
+    fun `ask streams cleaned partial answers before the final one`() = runBlocking {
+        val rec = record(14, "Dinner at Da Michele, Napoli", EnrichmentStatus.INDEXED)
+        val source = object : MemorySearchSource {
+            override suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int) = listOf(14L)
+            override suspend fun scoreAllVectors(queryVector: FloatArray, spaceId: Long?, limit: Int) =
+                listOf(RankedHit(14L, 0.9))
+            override suspend fun getRecordsByIds(ids: List<Long>) = listOf(rec)
+        }
+        var plainGenerateCalls = 0
+        val llm = object : LlmEngine {
+            override val modelId = ModelCatalog.GEMMA_4_E2B_ID
+            override val isReady = true
+            override suspend fun generate(prompt: String, maxTokens: Int): String {
+                plainGenerateCalls++
+                return ""
+            }
+            override suspend fun generateInteractive(prompt: String, maxTokens: Int, onPartial: (String) -> Unit): String {
+                val sb = StringBuilder()
+                listOf("**Answer:** You ate ", "at Da Michele ", "[MEM·014].").forEach {
+                    StreamAccumulator.append(sb, it)
+                    onPartial(sb.toString())
+                }
+                return sb.toString()
+            }
+            override suspend fun describeImage(imagePath: String, prompt: String) = ""
+            override suspend fun unload() = Unit
+        }
+        val partials = mutableListOf<String>()
+
+        val result = HybridRecallPipeline(source, LocalHeuristicEmbeddingEngine(), llm)
+            .ask("Where did we eat in Napoli?", today, onPartialAnswer = { partials += it })
+
+        assertEquals(listOf("You ate", "You ate at Da Michele", "You ate at Da Michele [MEM·014]."), partials)
+        assertEquals("You ate at Da Michele [MEM·014].", result.answer)
+        assertEquals(0, plainGenerateCalls)
+    }
+
+    @Test
     fun `ask reports retrieving, loading and generating stages for a cold model`() = runBlocking {
         val rec = record(14, "Dinner at Da Michele, Napoli", EnrichmentStatus.INDEXED)
         val source = object : MemorySearchSource {

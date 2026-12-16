@@ -304,9 +304,11 @@ fun KistApp(
         vaultStats = container.repository.getVaultStats()
     }
 
-    // The pending poll skips the Vault list while it is off screen; catch up when it opens.
+    // Change refreshes skip the Vault list while it is off screen; catch up when it opens. Opening Ask starts
+    // loading the models in the background, so the first question does not wait for multi-gigabyte weights.
     LaunchedEffect(activeTab) {
         if (activeTab == KistTab.VAULT) loadVault()
+        if (activeTab == KistTab.ASK) container.prewarmAsk()
     }
 
     LaunchedEffect(streamLimit) {
@@ -591,7 +593,8 @@ fun KistApp(
                                             question = trimmed,
                                             today = LocalDate.now(),
                                             spaceId = askScopeSpace?.id,
-                                            onProgress = { stage -> pendingAsk = pendingAsk?.advance(stage) }
+                                            onProgress = { stage -> pendingAsk = pendingAsk?.advance(stage) },
+                                            onPartialAnswer = { text -> pendingAsk = pendingAsk?.copy(partialAnswer = text) }
                                         )
                                         val answered = pendingAsk?.complete(res) ?: AnsweredAsk(res)
                                         askResults = askResults + answered
