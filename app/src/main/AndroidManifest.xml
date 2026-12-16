@@ -59,6 +59,14 @@
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="text/markdown" />
             </intent-filter>
+
+            <!-- Text-selection toolbar: highlight text in any app and pick "Save to Kist" to quick-save it as a
+                 note. Read-only: Kist never replaces the selected text. -->
+            <intent-filter android:label="@string/process_text_label">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <!-- Home screen quick-capture widget (static RemoteViews; deep-links into MainActivity). -->
