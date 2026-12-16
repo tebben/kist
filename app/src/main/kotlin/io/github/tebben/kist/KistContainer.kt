@@ -94,7 +94,7 @@ class KistContainer(context: Context) {
     val onnxOcrEngine = OnnxPaddleOcrEngine()
     val stubLlmEngine = StubLlmEngine()
     private val liteRtCacheDir = File(appContext.cacheDir, "litertlm")
-    /** ADR 0015: experimental text + photo embedder, selectable next to EmbeddingGemma 300M. */
+    /** ADR 0016: experimental text + photo embedder, selectable next to EmbeddingGemma 300M. */
     val embeddingGemma2Engine = LiteRtEmbeddingGemma2Engine(cacheDir = liteRtCacheDir)
 
     /** Every real embedding model; Local Engine picks one, the Kist Dev search compare uses them all. */
@@ -244,7 +244,7 @@ class KistContainer(context: Context) {
         llmEngine = llmEngine
     )
 
-    /** Kist Dev only: the same query against each embedding model's stored vectors (ADR 0015). */
+    /** Kist Dev only: the same query against each embedding model's stored vectors (ADR 0016). */
     val searchCompare = SearchCompare(
         repository = repository,
         engines = embeddingEngines,
@@ -257,7 +257,7 @@ class KistContainer(context: Context) {
     val vectorUpdate: StateFlow<Pair<Int, Int>?> = _vectorUpdate.asStateFlow()
 
     /**
-     * Embeds what the selected search model is missing (ADR 0015) on [appScope], so closing Local Engine does not
+     * Embeds what the selected search model is missing (ADR 0016) on [appScope], so closing Local Engine does not
      * stop it. A second call while one runs does nothing.
      */
     fun updateSearchVectors() {

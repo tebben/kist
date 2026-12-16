@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * ADR 0015: vectors are stored per embedding model and kind, so a second model's vectors never overwrite the
+ * ADR 0016: vectors are stored per embedding model and kind, so a second model's vectors never overwrite the
  * first's, and **update search vectors** fills only what the active model is missing.
  */
 @RunWith(AndroidJUnit4::class)

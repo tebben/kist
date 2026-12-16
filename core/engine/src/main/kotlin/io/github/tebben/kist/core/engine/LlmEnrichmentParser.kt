@@ -1,5 +1,7 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.MemoryMarkdown
+
 /** Structured AI enrichment parsed from one local LLM/VLM pass. Derived data only — never raw. */
 data class MemoryLlmEnrichment(
     val caption: String?,
@@ -69,8 +71,8 @@ object LlmEnrichmentParser {
             .map { line -> fieldLine.find(line)?.groupValues?.get(2)?.trim() ?: line }
             .firstOrNull { it.isNotBlank() }
             ?: return null
-        return firstMeaningful
-            .removePrefix("*").removeSuffix("*").trim()
+        return MemoryMarkdown.toPlainText(firstMeaningful.removePrefix("*").removeSuffix("*").trim())
+            .trim()
             .take(MAX_CAPTION_CHARS)
             .ifBlank { null }
     }
@@ -121,8 +123,10 @@ object LlmEnrichmentParser {
         return allowedSpaceCodes.firstOrNull { it.equals(token, ignoreCase = true) }
     }
 
+    /** One plain sentence: stray `**bold**` or `` `code` `` from the model is unwrapped, never stored. */
     private fun sanitizeSummary(value: String): String? =
         value.takeIf { it.lowercase() !in noneValues }
+            ?.let(MemoryMarkdown::toPlainText)
             ?.take(MAX_SUMMARY_CHARS)
             ?.trim()
             ?.ifBlank { null }

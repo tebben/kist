@@ -5,7 +5,7 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Routes embeddings to the selected real model in [primaries] (EmbeddingGemma 300M, or the experimental
- * EmbeddingGemma 2 of ADR 0015) with lazy warm loading and automatic fallback to [fallback] when real weights are
+ * EmbeddingGemma 2 of ADR 0016) with lazy warm loading and automatic fallback to [fallback] when real weights are
  * unavailable or explicitly unloaded.
  *
  * [selectedPrimaryId] names the model picked in Local Engine; `null` (nothing installed) means the first primary.

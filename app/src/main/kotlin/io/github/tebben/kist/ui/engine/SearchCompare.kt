@@ -31,7 +31,7 @@ data class CompareColumn(
 )
 
 /**
- * Kist Dev search compare (ADR 0015): embeds one query with every installed embedding model and ranks each model's
+ * Kist Dev search compare (ADR 0016): embeds one query with every installed embedding model and ranks each model's
  * own stored vectors, without changing the selected model. Shows only the meaning side; word search (FTS) is the
  * same for both. Raw scores are shown on purpose, so the photo threshold can be tuned on real photos.
  */

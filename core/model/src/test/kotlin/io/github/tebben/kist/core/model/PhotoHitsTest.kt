@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ADR 0015: photo matches are a third RRF list, thinned so weak photos do not ride along with every query. */
+/** ADR 0016: photo matches are a third RRF list, thinned so weak photos do not ride along with every query. */
 class PhotoHitsTest {
 
     @Test

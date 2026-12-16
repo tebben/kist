@@ -78,4 +78,11 @@ class LlmEnrichmentParserTest {
         )
         assertNull(LlmEnrichmentParser.cleanCaption("   \n  "))
     }
+
+    @Test
+    fun `summary and caption lose stray markdown`() {
+        val parsed = LlmEnrichmentParser.parseEnrichment("SUMMARY: Receipt from **Albert Heijn** for `€ 42,18`.\nTAGS: food", emptySet())
+        assertEquals("Receipt from Albert Heijn for € 42,18.", parsed.summary)
+        assertEquals("A red bike.", LlmEnrichmentParser.cleanCaption("A _red_ bike."))
+    }
 }

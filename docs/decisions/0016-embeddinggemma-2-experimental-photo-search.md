@@ -1,4 +1,4 @@
-# ADR 0015 — EmbeddingGemma 2 as an Experimental Search Model (Photo Vectors, Long Context)
+# ADR 0016 — EmbeddingGemma 2 as an Experimental Search Model (Photo Vectors, Long Context)
 
 - **Date:** 2026-12-16
 - **Status:** Accepted (experimental; EmbeddingGemma 300M stays the default)

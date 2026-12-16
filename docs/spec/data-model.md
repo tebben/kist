@@ -89,7 +89,7 @@ CREATE TABLE derived_enrichments (
     event_dates TEXT                -- v4: JSON array of dates found in the text, e.g. '["2027-01-09T10:30","2027-01-01"]'
 );
 
--- v8 (ADR 0015): one row per memory, embedding model and kind, so models never overwrite each other
+-- v8 (ADR 0016): one row per memory, embedding model and kind, so models never overwrite each other
 CREATE TABLE memory_vectors (
     memory_id INTEGER NOT NULL REFERENCES raw_memories(id) ON DELETE CASCADE,
     model_id TEXT NOT NULL,
@@ -139,4 +139,4 @@ CREATE TABLE chat_space_scopes (
 9. **Editing a Space** changes `name`, `description` and `color_hex` only; `code` (and its `#tag`) is stable. **Deleting a Space** (never `INBOX`) moves its memories to Inbox with `space_user_locked = 0` and the Space tag removed (other tags kept), then deletes the row; `chat_space_scopes` cascade.
 10. **Location** (ADR 0013): `memory_locations` is capture data and never rewritten. `memory_places` is derived and rebuilt by `KistRepository.resolvePlaces` (known place + offline town) and the opt-in `GeocodeWorker` (street names; only coordinates are sent). Inside a known place the place text is left out of the FTS row, the vector and model prompts. Migration to v6 parses the legacy `exif_location` text into `memory_locations`. Backups include all three tables like any other memory data.
 11. `memory_fts.memory_id` holds an integer in a column without type affinity, so deletes must bind it as a number (`deleteFtsRows`); a text-bound delete never matched.
-12. **Vectors per model** (ADR 0015, v8): search only reads the selected model's vectors; another model's rows stay until the memory is deleted. **Update search vectors** (`KistRepository.updateSearchVectors`) embeds what the selected model is missing from stored text and media without OCR or the LLM. A model that reads images (EmbeddingGemma 2) adds an `IMAGE` row per photo, fused into search as its own ranked list.
+12. **Vectors per model** (ADR 0016, v8): search only reads the selected model's vectors; another model's rows stay until the memory is deleted. **Update search vectors** (`KistRepository.updateSearchVectors`) embeds what the selected model is missing from stored text and media without OCR or the LLM. A model that reads images (EmbeddingGemma 2) adds an `IMAGE` row per photo, fused into search as its own ranked list.

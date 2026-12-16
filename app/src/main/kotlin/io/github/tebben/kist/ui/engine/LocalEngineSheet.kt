@@ -92,10 +92,10 @@ fun LocalEngineSheet(
     onSelectSummaryLanguage: (SummaryLanguage) -> Unit = {},
     /** Encrypted backup (ADR 0014), drawn by the caller, which owns the file pickers and dialogs. */
     backupSection: (@Composable () -> Unit)? = null,
-    /** ADR 0015: embed-only pass for vectors the selected search model is missing; `null` progress when idle. */
+    /** ADR 0016: embed-only pass for vectors the selected search model is missing; `null` progress when idle. */
     vectorUpdateProgress: Pair<Int, Int>? = null,
     onUpdateSearchVectors: () -> Unit = {},
-    /** Kist Dev search compare (ADR 0015), drawn under the search models; `null` in release. */
+    /** Kist Dev search compare (ADR 0016), drawn under the search models; `null` in release. */
     searchCompareSection: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalKistColors.current

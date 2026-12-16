@@ -21,7 +21,7 @@ interface MemorySearchSource {
     suspend fun scoreAllVectors(queryVector: FloatArray, spaceId: Long?, limit: Int): List<RankedHit>
 
     /**
-     * Photos whose own image vector matches [queryVector] (ADR 0015), already thinned by [PhotoHitFilter].
+     * Photos whose own image vector matches [queryVector] (ADR 0016), already thinned by [PhotoHitFilter].
      * Empty unless the active embedder reads images.
      */
     suspend fun scoreImageVectors(queryVector: FloatArray, spaceId: Long?): List<RankedHit> = emptyList()

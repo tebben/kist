@@ -47,6 +47,7 @@ import io.github.tebben.kist.core.model.DuplicateMatch
 import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.MemoryMarkdown
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.ui.theme.LocalKistColors
@@ -168,12 +169,14 @@ fun MemoryInspectorSheet(
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = record.derived.structuredFacts?.takeIf { record.mediaType == MediaType.RECEIPT }
-                            ?: record.raw.text,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 18.sp, lineHeight = 25.sp),
-                        color = colors.ink
-                    )
+                    val receiptFacts = record.derived.structuredFacts?.takeIf { record.mediaType == MediaType.RECEIPT }
+                    val bodyStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 18.sp, lineHeight = 25.sp)
+                    if (receiptFacts != null) {
+                        Text(text = receiptFacts, style = bodyStyle, color = colors.ink)
+                    } else {
+                        // Markdown and plain line breaks rendered; links, phone numbers and dates are tappable.
+                        MemoryText(text = record.raw.text, style = bodyStyle, color = colors.ink, onDateClick = onAddToCalendar)
+                    }
                     if (record.raw.isEdited) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Led(color = colors.signal, size = 5.dp)
@@ -404,7 +407,7 @@ private fun DerivedLayerCard(record: MemoryRecord) {
             }
         }
         record.derived.mediaType?.let { SpecRow("DETECTED", it.label) }
-        record.derived.summary?.let { SpecRow("SUMMARY", it, valueMono = false) }
+        record.derived.summary?.let { SpecRow("SUMMARY", MemoryMarkdown.toPlainText(it), valueMono = false) }
         record.derived.structuredFacts?.let { SpecRow("FACTS", it) }
         record.derived.ocrText?.let { SpecRow("OCR", it.lines().filter(String::isNotBlank).take(6).joinToString(" / "), valueColor = colors.muted) }
         if (record.derived.tags.isNotEmpty()) {

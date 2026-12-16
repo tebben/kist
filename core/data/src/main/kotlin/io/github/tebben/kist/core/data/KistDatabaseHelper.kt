@@ -241,7 +241,7 @@ class KistDatabaseHelper(context: Context) :
     }
 
     /**
-     * One row per memory, embedding model and [VectorKind] (ADR 0015), so vectors from EmbeddingGemma 300M and the
+     * One row per memory, embedding model and [VectorKind] (ADR 0016), so vectors from EmbeddingGemma 300M and the
      * experimental EmbeddingGemma 2 live side by side: switching models never overwrites the other's vectors, and
      * switching back needs no re-embed. `kind` is `TEXT` (the memory's words) or `IMAGE` (the photo's pixels, only
      * from a model that reads images). Like every derived table it can be rebuilt from `raw_memories`.
