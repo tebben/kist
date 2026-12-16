@@ -120,7 +120,7 @@ open class AppScreenshotTest {
     }
 }
 
-private const val PIXEL_8_PRO = "w448dp-h997dp-normal-long-notround-any-xxhdpi-keyshidden-nonav"
+internal const val PIXEL_8_PRO = "w448dp-h997dp-normal-long-notround-any-xxhdpi-keyshidden-nonav"
 
 /** Same screens with the system in dark mode (Anodized Graphite palette). */
 @Config(qualifiers = "+night")
