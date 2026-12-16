@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +23,7 @@ import io.github.tebben.kist.core.engine.AskProgress
 import io.github.tebben.kist.core.engine.ModelCatalog
 import io.github.tebben.kist.core.model.AskResult
 import io.github.tebben.kist.core.model.EuropeanFormat
+import io.github.tebben.kist.ui.components.ActivityMeter
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlinx.coroutines.delay
 
@@ -117,11 +117,9 @@ private fun RunningStepRow(step: AskStep, elapsedMs: Long) {
             trailing = "${elapsedMs.coerceAtLeast(0L) / 1000L} s",
             accent = colors.signal
         )
-        LinearProgressIndicator(
-            modifier = Modifier.fillMaxWidth(),
-            color = colors.signal,
-            trackColor = colors.recessed
-        )
+        // K.01: the running step gets the same level meter as the display, so searching, loading the
+        // model and writing the answer each visibly "play" inside the chat reply.
+        ActivityMeter(busy = true, color = colors.signal, bars = 32)
         runningHint(step.progress)?.let { hint ->
             Text(text = hint, style = MaterialTheme.typography.bodyMedium, color = colors.muted)
         }

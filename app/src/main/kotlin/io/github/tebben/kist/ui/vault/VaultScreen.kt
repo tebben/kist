@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,14 +49,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.engine.SpaceTagging
 import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.SearchMode
 import io.github.tebben.kist.core.model.SearchRank
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.StreamPaging
 import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.ui.components.AskGlyph
 import io.github.tebben.kist.ui.components.CloseGlyph
-import io.github.tebben.kist.ui.components.KistMarkTile
-import io.github.tebben.kist.ui.components.LocalEngineStatusPill
 import io.github.tebben.kist.ui.components.MemoryCardView
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
@@ -90,7 +90,9 @@ fun VaultScreen(
     loadedLimit: Int = Int.MAX_VALUE,
     onLoadMore: () -> Unit = {},
     /** Memories in the whole vault, shown in the header while browsing everything. */
-    totalMemoryCount: Int? = null
+    totalMemoryCount: Int? = null,
+    searchMode: SearchMode = SearchMode.MIX,
+    onSearchModeChange: (SearchMode) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     var showCreateSpaceDialog by remember { mutableStateOf(false) }
@@ -98,42 +100,6 @@ fun VaultScreen(
     val selectedSpace = spaces.firstOrNull { it.id == selectedSpaceId }
 
     Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = KistSpacing.screenPad, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                KistMarkTile(borderColor = colors.border)
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "vault",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = colors.ink
-                    )
-                    Text(
-                        text = vaultCountLabel(
-                            shown = memories.size,
-                            total = totalMemoryCount,
-                            browsingAll = searchQuery.isBlank() && selectedSpaceId == null && selectedFilter == null,
-                            hasMore = StreamPaging.hasMore(memories.size, loadedLimit)
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.muted,
-                        modifier = Modifier.padding(bottom = 2.dp)
-                    )
-                }
-            }
-            LocalEngineStatusPill(
-                label = enginePillLabel,
-                isDownloading = isEngineDownloading,
-                isLoaded = hasActiveEngine,
-                onClick = onOpenEngine
-            )
-        }
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
 
         val isSearching = searchQuery.isNotBlank()
         val leadingItems = if (memories.isNotEmpty() && searchRanks.isNotEmpty()) 1 else 0
@@ -191,13 +157,12 @@ fun VaultScreen(
 
         // Search dock: filters and the search field sit at the bottom, within thumb reach,
         // and ride up with the keyboard (the parent applies imePadding).
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.card)
-                .padding(vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .background(colors.canvas)
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Dynamic Space Filter Chips + "+ SPACE" button
             Row(
@@ -224,7 +189,7 @@ fun VaultScreen(
                 if (selectedSpace != null) {
                     Surface(
                         modifier = Modifier.clickable { editingSpace = selectedSpace },
-                        shape = RoundedCornerShape(7.dp),
+                        shape = RoundedCornerShape(4.dp),
                         color = colors.card,
                         border = BorderStroke(1.dp, colors.border)
                     ) {
@@ -239,7 +204,7 @@ fun VaultScreen(
                 }
                 Surface(
                     modifier = Modifier.clickable { showCreateSpaceDialog = true },
-                    shape = RoundedCornerShape(7.dp),
+                    shape = RoundedCornerShape(4.dp),
                     color = colors.card,
                     border = BorderStroke(1.dp, colors.signal)
                 ) {
@@ -271,11 +236,17 @@ fun VaultScreen(
                 }
             }
 
-            VaultSearchField(
-                query = searchQuery,
-                onQueryChange = onSearchQueryChange,
-                modifier = Modifier.padding(horizontal = KistSpacing.screenPad)
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = KistSpacing.screenPad),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VaultSearchField(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    modifier = Modifier.weight(1f)
+                )
+                SearchModeKey(mode = searchMode, onClick = { onSearchModeChange(searchMode.next()) })
+            }
         }
     }
 
@@ -321,9 +292,9 @@ private fun SpaceFilterChip(
     val colors = LocalKistColors.current
     Surface(
         modifier = Modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(7.dp),
-        color = if (selected) colors.chipActiveBg else colors.card,
-        border = BorderStroke(1.dp, if (selected) colors.chipActiveBg else colors.border)
+        shape = RoundedCornerShape(4.dp),
+        color = if (selected) colors.find else colors.card,
+        border = BorderStroke(1.dp, if (selected) colors.find else colors.border)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -342,7 +313,7 @@ private fun SpaceFilterChip(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = if (selected) colors.chipActiveInk else colors.muted
+                color = if (selected) colors.onKey else colors.muted
             )
         }
     }
@@ -360,14 +331,15 @@ private fun VaultSearchField(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(colors.recessed)
-            .border(1.dp, if (query.isNotEmpty()) colors.muted else colors.border, RoundedCornerShape(9.dp))
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .border(1.dp, if (query.isNotEmpty()) colors.find else colors.border, RoundedCornerShape(8.dp))
+            .heightIn(min = 46.dp)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        AskGlyph(color = colors.muted, size = 16.dp)
+        AskGlyph(color = colors.find, size = 16.dp)
         Box(modifier = Modifier.weight(1f)) {
             if (query.isEmpty()) {
                 Text(
@@ -380,7 +352,7 @@ private fun VaultSearchField(
                 value = query,
                 onValueChange = onQueryChange,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
-                cursorBrush = SolidColor(colors.signal),
+                cursorBrush = SolidColor(colors.find),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
@@ -397,18 +369,42 @@ private fun VaultSearchField(
                 CloseGlyph(color = colors.muted, size = 12.dp)
             }
         }
-        Surface(
-            shape = RoundedCornerShape(5.dp),
-            color = colors.card,
-            border = BorderStroke(1.dp, colors.border)
-        ) {
-            Text(
-                text = "FTS + VEC",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.muted,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-            )
+    }
+}
+
+/**
+ * One key that cycles the search index like a mode button on a sampler: MIX (words + meaning fused),
+ * FTS (exact words) and VEC (meaning only). Three LEDs show the position; yellow because it is a find control.
+ */
+@Composable
+private fun SearchModeKey(mode: SearchMode, onClick: () -> Unit) {
+    val colors = LocalKistColors.current
+    Column(
+        modifier = Modifier
+            .width(64.dp)
+            .height(46.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.card)
+            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
+    ) {
+        Text(
+            text = mode.label,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.ink,
+            fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            SearchMode.entries.forEach { m ->
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(if (m == mode) colors.find else colors.border)
+                )
+            }
         }
     }
 }
@@ -443,7 +439,7 @@ private fun RankingHeader(hitCount: Int) {
 private fun SearchRankStrip(rank: SearchRank) {
     val colors = LocalKistColors.current
     val lit = (rank.relevance * RANK_METER_SEGMENTS).roundToInt().coerceIn(1, RANK_METER_SEGMENTS)
-    val accent = if (rank.position == 1) colors.signal else colors.ink
+    val accent = if (rank.position == 1) colors.find else colors.ink
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -508,13 +504,6 @@ private fun VaultEmptyState(text: String) {
             color = colors.muted
         )
     }
-}
-
-/** Header count: the vault total while browsing everything, else what is shown (`60+` while more pages remain). */
-private fun vaultCountLabel(shown: Int, total: Int?, browsingAll: Boolean, hasMore: Boolean): String = when {
-    browsingAll && total != null -> "${maxOf(total, shown)}"
-    hasMore -> "$shown+"
-    else -> "$shown"
 }
 
 /** `0.8234` -> `0,82` (European decimal comma). */

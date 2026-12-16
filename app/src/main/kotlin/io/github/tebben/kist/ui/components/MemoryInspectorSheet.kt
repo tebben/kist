@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.core.model.DuplicateMatch
 import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.MediaType
@@ -74,6 +76,8 @@ fun MemoryInspectorSheet(
     // scrolls the content, and a downward drag at the top of the content closes the sheet.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val upcoming = EventDate.upcoming(record.derived.eventDates, LocalDate.now())
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -84,25 +88,68 @@ fun MemoryInspectorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = 12.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${record.raw.code} · INSPECTOR",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.ink,
-                    fontWeight = FontWeight.Bold
-                )
-                SpaceInlineMarker(record.space)
+            InspectorHeader(record)
+            if (mediaFile != null && record.raw.kind != MemoryKind.FILE) {
+                Box {
+                    LocalMemoryThumbnail(
+                        file = mediaFile,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(1.dp, colors.border, RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenMedia)
+                    )
+                    Text(
+                        text = "FULL RES ↗",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.displayInk,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(colors.display.copy(alpha = 0.8f))
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                }
             }
 
-            RawLayerCard(record, mediaFile, onOpenMedia)
+            if (mediaFile != null && record.raw.kind == MemoryKind.FILE) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.recessed)
+                        .border(1.dp, colors.border, RoundedCornerShape(6.dp))
+                        .clickable(onClick = onOpenMedia)
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    FileGlyph(color = colors.ink, size = 30.dp)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = record.raw.mediaName ?: mediaFile.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.ink,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${record.raw.mediaExtension?.uppercase() ?: "FILE"} · ${formatKb(mediaFile.length())} · OPENS IN VIEWER APP",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted
+                        )
+                    }
+                    Text("↗", style = MaterialTheme.typography.labelMedium, color = colors.ink, fontWeight = FontWeight.Bold)
+                }
+            }
+
             if (isEditing) {
                 EditTextCard(
                     initialText = record.raw.text,
@@ -112,22 +159,56 @@ fun MemoryInspectorSheet(
                     },
                     onCancel = { isEditing = false }
                 )
-            } else if (record.raw.isEdited) {
-                UserEditCard(record, onRevert = { onEditText(record.raw.rawText) })
-            }
-            if (duplicates.isNotEmpty()) DuplicatesCard(duplicates, onOpenMemory)
-            DerivedLayerCard(record)
-            if (MediaType.choicesFor(record.raw.kind).isNotEmpty()) MediaTypeCard(record, onSetMediaType)
-            val upcoming = EventDate.upcoming(record.derived.eventDates, LocalDate.now())
-            if (upcoming.isNotEmpty()) UpcomingDatesCard(upcoming, onAddToCalendar)
-            AssignSpaceCard(record, spaces, onAssignSpace)
-
-            if (!isEditing) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    FieldTextAction(label = "EDIT TEXT", color = colors.ink, onClick = { isEditing = true })
-                    FieldTextAction(label = "DELETE MEMORY", color = colors.signal, onClick = { confirmDelete = true })
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = record.derived.structuredFacts?.takeIf { record.mediaType == MediaType.RECEIPT }
+                            ?: record.raw.text,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 18.sp, lineHeight = 25.sp),
+                        color = colors.ink
+                    )
+                    if (record.raw.isEdited) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Led(color = colors.signal, size = 5.dp)
+                            Text(
+                                text = "EDITED ${record.raw.editedAtIso?.replace('T', ' ')?.take(16).orEmpty()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.muted
+                            )
+                            FieldTextAction(label = "REVERT", onClick = { onEditText(record.raw.rawText) })
+                        }
+                    }
                 }
             }
+
+            if (!isEditing) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val keyMod = Modifier.weight(1f).height(44.dp)
+                    KeyCap(color = colors.signal, armed = false, onClick = { isEditing = true }, modifier = keyMod) { ink ->
+                        Text("edit", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
+                    }
+                    if (mediaFile != null) {
+                        KeyCap(color = colors.ink, armed = false, onClick = onOpenMedia, modifier = keyMod, showLed = false) { ink ->
+                            Text("open ↗", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (upcoming.isNotEmpty()) {
+                        KeyCap(color = colors.ledGreen, armed = false, onClick = { onAddToCalendar(upcoming.first()) }, modifier = keyMod) { ink ->
+                            Text("+ cal", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    KeyCap(color = colors.danger, armed = false, onClick = { confirmDelete = true }, modifier = keyMod) { ink ->
+                        Text("delete", style = MaterialTheme.typography.labelMedium, color = colors.danger, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            if (duplicates.isNotEmpty()) DuplicatesCard(duplicates, onOpenMemory)
+            RawLayerCard(record, mediaFile, onOpenMedia)
+            DerivedLayerCard(record)
+            if (MediaType.choicesFor(record.raw.kind).isNotEmpty()) MediaTypeCard(record, onSetMediaType)
+            AssignSpaceCard(record, spaces, onAssignSpace)
+            if (upcoming.isNotEmpty()) UpcomingDatesCard(upcoming, onAddToCalendar)
         }
     }
 
@@ -146,101 +227,117 @@ fun MemoryInspectorSheet(
     }
 }
 
+/** Big slot number, type, capture stamp and Space: the memory's "patch" header. */
+@Composable
+private fun InspectorHeader(record: MemoryRecord) {
+    val colors = LocalKistColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column {
+            Text(text = "MEM", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            val number = record.raw.code.substringAfterLast('·')
+            Text(
+                text = number,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = if (number.length <= 3) 40.sp else 32.sp,
+                    lineHeight = 40.sp,
+                    letterSpacing = (-1.5).sp
+                ),
+                color = colors.ink
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = listOfNotNull(
+                    record.mediaType?.label ?: if (record.raw.kind == MemoryKind.FILE) "DOCUMENT" else "NOTE",
+                    record.raw.mediaExtension?.uppercase()
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.ink,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "${record.raw.capturedDate}  ${record.raw.capturedTime}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted
+            )
+        }
+        SpaceInlineMarker(record.space)
+    }
+}
+
+/**
+ * Spec-sheet section: numbered mono header on a hairline (like a TE manual), contents as key/value rows.
+ * No boxes; the hairline and the LED carry the structure.
+ */
 @Composable
 private fun InspectorCard(content: @Composable ColumnScope.() -> Unit) {
     val colors = LocalKistColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.card)
-            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        content = content
-    )
+            .border(width = 0.dp, color = Color.Transparent)
+    ) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+            content = content
+        )
+    }
 }
+
+private val SECTION_NUMBERS = mapOf(
+    "SOURCE" to "01", "INDEX" to "02", "TYPE" to "03", "SPACE" to "04", "DATES" to "05", "DUPLICATE" to "!!", "EDIT" to "ED"
+)
 
 @Composable
 private fun CardTitle(text: String, color: Color) {
-    Text(text = text, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.Bold)
+    val colors = LocalKistColors.current
+    val number = SECTION_NUMBERS.entries.firstOrNull { text.startsWith(it.key) }?.value
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (number != null) {
+            Text(text = number, style = MaterialTheme.typography.labelSmall, color = colors.muted)
+        }
+        Led(color = color, size = 5.dp)
+        Text(text = text, style = MaterialTheme.typography.labelSmall, color = colors.ink, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Key/value line of a spec section: fixed mono key column, value wraps. */
+@Composable
+private fun SpecRow(key: String, value: String, valueMono: Boolean = true, valueColor: Color? = null) {
+    val colors = LocalKistColors.current
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = key,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.muted,
+            modifier = Modifier.width(76.dp).padding(top = 2.dp)
+        )
+        Text(
+            text = value,
+            style = if (valueMono) MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
+            else MaterialTheme.typography.bodyMedium,
+            color = valueColor ?: colors.ink,
+            modifier = Modifier.weight(1f)
+        )
+    }
 }
 
 @Composable
 private fun RawLayerCard(record: MemoryRecord, mediaFile: File?, onOpenMedia: () -> Unit) {
     val colors = LocalKistColors.current
     InspectorCard {
-        CardTitle(
-            text = if (record.raw.isEdited) "RAW LAYER (ORIGINAL CAPTURE)" else "RAW LAYER (IMMUTABLE SOURCE)",
-            color = colors.ledGreen
-        )
-        if (mediaFile != null && record.raw.kind == MemoryKind.FILE) {
-            Text(
-                text = "OPEN ${record.raw.mediaExtension?.uppercase() ?: "FILE"} IN VIEWER APP ↗",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.ink,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable(onClick = onOpenMedia)
-            )
-        } else if (mediaFile != null) {
-            LocalMemoryThumbnail(
-                file = mediaFile,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(140.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(onClick = onOpenMedia)
-            )
-            Text(
-                text = "TAP IMAGE FOR FULL RESOLUTION ↗",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.muted
-            )
-        }
-        Text(
-            text = record.raw.rawText,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (record.raw.isEdited) colors.muted else colors.ink
-        )
-        Text(
-            text = "CAPTURED: ${record.raw.capturedDate} ${record.raw.capturedTime}",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted
-        )
-        record.raw.exifLocation?.let { loc ->
-            Text(text = "EXIF: $loc", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-        }
-        record.raw.mediaName?.let { name ->
-            Text(text = "FILE: $name", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-        }
-        Text(
-            text = "ASSET: ${record.raw.mediaRelPath ?: "text-only"}",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted
-        )
-    }
-}
-
-@Composable
-private fun UserEditCard(record: MemoryRecord, onRevert: () -> Unit) {
-    val colors = LocalKistColors.current
-    InspectorCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CardTitle(text = "USER EDIT", color = colors.ink)
-            FieldTextAction(label = "REVERT", onClick = onRevert)
-        }
-        Text(text = record.raw.text, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
-        record.raw.editedAtIso?.let { iso ->
-            Text(
-                text = "EDITED: ${iso.replace('T', ' ').take(16)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.muted
-            )
-        }
+        CardTitle(text = "SOURCE · IMMUTABLE", color = colors.ledGreen)
+        if (record.raw.isEdited) SpecRow("ORIGINAL", record.raw.rawText, valueMono = false, valueColor = colors.muted)
+        SpecRow("CAPTURED", "${record.raw.capturedDate} ${record.raw.capturedTime}")
+        record.raw.exifLocation?.let { SpecRow("EXIF", it) }
+        record.raw.mediaName?.let { SpecRow("FILE", it) }
+        SpecRow("ASSET", record.raw.mediaRelPath ?: "text-only", valueColor = colors.muted)
     }
 }
 
@@ -249,7 +346,7 @@ private fun EditTextCard(initialText: String, onSave: (String) -> Unit, onCancel
     val colors = LocalKistColors.current
     var text by remember { mutableStateOf(initialText) }
     InspectorCard {
-        CardTitle(text = "EDIT TEXT (ORIGINAL IS KEPT)", color = colors.ink)
+        CardTitle(text = "EDIT · ORIGINAL IS KEPT", color = colors.signal)
         FieldTextInput(value = text, onValueChange = { text = it }, placeholder = "Memory text", minLines = 3)
         FieldDialogActions(
             confirmLabel = "SAVE",
@@ -269,36 +366,22 @@ private fun DerivedLayerCard(record: MemoryRecord) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CardTitle(text = "DERIVED INDEX LAYER (RE-INDEXABLE)", color = colors.signal)
+            CardTitle(text = "INDEX · RE-INDEXABLE", color = colors.signal)
             if (record.derived.isSpaceUserLocked) {
                 Text(text = "SPACE LOCKED", style = MaterialTheme.typography.labelSmall, color = colors.muted)
             }
         }
-        record.derived.mediaType?.let { type ->
-            Text(
-                text = "DETECTED TYPE: ${type.label}",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.ink,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        record.derived.ocrText?.let { ocr ->
-            Text(text = "OCR: $ocr", style = MaterialTheme.typography.labelSmall, color = colors.ink)
-        }
-        record.derived.summary?.let { summary ->
-            Text(text = "Summary: $summary", style = MaterialTheme.typography.bodyMedium, color = colors.ink)
-        }
-        record.derived.structuredFacts?.let { facts ->
-            Text(text = "Facts: $facts", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-        }
+        record.derived.mediaType?.let { SpecRow("DETECTED", it.label) }
+        record.derived.summary?.let { SpecRow("SUMMARY", it, valueMono = false) }
+        record.derived.structuredFacts?.let { SpecRow("FACTS", it) }
+        record.derived.ocrText?.let { SpecRow("OCR", it.lines().filter(String::isNotBlank).take(6).joinToString(" / "), valueColor = colors.muted) }
         if (record.derived.tags.isNotEmpty()) {
-            TagRow(record.derived.tags)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("TAGS", style = MaterialTheme.typography.labelSmall, color = colors.muted, modifier = Modifier.width(76.dp).padding(top = 4.dp))
+                Box(Modifier.weight(1f)) { TagRow(record.derived.tags) }
+            }
         }
-        Text(
-            text = "PIPELINE v${record.derived.pipelineVersion} · ${record.derived.modelId}",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted
-        )
+        SpecRow("PIPELINE", "v${record.derived.pipelineVersion} · ${record.derived.modelId}", valueColor = colors.muted)
     }
 }
 
@@ -310,8 +393,8 @@ private fun MediaTypeCard(record: MemoryRecord, onSetMediaType: (MediaType?) -> 
     val userType = record.raw.userMediaType
     InspectorCard {
         CardTitle(
-            text = if (userType != null) "TYPE · SET BY YOU" else "TYPE · DETECTED (TAP TO CORRECT)",
-            color = colors.muted
+            text = if (userType != null) "TYPE · SET BY YOU" else "TYPE · DETECTED, TAP TO CORRECT",
+            color = if (userType != null) colors.signal else colors.muted
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -334,7 +417,7 @@ private fun MediaTypeCard(record: MemoryRecord, onSetMediaType: (MediaType?) -> 
 private fun UpcomingDatesCard(dates: List<EventDate>, onAddToCalendar: (EventDate) -> Unit) {
     val colors = LocalKistColors.current
     InspectorCard {
-        CardTitle(text = "UPCOMING DATES", color = colors.muted)
+        CardTitle(text = "DATES · UPCOMING", color = colors.ledGreen)
         dates.forEach { date ->
             Text(
                 text = "${date.label} · ADD TO CALENDAR ↗",
@@ -370,15 +453,15 @@ private fun InspectorChip(label: String, selected: Boolean, onClick: () -> Unit)
     val colors = LocalKistColors.current
     Surface(
         modifier = Modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(7.dp),
-        color = if (selected) colors.chipActiveBg else colors.recessed,
-        border = BorderStroke(1.dp, if (selected) colors.chipActiveBg else colors.border)
+        shape = RoundedCornerShape(4.dp),
+        color = if (selected) colors.signal else colors.card,
+        border = BorderStroke(1.dp, if (selected) colors.signal else colors.border)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = if (selected) colors.chipActiveInk else colors.ink,
+            color = if (selected) colors.onKey else colors.ink,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
         )
     }
@@ -389,7 +472,7 @@ private fun InspectorChip(label: String, selected: Boolean, onClick: () -> Unit)
 private fun AssignSpaceCard(record: MemoryRecord, spaces: List<Space>, onAssignSpace: (Long) -> Unit) {
     val colors = LocalKistColors.current
     InspectorCard {
-        CardTitle(text = "ASSIGN SPACE", color = colors.muted)
+        CardTitle(text = "SPACE", color = Color(record.space.colorHex))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -398,9 +481,9 @@ private fun AssignSpaceCard(record: MemoryRecord, spaces: List<Space>, onAssignS
                 val selected = space.id == record.space.id
                 Surface(
                     modifier = Modifier.clickable { onAssignSpace(space.id) },
-                    shape = RoundedCornerShape(7.dp),
-                    color = if (selected) colors.chipActiveBg else colors.recessed,
-                    border = BorderStroke(1.dp, if (selected) colors.chipActiveBg else colors.border)
+                    shape = RoundedCornerShape(4.dp),
+                    color = if (selected) colors.signal else colors.card,
+                    border = BorderStroke(1.dp, if (selected) colors.signal else colors.border)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -417,11 +500,17 @@ private fun AssignSpaceCard(record: MemoryRecord, spaces: List<Space>, onAssignS
                             text = space.name,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (selected) colors.chipActiveInk else colors.ink
+                            color = if (selected) colors.onKey else colors.ink
                         )
                     }
                 }
             }
         }
     }
+}
+
+/** `12345` bytes -> `12,1 kB` (decimal comma). */
+private fun formatKb(bytes: Long): String {
+    val tenths = (bytes * 10 + 512) / 1024
+    return "${tenths / 10},${tenths % 10} kB"
 }

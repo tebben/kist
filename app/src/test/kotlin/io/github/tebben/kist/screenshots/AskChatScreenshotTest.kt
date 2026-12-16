@@ -83,11 +83,26 @@ class AskChatScreenshotTest {
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/ask/dark_empty.png")
     }
 
-    private fun render(dark: Boolean) {
+    /** Model already loaded, now writing: all three steps visible, the last one running. */
+    @Test
+    fun darkGenerating() {
+        val now = System.currentTimeMillis()
+        render(
+            dark = true,
+            name = "dark_generating",
+            steps = listOf(
+                AskStep(AskProgress.Retrieving, now - 9_400, now - 9_000),
+                AskStep(AskProgress.LoadingModel(ModelCatalog.GEMMA_4_E2B_ID), now - 9_000, now - 3_000),
+                AskStep(AskProgress.Generating(ModelCatalog.GEMMA_4_E2B_ID), now - 3_000)
+            )
+        )
+    }
+
+    private fun render(dark: Boolean, name: String? = null, steps: List<AskStep>? = null) {
         val now = System.currentTimeMillis()
         val pending = PendingAsk(
             question = "What did I pay for the bike lights?",
-            steps = listOf(
+            steps = steps ?: listOf(
                 AskStep(AskProgress.Retrieving, now - 6_400, now - 6_000),
                 AskStep(AskProgress.LoadingModel(ModelCatalog.GEMMA_4_E2B_ID), now - 6_000)
             )
@@ -110,7 +125,7 @@ class AskChatScreenshotTest {
             }
         }
         composeRule.mainClock.advanceTimeBy(1_000)
-        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/ask/${if (dark) "dark" else "light"}_chat.png")
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/ask/${name ?: if (dark) "dark_chat" else "light_chat"}.png")
     }
 
     private companion object {
