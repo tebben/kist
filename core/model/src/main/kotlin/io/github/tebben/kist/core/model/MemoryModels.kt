@@ -157,7 +157,11 @@ data class DerivedEnrichment(
 data class MemoryRecord(
     val raw: RawMemory,
     val derived: DerivedEnrichment,
-    val space: Space
+    val space: Space,
+    /** Coordinates recorded at capture (EXIF or opt-in device location), if any. */
+    val location: MemoryLocation? = null,
+    /** Rebuildable place labels for [location]; see [PlaceLabels]. */
+    val place: MemoryPlace? = null
 ) {
     /** Effective type: the user's pick, otherwise detection (see [MediaType.resolve]); `null` for notes. */
     val mediaType: MediaType? get() = raw.userMediaType ?: MediaType.resolve(raw.kind, derived.mediaType)
@@ -196,6 +200,16 @@ data class VaultStats(
     /** Image / file memories never typed by media-type detection (captured before it existed). */
     val undetectedMediaCount: Int = 0,
     val pendingLlmEnrichmentCount: Int = 0
+)
+
+/** Location counts for Local Engine's Places card. */
+data class PlaceStats(
+    /** Memories with coordinates. */
+    val locatedCount: Int = 0,
+    /** Located memories inside a known place (never geocoded, kept out of search). */
+    val inKnownPlaceCount: Int = 0,
+    /** Located memories outside known places that the Android Geocoder has not named yet. */
+    val geocodableCount: Int = 0
 )
 
 /** Built-in Inbox fallback Space; users define all custom Spaces themselves. */
