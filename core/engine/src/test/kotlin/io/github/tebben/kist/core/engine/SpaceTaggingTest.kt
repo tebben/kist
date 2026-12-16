@@ -1,7 +1,7 @@
 package io.github.tebben.kist.core.engine
 
 import io.github.tebben.kist.core.model.DefaultSpaces
-import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.Space
 import org.junit.Test
 import org.junit.Assert.assertEquals
@@ -12,8 +12,8 @@ class SpaceTaggingTest {
 
     @Test
     fun structuralTagsSkipInboxSpaceTag() {
-        assertEquals(listOf("#receipt"), SpaceTagging.structuralTags(MemoryKind.RECEIPT, DefaultSpaces.Inbox))
-        assertEquals(listOf("#photo", "#home"), SpaceTagging.structuralTags(MemoryKind.PHOTO, home))
+        assertEquals(listOf("#receipt"), SpaceTagging.structuralTags(MediaType.RECEIPT, DefaultSpaces.Inbox))
+        assertEquals(listOf("#photo", "#home"), SpaceTagging.structuralTags(MediaType.PHOTO, home))
     }
 
     @Test
@@ -21,7 +21,7 @@ class SpaceTaggingTest {
         val tags = listOf("#receipt", "#home", "#dishwasher", "#warranty")
         assertEquals(
             listOf("#receipt", "#travel", "#dishwasher", "#warranty"),
-            SpaceTagging.retag(tags, MemoryKind.RECEIPT, from = home, to = travel)
+            SpaceTagging.retag(tags, MediaType.RECEIPT, from = home, to = travel)
         )
     }
 
@@ -30,7 +30,7 @@ class SpaceTaggingTest {
         val tags = listOf("#home", "#pizza", "#napoli")
         assertEquals(
             listOf("#pizza", "#napoli"),
-            SpaceTagging.retag(tags, MemoryKind.FACT, from = home, to = DefaultSpaces.Inbox)
+            SpaceTagging.retag(tags, null, from = home, to = DefaultSpaces.Inbox)
         )
     }
 
@@ -39,7 +39,7 @@ class SpaceTaggingTest {
         val tags = listOf("#photo", "#travel")
         assertEquals(
             listOf("#photo", "#travel"),
-            SpaceTagging.retag(tags, MemoryKind.PHOTO, from = travel, to = travel)
+            SpaceTagging.retag(tags, MediaType.PHOTO, from = travel, to = travel)
         )
     }
 }

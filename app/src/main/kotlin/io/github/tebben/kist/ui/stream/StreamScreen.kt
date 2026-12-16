@@ -50,10 +50,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.ui.components.CameraGlyph
 import io.github.tebben.kist.ui.components.CloseGlyph
+import io.github.tebben.kist.ui.components.FileGlyph
 import io.github.tebben.kist.ui.components.GalleryGlyph
 import io.github.tebben.kist.ui.components.KistMarkTile
 import io.github.tebben.kist.ui.components.LocalEngineStatusPill
@@ -68,13 +68,12 @@ fun StreamScreen(
     memories: List<MemoryRecord>,
     draftText: String,
     draftMediaUri: Uri?,
-    draftKind: MemoryKind,
     enginePillLabel: String,
     isEngineDownloading: Boolean,
     hasActiveEngine: Boolean,
     onDraftTextChange: (String) -> Unit,
-    onDraftMediaChange: (Uri?, MemoryKind) -> Unit,
-    onDraftKindChange: (MemoryKind) -> Unit,
+    /** Attaches (or with `null` removes) the draft image; its type is detected after saving. */
+    onDraftMediaChange: (Uri?) -> Unit,
     onSubmitCapture: () -> Unit,
     onSelectMemory: (MemoryRecord) -> Unit,
     onOpenMedia: (MemoryRecord) -> Unit,
@@ -82,38 +81,48 @@ fun StreamScreen(
     resolveMediaFile: (String?) -> File?,
     modifier: Modifier = Modifier,
     quickCapture: QuickCaptureRequest? = null,
-    onConsumeQuickCapture: () -> Unit = {}
+    onConsumeQuickCapture: () -> Unit = {},
+    /** Older images/files never typed by detection; > 0 shows the re-index banner. */
+    reindexCount: Int = 0,
+    isReindexing: Boolean = false,
+    onReindex: () -> Unit = {},
+    onDismissReindex: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val context = LocalContext.current
     // Saveable: the camera app may outlive our process while the user frames the shot.
     var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
-    var pendingCameraKind by rememberSaveable { mutableStateOf(MemoryKind.PHOTO) }
     val composerFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
     val galleryPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            onDraftMediaChange(uri, if (draftKind == MemoryKind.RECEIPT) MemoryKind.RECEIPT else MemoryKind.PHOTO)
-        }
+        if (uri != null) onDraftMediaChange(uri)
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { captured ->
         val uri = pendingCameraUri
-        if (captured && uri != null) {
-            onDraftMediaChange(uri, pendingCameraKind)
-        }
+        if (captured && uri != null) onDraftMediaChange(uri)
     }
 
-    fun launchCamera(kind: MemoryKind) {
+    fun launchCamera() {
         val uri = createTempCameraUri(context)
         pendingCameraUri = uri
-        pendingCameraKind = kind
         cameraLauncher.launch(uri)
+    }
+
+    // Small files only: PDFs (e.g. receipts from email), plain text, and Markdown.
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onDraftMediaChange(uri)
+    }
+
+    fun launchGallery() {
+        galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
     // Home-screen widget shortcut (roadmap 3.3): jump straight into the composer or the camera.
@@ -125,8 +134,8 @@ fun StreamScreen(
                 composerFocus.requestFocus()
                 keyboard?.show()
             }
-            QuickCaptureMode.PHOTO -> launchCamera(MemoryKind.PHOTO)
-            QuickCaptureMode.RECEIPT -> launchCamera(MemoryKind.RECEIPT)
+            QuickCaptureMode.CAMERA -> launchCamera()
+            QuickCaptureMode.GALLERY -> launchGallery()
         }
     }
 
@@ -168,6 +177,11 @@ fun StreamScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(KistSpacing.cardGap)
         ) {
+            if (reindexCount > 0 || isReindexing) {
+                item(key = "reindex-banner") {
+                    ReindexBanner(reindexCount, isReindexing, onReindex, onDismissReindex)
+                }
+            }
             if (memories.isEmpty()) {
                 item {
                     Column(
@@ -186,7 +200,7 @@ fun StreamScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Drop a quick fact, photo, or receipt below. Captures save locally to Inbox and index in the background.",
+                            text = "Drop a quick fact, photo, screenshot, receipt, or small PDF / text file below. Kist works out what it is, saves it locally to Inbox, and indexes it in the background.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.muted
                         )
@@ -215,28 +229,22 @@ fun StreamScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (draftMediaUri != null) {
+                val attachedLabel = remember(draftMediaUri) { attachmentLabel(context, draftMediaUri) }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KindSelectChip(
-                            label = "PHOTO",
-                            selected = draftKind == MemoryKind.PHOTO,
-                            onClick = { onDraftKindChange(MemoryKind.PHOTO) }
-                        )
-                        KindSelectChip(
-                            label = "RECEIPT",
-                            selected = draftKind == MemoryKind.RECEIPT,
-                            onClick = { onDraftKindChange(MemoryKind.RECEIPT) }
-                        )
-                    }
+                    Text(
+                        text = "TYPE DETECTED ON SAVE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.muted
+                    )
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = colors.card,
                         border = BorderStroke(1.dp, colors.border),
-                        modifier = Modifier.clickable { onDraftMediaChange(null, MemoryKind.FACT) }
+                        modifier = Modifier.clickable { onDraftMediaChange(null) }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -244,7 +252,7 @@ fun StreamScreen(
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
-                                text = "IMAGE ATTACHED",
+                                text = attachedLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.ink
                             )
@@ -268,7 +276,7 @@ fun StreamScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     if (draftText.isEmpty()) {
                         Text(
-                            text = "Drop a fact, photo, or receipt...",
+                            text = "Drop a fact, photo, or file...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.muted
                         )
@@ -296,9 +304,7 @@ fun StreamScreen(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(7.dp))
-                        .clickable {
-                            launchCamera(if (draftKind == MemoryKind.RECEIPT) MemoryKind.RECEIPT else MemoryKind.PHOTO)
-                        },
+                        .clickable { launchCamera() },
                     contentAlignment = Alignment.Center
                 ) {
                     CameraGlyph(color = colors.muted, size = 18.dp)
@@ -308,14 +314,20 @@ fun StreamScreen(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(7.dp))
-                        .clickable {
-                            galleryPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
+                        .clickable { launchGallery() },
                     contentAlignment = Alignment.Center
                 ) {
                     GalleryGlyph(color = colors.muted, size = 18.dp)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable { filePicker.launch(ATTACHABLE_FILE_MIMES) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    FileGlyph(color = colors.muted, size = 18.dp)
                 }
 
                 Box(
@@ -333,26 +345,65 @@ fun StreamScreen(
     }
 }
 
+/** One-time nudge after the media-type update: older captures are typed only after a re-index. */
 @Composable
-private fun KindSelectChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
+private fun ReindexBanner(count: Int, isReindexing: Boolean, onReindex: () -> Unit, onDismiss: () -> Unit) {
     val colors = LocalKistColors.current
-    Surface(
-        modifier = Modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(6.dp),
-        color = if (selected) colors.chipActiveBg else colors.card,
-        border = BorderStroke(1.dp, if (selected) colors.chipActiveBg else colors.border)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.card)
+            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+            .padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = label,
+            text = if (isReindexing) "RE-INDEXING VAULT…" else "NEW: AUTOMATIC TYPES",
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = if (selected) colors.chipActiveInk else colors.muted,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            color = colors.signal,
+            fontWeight = FontWeight.Bold
         )
+        Text(
+            text = if (isReindexing) {
+                "Reading text and detecting photo, screenshot, receipt, or document. You can keep using Kist."
+            } else {
+                "$count older ${if (count == 1) "image or file" else "images and files"} can be re-checked to detect " +
+                    "screenshots, receipts, and documents and make their text searchable."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.muted
+        )
+        if (!isReindexing) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(
+                    text = "RE-INDEX NOW",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.ink,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable(onClick = onReindex)
+                )
+                Text(
+                    text = "LATER",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable(onClick = onDismiss)
+                )
+            }
+        }
+    }
+}
+
+private val ATTACHABLE_FILE_MIMES = arrayOf("application/pdf", "text/plain", "text/markdown", "text/x-markdown")
+
+/** Composer chip text; the repository makes the real image-vs-file decision on save. */
+private fun attachmentLabel(context: Context, uri: Uri): String {
+    val mime = context.contentResolver.getType(uri).orEmpty()
+    return when {
+        mime.startsWith("image/") -> "IMAGE ATTACHED"
+        mime == "application/pdf" -> "PDF ATTACHED"
+        else -> "FILE ATTACHED"
     }
 }
 

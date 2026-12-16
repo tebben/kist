@@ -221,3 +221,32 @@ fun KistMarkTile(
         )
     }
 }
+
+/** Page with a folded corner: attach a PDF, text, or Markdown file. */
+@Composable
+fun FileGlyph(color: Color, size: Dp = 18.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 1.7.dp.toPx()
+        val w = this.size.width
+        val h = this.size.height
+        val left = w * 0.22f
+        val right = w * 0.78f
+        val top = h * 0.12f
+        val bottom = h * 0.88f
+        val fold = w * 0.18f
+        val outline = Path().apply {
+            moveTo(left, top)
+            lineTo(right - fold, top)
+            lineTo(right, top + fold)
+            lineTo(right, bottom)
+            lineTo(left, bottom)
+            close()
+            moveTo(right - fold, top)
+            lineTo(right - fold, top + fold)
+            lineTo(right, top + fold)
+        }
+        drawPath(outline, color = color, style = Stroke(width = stroke, join = StrokeJoin.Round, cap = StrokeCap.Round))
+        drawLine(color, Offset(left + w * 0.12f, h * 0.52f), Offset(right - w * 0.12f, h * 0.52f), stroke, StrokeCap.Round)
+        drawLine(color, Offset(left + w * 0.12f, h * 0.68f), Offset(right - w * 0.2f, h * 0.68f), stroke, StrokeCap.Round)
+    }
+}

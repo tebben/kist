@@ -28,7 +28,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - `core/model` — Pure Kotlin/JVM domain models, `DateMath`, `HybridRanker` (RRF + cosine), `EuropeanFormat`. **Zero Android SDK imports.**
 - `core/engine` — Pure Kotlin/JVM inference contracts (`LlmEngine`, `EmbeddingEngine`, `OcrEngine`, `ModelLifecycleManager`), `GroundedPromptBuilder`, `CitationParser`, `HybridRecallPipeline`, and deterministic test/fallback stubs. **Zero Android SDK imports.**
 - `core/data` — Android SQLite (`KistDatabaseHelper` + FTS4 + little-endian float BLOB vectors), `ExifContextReader`, `MediaStoreManager`, `KistRepository`, `EnrichmentWorker` / `HeavyEnrichmentWorker` + `EnrichmentQueue`, `MediaBitmapDecoder`.
-- `app` — Jetpack Compose **Field Index** UI, `KistContainer` manual DI, `MainActivity` (including Android Share Sheet `ACTION_SEND` intake and quick-capture widget deep links), `widget/QuickCaptureWidgetProvider`.
+- `app` — Jetpack Compose **Field Index** UI, `KistContainer` manual DI, `MainActivity` (quick-capture widget deep links), `share/ShareReceiverActivity` (Share Sheet quick save, `ACTION_SEND` / `ACTION_SEND_MULTIPLE`), `widget/QuickCaptureWidgetProvider`.
 
 ---
 
@@ -58,6 +58,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   - [docs/decisions/0006-paddleocr-mobile-onnx-and-receipt-extraction.md](docs/decisions/0006-paddleocr-mobile-onnx-and-receipt-extraction.md)
   - [docs/decisions/0007-litert-lm-gemma4-local-vlm.md](docs/decisions/0007-litert-lm-gemma4-local-vlm.md)
   - [docs/decisions/0008-user-edit-overlay-and-deletion.md](docs/decisions/0008-user-edit-overlay-and-deletion.md)
+  - [docs/decisions/0009-automatic-media-type-detection.md](docs/decisions/0009-automatic-media-type-detection.md)
+  - [docs/decisions/0010-quick-share-type-overlay-and-exact-spending.md](docs/decisions/0010-quick-share-type-overlay-and-exact-spending.md)
 - **Specs & Design:**
   - [docs/spec/roadmap.md](docs/spec/roadmap.md) *(Active Milestones & Next Tasks)*
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*

@@ -1,7 +1,7 @@
 package io.github.tebben.kist.core.engine
 
 import io.github.tebben.kist.core.model.DefaultSpaces
-import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.Space
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -15,7 +15,7 @@ class SpaceClassifierTest {
     fun `falls back to inbox when only inbox space exists`() = runBlocking {
         val picked = classifier.classifySpaceId(
             text = "Bought a new Bosch drill with 2-year warranty",
-            kind = MemoryKind.RECEIPT,
+            mediaType = MediaType.RECEIPT,
             availableSpaces = listOf(DefaultSpaces.Inbox),
             fallbackSpaceId = DefaultSpaces.Inbox.id
         )
@@ -41,7 +41,7 @@ class SpaceClassifierTest {
 
         val picked = classifier.classifySpaceId(
             text = "Set gravel bike tire pressure to 2,6 bar before Sunday route",
-            kind = MemoryKind.FACT,
+            mediaType = null,
             availableSpaces = listOf(DefaultSpaces.Inbox, cyclingSpace, cookingSpace),
             fallbackSpaceId = DefaultSpaces.Inbox.id
         )
@@ -60,7 +60,7 @@ class SpaceClassifierTest {
 
         val picked = classifier.classifySpaceId(
             text = "Renew passport before September",
-            kind = MemoryKind.FACT,
+            mediaType = null,
             availableSpaces = listOf(DefaultSpaces.Inbox, cyclingSpace),
             fallbackSpaceId = DefaultSpaces.Inbox.id
         )

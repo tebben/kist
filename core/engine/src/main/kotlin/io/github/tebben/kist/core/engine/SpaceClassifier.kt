@@ -1,7 +1,7 @@
 package io.github.tebben.kist.core.engine
 
 import io.github.tebben.kist.core.model.HybridRanker
-import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.Space
 
 /**
@@ -10,7 +10,7 @@ import io.github.tebben.kist.core.model.Space
 interface SpaceClassifier {
     suspend fun classifySpaceId(
         text: String,
-        kind: MemoryKind,
+        mediaType: MediaType?,
         availableSpaces: List<Space>,
         fallbackSpaceId: Long
     ): Long
@@ -20,7 +20,7 @@ interface SpaceClassifier {
 class InboxDefaultSpaceClassifier : SpaceClassifier {
     override suspend fun classifySpaceId(
         text: String,
-        kind: MemoryKind,
+        mediaType: MediaType?,
         availableSpaces: List<Space>,
         fallbackSpaceId: Long
     ): Long = fallbackSpaceId
@@ -38,14 +38,14 @@ class EmbeddingSpaceClassifier(
 
     override suspend fun classifySpaceId(
         text: String,
-        kind: MemoryKind,
+        mediaType: MediaType?,
         availableSpaces: List<Space>,
         fallbackSpaceId: Long
     ): Long {
         val candidates = availableSpaces.filter { it.id != fallbackSpaceId && it.code != "INBOX" }
         if (candidates.isEmpty() || text.isBlank()) return fallbackSpaceId
 
-        val kindContext = if (kind == MemoryKind.RECEIPT) "$text receipt" else text
+        val kindContext = if (mediaType == MediaType.RECEIPT) "$text receipt" else text
         val memoryVec = embeddingEngine.embedDocument(kindContext)
 
         var bestSpaceId = fallbackSpaceId

@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.Space
 import kotlin.coroutines.cancellation.CancellationException
@@ -13,8 +14,15 @@ data class LlmEnrichmentInput(
     val structuredFacts: String?,
     val exifLocation: String?,
     val imagePath: String?,
-    val candidateSpaces: List<Space>
-)
+    val candidateSpaces: List<Space>,
+    /** Detected media type; `null` lets [kind] decide (see [MediaType.resolve]). */
+    val mediaType: MediaType? = null,
+    /** Original name of an attached file, e.g. `factuur-2026-1234.pdf`. */
+    val fileName: String? = null
+) {
+    /** Effective image type, or `null` for notes. */
+    val effectiveMediaType: MediaType? get() = MediaType.resolve(kind, mediaType)
+}
 
 /** Compact prompts for Gemma-class on-device models; line-oriented output parses far more reliably than JSON. */
 object LlmEnrichmentPrompts {
@@ -22,9 +30,33 @@ object LlmEnrichmentPrompts {
     const val MAX_OCR_CHARS = 1_200
     const val MAX_RAW_CHARS = 1_500
 
+    /** OCR excerpt handed to the vision prompt; the VLM sees a downscaled image and misreads small text. */
+    const val MAX_CAPTION_OCR_CHARS = 800
+
     const val PHOTO_CAPTION_PROMPT =
         "Describe this photo in one factual sentence (max 25 words). Mention visible objects, " +
             "places, readable text, brands, or model numbers. Do not guess names of people."
+
+    const val SCREENSHOT_CAPTION_PROMPT =
+        "This is a screenshot. In one or two factual sentences (max 45 words) say which app or website " +
+            "it shows and what it is about: the conversation, article, booking, order, or setting, with the key " +
+            "names, numbers, and dates. Do not guess anything that is not visible."
+
+    const val DOCUMENT_CAPTION_PROMPT =
+        "This is a photo of a document. In one or two factual sentences (max 45 words) say what kind of " +
+            "document it is, who it is from, and what it is about, keeping names, numbers, and dates verbatim."
+
+    /** Vision prompt for [type], or `null` when the image needs no caption (receipts use OCR facts). */
+    fun captionPrompt(type: MediaType, ocrText: String?): String? {
+        val base = when (type) {
+            MediaType.PHOTO -> return PHOTO_CAPTION_PROMPT
+            MediaType.RECEIPT -> return null
+            MediaType.SCREENSHOT -> SCREENSHOT_CAPTION_PROMPT
+            MediaType.DOCUMENT -> DOCUMENT_CAPTION_PROMPT
+        }
+        val ocr = ocrText?.takeIf { it.isNotBlank() } ?: return base
+        return "$base\nText read from the image by OCR (may contain errors):\n${ocr.take(MAX_CAPTION_OCR_CHARS)}"
+    }
 
     fun buildEnrichmentPrompt(input: LlmEnrichmentInput, caption: String?): String = buildString {
         appendLine("You index a private offline memory archive. Read the memory and reply with exactly these lines:")
@@ -40,19 +72,30 @@ object LlmEnrichmentPrompts {
             }
         }
         appendLine()
-        appendLine("Memory (${input.kind.name.lowercase()}, ${input.capturedDate}):")
+        val type = input.effectiveMediaType
+        appendLine("Memory (${(type?.name ?: input.kind.name).lowercase()}, ${input.capturedDate}):")
         appendLine("Note: ${input.rawText.take(MAX_RAW_CHARS)}")
-        caption?.takeIf { it.isNotBlank() }?.let { appendLine("Photo: $it") }
+        input.fileName?.takeIf { it.isNotBlank() }?.let { appendLine("File: $it") }
+        caption?.takeIf { it.isNotBlank() }?.let { appendLine("${captionLabel(type)}: $it") }
         input.exifLocation?.takeIf { it.isNotBlank() }?.let { appendLine("Location: $it") }
-        input.ocrText?.takeIf { it.isNotBlank() }?.let { appendLine("OCR: ${it.take(MAX_OCR_CHARS)}") }
+        // File text is the document itself, not an OCR reading of a picture.
+        val textLabel = if (input.kind == MemoryKind.FILE) "Text" else "OCR"
+        input.ocrText?.takeIf { it.isNotBlank() }?.let { appendLine("$textLabel: ${it.take(MAX_OCR_CHARS)}") }
         input.structuredFacts?.takeIf { it.isNotBlank() }?.let { appendLine("Facts: $it") }
         appendLine()
         append("Do not invent facts that are not in the memory.")
     }
+
+    private fun captionLabel(type: MediaType?): String = when (type) {
+        MediaType.SCREENSHOT -> "Screenshot"
+        MediaType.DOCUMENT -> "Document"
+        else -> "Photo"
+    }
 }
 
 /**
- * Single-pass local AI enrichment: optional photo caption via [LlmEngine.describeImage], then one
+ * Single-pass local AI enrichment: an optional type-specific image caption via [LlmEngine.describeImage]
+ * (photos, screenshots, and documents; receipts rely on OCR facts), then one
  * [LlmEngine.generate] call yielding summary, topic tags, and (optionally) an LLM-proposed Space.
  *
  * [acquireEngine] must return a *real*, loaded model or `null`; the extractive stub is never used here
@@ -72,12 +115,11 @@ class MemoryLlmEnricher(
     suspend fun enrich(input: LlmEnrichmentInput): MemoryLlmEnrichment? {
         val engine = acquireEngine() ?: return null
         return try {
-            val caption = if (input.kind == MemoryKind.PHOTO && input.imagePath != null) {
-                LlmEnrichmentParser.cleanCaption(
-                    engine.describeImage(input.imagePath, LlmEnrichmentPrompts.PHOTO_CAPTION_PROMPT)
-                )
-            } else {
-                null
+            val captionPrompt = input.effectiveMediaType
+                ?.takeIf { input.imagePath != null }
+                ?.let { LlmEnrichmentPrompts.captionPrompt(it, input.ocrText) }
+            val caption = captionPrompt?.let { prompt ->
+                LlmEnrichmentParser.cleanCaption(engine.describeImage(input.imagePath!!, prompt))
             }
 
             val spaces = if (routeSpaces) input.candidateSpaces else emptyList()
