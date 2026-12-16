@@ -1,0 +1,106 @@
+package io.github.tebben.kist.core.engine
+
+import io.github.tebben.kist.core.model.QueryTokenizer
+import kotlin.math.sqrt
+
+/**
+ * Deterministic hashed-ngram 256-dim local embedding engine used when EmbeddingGemma weights
+ * are not yet downloaded and inside fast JVM unit tests.
+ */
+class LocalHeuristicEmbeddingEngine(
+    override val dimensions: Int = 256,
+    override val modelId: String = "kist-local-hash-256d"
+) : EmbeddingEngine {
+    override val isReady: Boolean = true
+
+    override suspend fun embedDocument(text: String): FloatArray = hashEmbed(text)
+
+    override suspend fun embedQuery(query: String): FloatArray = hashEmbed(query)
+
+    private fun hashEmbed(text: String): FloatArray {
+        val vec = FloatArray(dimensions)
+        val tokens = QueryTokenizer.contentTerms(text, minLength = 2)
+
+        for (token in tokens) {
+            addFeature(vec, token, weight = 1.5f)
+            if (token.length >= 3) {
+                for (i in 0..token.length - 3) {
+                    addFeature(vec, token.substring(i, i + 3), weight = 0.6f)
+                }
+            }
+        }
+
+        var norm = 0.0
+        for (v in vec) norm += (v * v).toDouble()
+        val denom = sqrt(norm).toFloat()
+        if (denom > 0f) {
+            for (i in vec.indices) vec[i] /= denom
+        }
+        return vec
+    }
+
+    private fun addFeature(vec: FloatArray, feature: String, weight: Float) {
+        val bucket = (feature.hashCode() and 0x7fffffff) % dimensions
+        vec[bucket] += weight
+    }
+}
+
+/**
+ * Deterministic grounded prompt responder used before Gemma 4 `.litertlm` weights are loaded.
+ * Extracts directly from the grounded Archive prompt without fabricating facts.
+ */
+class StubLlmEngine(
+    override val modelId: String = "extractive-local-stub"
+) : LlmEngine {
+    override val isReady: Boolean = true
+
+    override suspend fun generate(prompt: String, maxTokens: Int): String {
+        val hintsSection = prompt.substringAfter("Deterministic Calendar Hints:", "")
+            .substringBefore("Archive:")
+            .trim()
+        val firstRecordBlock = prompt.substringAfter("Archive:", "")
+            .substringBefore("Question:")
+            .trimStart()
+            .substringBefore("\n[MEM·")
+        val archiveLines = firstRecordBlock
+            .lines()
+            .filter { it.isNotBlank() }
+
+        val firstHeader = archiveLines.firstOrNull { it.startsWith("[MEM·") }.orEmpty()
+        val code = Regex("""\[(MEM·\d+)\]""").find(firstHeader)?.groupValues?.get(1)
+        val rawLine = archiveLines.firstOrNull { it.startsWith("Raw:") }
+            ?.removePrefix("Raw:")?.trim().orEmpty()
+        val ocrLine = archiveLines.firstOrNull { it.startsWith("OCR:") }
+            ?.removePrefix("OCR:")?.trim().orEmpty()
+        val dateMatch = Regex("""\((\d{4}-\d{2}-\d{2})""").find(firstHeader)?.groupValues?.get(1)
+
+        if (hintsSection.isNotBlank()) {
+            val nextBday = Regex("""next_birthday=(\d{4}-\d{2}-\d{2})""").find(hintsSection)?.groupValues?.get(1)
+            val age = Regex("""turning_age=(\d+)""").find(hintsSection)?.groupValues?.get(1)
+            val dob = Regex("""birth_date=(\d{4}-\d{2}-\d{2})""").find(hintsSection)?.groupValues?.get(1)
+            if (dob != null && nextBday != null && age != null) {
+                val cite = code?.let { " [$it]" }.orEmpty()
+                return "Birthday is $dob — on $nextBday, age will be $age.$cite"
+            }
+        }
+
+        val snippet = listOf(rawLine, ocrLine).filter { it.isNotBlank() }.joinToString(" · ")
+        val dateSuffix = dateMatch?.let { " ($it)" }.orEmpty()
+        val cite = code?.let { " [$it]" }.orEmpty()
+        return "$snippet$dateSuffix$cite".trim()
+    }
+
+    override suspend fun describeImage(imagePath: String, prompt: String): String =
+        "Photo captured locally (${imagePath.substringAfterLast('/')})."
+
+    override suspend fun unload() = Unit
+}
+
+/** Deterministic placeholder OCR engine until PaddleOCR ONNX/NCNN runtime is attached. */
+class StubOcrEngine(
+    override val modelId: String = "paddleocr-stub-v1"
+) : OcrEngine {
+    override val isReady: Boolean = true
+
+    override suspend fun recognizeText(imagePath: String): String = ""
+}

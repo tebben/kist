@@ -1,0 +1,148 @@
+package io.github.tebben.kist.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Lightweight geometric Canvas icons keeping APK free of material-icons-extended bloat. */
+@Composable
+fun StreamGlyph(color: Color, size: Dp = 18.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 1.8.dp.toPx()
+        val left = this.size.width * 0.16f
+        val right = this.size.width * 0.84f
+        drawLine(color, Offset(left, this.size.height * 0.26f), Offset(right, this.size.height * 0.26f), stroke, StrokeCap.Round)
+        drawLine(color, Offset(left, this.size.height * 0.50f), Offset(right, this.size.height * 0.50f), stroke, StrokeCap.Round)
+        drawLine(color, Offset(left, this.size.height * 0.74f), Offset(this.size.width * 0.62f, this.size.height * 0.74f), stroke, StrokeCap.Round)
+    }
+}
+
+@Composable
+fun VaultGlyph(color: Color, size: Dp = 18.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 1.8.dp.toPx()
+        val pad = this.size.width * 0.14f
+        val w = this.size.width - pad * 2
+        val h = this.size.height - pad * 2
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(pad, pad + h * 0.08f),
+            size = Size(w, h * 0.84f),
+            cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
+            style = Stroke(width = stroke)
+        )
+        drawLine(color, Offset(pad, this.size.height * 0.44f), Offset(pad + w, this.size.height * 0.44f), stroke)
+        drawLine(color, Offset(this.size.width * 0.38f, this.size.height * 0.64f), Offset(this.size.width * 0.62f, this.size.height * 0.64f), stroke, StrokeCap.Round)
+    }
+}
+
+@Composable
+fun AskGlyph(color: Color, size: Dp = 18.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 1.8.dp.toPx()
+        val radius = this.size.width * 0.28f
+        val center = Offset(this.size.width * 0.44f, this.size.height * 0.44f)
+        drawCircle(color = color, radius = radius, center = center, style = Stroke(width = stroke))
+        drawLine(
+            color = color,
+            start = Offset(center.x + radius * 0.72f, center.y + radius * 0.72f),
+            end = Offset(this.size.width * 0.84f, this.size.height * 0.84f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+fun CameraGlyph(color: Color, size: Dp = 18.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 1.7.dp.toPx()
+        val padX = this.size.width * 0.12f
+        val topY = this.size.height * 0.28f
+        val w = this.size.width - padX * 2
+        val h = this.size.height * 0.56f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(padX, topY),
+            size = Size(w, h),
+            cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
+            style = Stroke(width = stroke)
+        )
+        drawLine(
+            color,
+            Offset(this.size.width * 0.36f, this.size.height * 0.18f),
+            Offset(this.size.width * 0.64f, this.size.height * 0.18f),
+            stroke,
+            StrokeCap.Round
+        )
+        drawCircle(
+            color = color,
+            radius = this.size.width * 0.14f,
+            center = Offset(this.size.width * 0.5f, topY + h * 0.52f),
+            style = Stroke(width = stroke)
+        )
+    }
+}
+
+@Composable
+fun GalleryGlyph(color: Color, size: Dp = 18.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 1.7.dp.toPx()
+        val pad = this.size.width * 0.14f
+        val side = this.size.width - pad * 2
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(pad, pad),
+            size = Size(side, side),
+            cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
+            style = Stroke(width = stroke)
+        )
+        drawCircle(color, radius = 1.5.dp.toPx(), center = Offset(pad + side * 0.28f, pad + side * 0.30f))
+        val path = Path().apply {
+            moveTo(pad + side * 0.12f, pad + side * 0.85f)
+            lineTo(pad + side * 0.44f, pad + side * 0.52f)
+            lineTo(pad + side * 0.64f, pad + side * 0.70f)
+            lineTo(pad + side * 0.86f, pad + side * 0.44f)
+        }
+        drawPath(path, color = color, style = Stroke(width = stroke, join = StrokeJoin.Round, cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+fun SendArrowGlyph(color: Color, size: Dp = 16.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 2.1.dp.toPx()
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w * 0.5f
+        drawLine(color, Offset(cx, h * 0.82f), Offset(cx, h * 0.20f), stroke, StrokeCap.Round)
+        val head = Path().apply {
+            moveTo(w * 0.24f, h * 0.46f)
+            lineTo(cx, h * 0.20f)
+            lineTo(w * 0.76f, h * 0.46f)
+        }
+        drawPath(head, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+fun CloseGlyph(color: Color, size: Dp = 14.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 1.9.dp.toPx()
+        val p = this.size.width * 0.22f
+        val q = this.size.width * 0.78f
+        drawLine(color, Offset(p, p), Offset(q, q), stroke, StrokeCap.Round)
+        drawLine(color, Offset(q, p), Offset(p, q), stroke, StrokeCap.Round)
+    }
+}

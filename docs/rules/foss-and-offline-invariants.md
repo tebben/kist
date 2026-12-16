@@ -1,0 +1,21 @@
+# FOSS & Offline Invariants
+
+Kist must remain 100% functional offline and clean enough for F-Droid and de-Googled Android phones (e.g., GrapheneOS) on **Google Pixel 8 Pro** and other Android devices.
+
+## Hard Prohibitions
+
+1. **Zero Proprietary Google Play Services / ML Kit:**
+   - Never add `com.google.android.gms:*`, `com.google.mlkit:*`, or `com.google.firebase:*`.
+   - Do not bundle proprietary vendor NPU binary blobs in the APK. Prefer standard Apache 2.0 / MIT inference backends (`litertlm-android`, `onnxruntime-android`, NCNN, XNNPack, GPU/OpenGL/Vulkan).
+2. **Zero Cloud AI or Telemetry:**
+   - Never send user notes, photos, receipts, OCR text, or queries over the network.
+   - No analytics, crash-reporting SDKs, or silent background pings.
+3. **Explicit User Consent for Model Downloads:**
+   - Model weight files (`*.litertlm`, `*.onnx`) are large (`30 MB – 3 GB`), never bundled in the APK, and only fetched or imported via user action (sideload/picker or explicit download button in **Local Engine** once Milestone 2 enables it).
+   - Until explicit model download UI is implemented, keep `android.permission.INTERNET` omitted from `AndroidManifest.xml`.
+
+## Mobile RAM & Thermal Discipline (Pixel 8 Pro · 12 GB RAM)
+
+- Never hold both a multi-gigabyte VLM and separate heavy OCR networks resident in RAM simultaneously unless explicitly configured.
+- `EmbeddingGemma 300M` (~200 MB quantized) may stay warm during active sessions; generative `LlmEngine` (`Gemma 4 E2B / E4B`) and `OcrEngine` (`PaddleOCR Mobile`) must be managed by `ModelLifecycleManager` with explicit `unload()` on memory pressure (`onTrimMemory`) or idle timeouts.
+- Capture (`raw_memories` insert + local image copy) must stay `< 100 ms` and **never** await LLM/VLM/OCR execution on the UI path.

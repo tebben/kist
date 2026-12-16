@@ -1,0 +1,319 @@
+package io.github.tebben.kist.ui.stream
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.ui.components.CameraGlyph
+import io.github.tebben.kist.ui.components.CloseGlyph
+import io.github.tebben.kist.ui.components.GalleryGlyph
+import io.github.tebben.kist.ui.components.LocalEngineStatusPill
+import io.github.tebben.kist.ui.components.MemoryCardView
+import io.github.tebben.kist.ui.components.SendArrowGlyph
+import io.github.tebben.kist.ui.theme.KistSpacing
+import io.github.tebben.kist.ui.theme.LocalKistColors
+import java.io.File
+
+@Composable
+fun StreamScreen(
+    memories: List<MemoryRecord>,
+    draftText: String,
+    draftMediaUri: Uri?,
+    draftKind: MemoryKind,
+    onDraftTextChange: (String) -> Unit,
+    onDraftMediaChange: (Uri?, MemoryKind) -> Unit,
+    onDraftKindChange: (MemoryKind) -> Unit,
+    onSubmitCapture: () -> Unit,
+    onSelectMemory: (MemoryRecord) -> Unit,
+    onOpenEngine: () -> Unit,
+    resolveMediaFile: (String?) -> File?,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKistColors.current
+    val context = LocalContext.current
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    val galleryPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onDraftMediaChange(uri, if (draftKind == MemoryKind.RECEIPT) MemoryKind.RECEIPT else MemoryKind.PHOTO)
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { captured ->
+        val uri = pendingCameraUri
+        if (captured && uri != null) {
+            onDraftMediaChange(uri, if (draftKind == MemoryKind.RECEIPT) MemoryKind.RECEIPT else MemoryKind.PHOTO)
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = KistSpacing.screenPad, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Kist",
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.ink
+            )
+            LocalEngineStatusPill(
+                label = "LOCAL · GEMMA 4",
+                onClick = onOpenEngine
+            )
+        }
+        HorizontalDivider(thickness = 1.dp, color = colors.border)
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(
+                horizontal = KistSpacing.screenPad,
+                vertical = 14.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(KistSpacing.cardGap)
+        ) {
+            if (memories.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.card)
+                            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                            .padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "INBOX EMPTY",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.signal,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Drop a quick fact, photo, or receipt below. Captures save locally to Inbox and index in the background.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.muted
+                        )
+                    }
+                }
+            } else {
+                items(memories, key = { it.raw.id }) { record ->
+                    MemoryCardView(
+                        record = record,
+                        mediaFile = resolveMediaFile(record.raw.mediaRelPath),
+                        showTags = false,
+                        onClick = { onSelectMemory(record) }
+                    )
+                }
+            }
+        }
+
+        // Quick Capture Instrument Bar (no mic/voice button in v1)
+        HorizontalDivider(thickness = 1.dp, color = colors.border)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.canvas)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (draftMediaUri != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KindSelectChip(
+                            label = "PHOTO",
+                            selected = draftKind == MemoryKind.PHOTO,
+                            onClick = { onDraftKindChange(MemoryKind.PHOTO) }
+                        )
+                        KindSelectChip(
+                            label = "RECEIPT",
+                            selected = draftKind == MemoryKind.RECEIPT,
+                            onClick = { onDraftKindChange(MemoryKind.RECEIPT) }
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = colors.card,
+                        border = BorderStroke(1.dp, colors.border),
+                        modifier = Modifier.clickable { onDraftMediaChange(null, MemoryKind.FACT) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = "IMAGE ATTACHED",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.ink
+                            )
+                            CloseGlyph(color = colors.muted, size = 10.dp)
+                        }
+                    }
+                }
+            }
+
+            val canSend = draftText.isNotBlank() || draftMediaUri != null
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.recessed)
+                    .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                    .padding(start = 14.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (draftText.isEmpty()) {
+                        Text(
+                            text = "Drop a fact, photo, or receipt...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.muted
+                        )
+                    }
+                    BasicTextField(
+                        value = draftText,
+                        onValueChange = onDraftTextChange,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
+                        cursorBrush = SolidColor(colors.signal),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Send
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onSend = { if (canSend) onSubmitCapture() }
+                        ),
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable {
+                            val uri = createTempCameraUri(context)
+                            pendingCameraUri = uri
+                            cameraLauncher.launch(uri)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    CameraGlyph(color = colors.muted, size = 18.dp)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable {
+                            galleryPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    GalleryGlyph(color = colors.muted, size = 18.dp)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (canSend) colors.signal else colors.border)
+                        .clickable(enabled = canSend, onClick = onSubmitCapture),
+                    contentAlignment = Alignment.Center
+                ) {
+                    SendArrowGlyph(color = colors.onSignal, size = 16.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KindSelectChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalKistColors.current
+    Surface(
+        modifier = Modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(6.dp),
+        color = if (selected) colors.chipActiveBg else colors.card,
+        border = BorderStroke(1.dp, if (selected) colors.chipActiveBg else colors.border)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) colors.chipActiveInk else colors.muted,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+private fun createTempCameraUri(context: Context): Uri {
+    val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+    val photoFile = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+    return FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        photoFile
+    )
+}
