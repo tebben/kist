@@ -33,7 +33,8 @@ class DefaultModelLifecycleManager(
     private val scope: CoroutineScope,
     private val heavyIdleTimeoutMs: Long = DEFAULT_HEAVY_IDLE_TIMEOUT_MS,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
-    private val delayFn: suspend (Long) -> Unit = { delay(it) }
+    private val delayFn: suspend (Long) -> Unit = { delay(it) },
+    initialSelectedByRole: Map<ModelRole, String> = emptyMap()
 ) : ModelLifecycleManager {
 
     private val catalogById = catalog.associateBy { it.id }
@@ -43,6 +44,7 @@ class DefaultModelLifecycleManager(
     private val idleJobs = mutableMapOf<String, Job>()
     private val transferProgressById = mutableMapOf<String, ModelTransferProgress>()
     private val errorById = mutableMapOf<String, String>()
+    private val selectedByRole = mutableMapOf<ModelRole, String>().apply { putAll(initialSelectedByRole) }
 
     private val _models = MutableStateFlow(buildSnapshotLocked())
     override val models: StateFlow<List<LocalModelInfo>> = _models.asStateFlow()
@@ -56,6 +58,7 @@ class DefaultModelLifecycleManager(
         val dirPath = storage.resolveModelDirPath(modelId) ?: return@withLock false
 
         if (modelId in loadedIds) {
+            selectedByRole[spec.role] = modelId
             lastUsedMs[modelId] = clockMs()
             _models.value = buildSnapshotLocked()
             return@withLock true
@@ -81,6 +84,7 @@ class DefaultModelLifecycleManager(
         }
 
         loadedIds += modelId
+        selectedByRole[spec.role] = modelId
         lastUsedMs[modelId] = clockMs()
         errorById.remove(modelId)
         if (spec.memoryTier == ModelMemoryTier.HEAVY && heavyIdleTimeoutMs > 0L) {
@@ -89,6 +93,25 @@ class DefaultModelLifecycleManager(
         _models.value = buildSnapshotLocked()
         true
     }
+
+    override suspend fun selectModelForRole(modelId: String): Boolean {
+        stateMutex.withLock {
+            val spec = catalogById[modelId] ?: return@selectModelForRole false
+            storage.getInstalledRecord(modelId) ?: return@selectModelForRole false
+            selectedByRole[spec.role] = modelId
+            val sameRoleLoaded = loadedIds.filter { otherId ->
+                otherId != modelId && catalogById[otherId]?.role == spec.role
+            }
+            for (otherId in sameRoleLoaded) {
+                unloadLocked(otherId)
+            }
+            _models.value = buildSnapshotLocked()
+        }
+        return ensureLoaded(modelId)
+    }
+
+    override fun selectedModelId(role: ModelRole): String? =
+        models.value.firstOrNull { it.role == role && it.isSelectedForRole }?.id
 
     override suspend fun unloadModel(modelId: String) {
         stateMutex.withLock {
@@ -242,6 +265,7 @@ class DefaultModelLifecycleManager(
 
     private fun buildSnapshotLocked(): List<LocalModelInfo> {
         val installedById = storage.listInstalledRecords()
+        reconcileSelectionsLocked(installedById)
         return catalog.map { spec ->
             val installed = installedById[spec.id]
             val progress = transferProgressById[spec.id]
@@ -264,8 +288,25 @@ class DefaultModelLifecycleManager(
                 installSource = installed?.source ?: ModelInstallSource.NONE,
                 transferProgress = progress,
                 errorMessage = error,
-                partialArtifactNames = partial
+                partialArtifactNames = partial,
+                isSelectedForRole = installed != null && selectedByRole[spec.role] == spec.id
             )
+        }
+    }
+
+    private fun reconcileSelectionsLocked(installedById: Map<String, io.github.tebben.kist.core.model.InstalledModelRecord>) {
+        val iterator = selectedByRole.entries.iterator()
+        while (iterator.hasNext()) {
+            val (role, modelId) = iterator.next()
+            val spec = catalogById[modelId]
+            if (spec == null || spec.role != role || modelId !in installedById) {
+                iterator.remove()
+            }
+        }
+        for (spec in catalog) {
+            if (spec.id in installedById && spec.role !in selectedByRole) {
+                selectedByRole[spec.role] = spec.id
+            }
         }
     }
 

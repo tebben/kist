@@ -70,7 +70,8 @@ class KistContainer(context: Context) {
     val modelLifecycleManager = DefaultModelLifecycleManager(
         storage = modelFileStore,
         runtimes = managedRuntimes,
-        scope = appScope
+        scope = appScope,
+        initialSelectedByRole = ModelManager.readSavedSelections(appContext)
     )
 
     val modelManager = ModelManager(

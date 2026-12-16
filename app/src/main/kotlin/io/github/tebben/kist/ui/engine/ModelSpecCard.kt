@@ -31,13 +31,14 @@ import io.github.tebben.kist.core.model.ModelMemoryTier
 import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.ui.theme.LocalKistColors
 
-/** Field Index card showing model runtime metadata, SHA-256 verification, transfer progress, and actions. */
+/** Field Index card showing model task description, recommendation, selection vs RAM status, and actions. */
 @Composable
 fun ModelSpecCard(
     model: LocalModelInfo,
     onDownload: () -> Unit,
     onImportFile: () -> Unit,
     onCancel: () -> Unit,
+    onSelect: () -> Unit,
     onLoad: () -> Unit,
     onUnload: () -> Unit,
     onDelete: () -> Unit,
@@ -61,16 +62,45 @@ fun ModelSpecCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(model.displayName, style = MaterialTheme.typography.titleMedium, color = colors.ink)
-            ModelStatusBadge(model.status)
+            Row(
+                modifier = Modifier.weight(1f).padding(end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(model.displayName, style = MaterialTheme.typography.titleMedium, color = colors.ink)
+                model.recommendationBadge?.let { badge ->
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = colors.recessed,
+                        border = BorderStroke(1.dp, colors.border)
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+            ModelStatusBadge(model.status, model.isSelectedForRole)
         }
 
-        Text("${model.details} · ${model.runtimeLabel}", style = MaterialTheme.typography.bodyMedium, color = colors.muted)
+        Text(model.details, style = MaterialTheme.typography.bodyMedium, color = colors.muted)
         Text(
-            text = "${EuropeanFormat.formatBytes(model.sizeBytes)} · ${model.license.uppercase()} · $tierTag$tokenTag",
+            text = "${model.runtimeLabel} · ${EuropeanFormat.formatBytes(model.sizeBytes)} · ${model.license.uppercase()} · $tierTag$tokenTag",
             style = MaterialTheme.typography.labelSmall,
             color = colors.muted
         )
+
+        if (!model.isRuntimeWired) {
+            Text(
+                text = "WEIGHTS READY TO STAGE · ENGINE RUNNER COMING NEXT",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted
+            )
+        }
 
         model.verifiedSha256?.let { sha ->
             val src = when (model.installSource) {
@@ -132,11 +162,15 @@ fun ModelSpecCard(
                 }
                 ModelStatus.DOWNLOADING -> ModelActionButton("CANCEL", accent = false, onClick = onCancel)
                 ModelStatus.DOWNLOADED -> {
-                    ModelActionButton("LOAD", accent = true, onClick = onLoad)
+                    if (model.isSelectedForRole) {
+                        ModelActionButton("LOAD NOW", accent = true, onClick = onLoad)
+                    } else {
+                        ModelActionButton("USE THIS", accent = true, onClick = onSelect)
+                    }
                     ModelActionButton("DELETE", accent = false, onClick = onDelete)
                 }
                 ModelStatus.ACTIVE -> {
-                    ModelActionButton("UNLOAD", accent = false, onClick = onUnload)
+                    ModelActionButton("FREE RAM", accent = false, onClick = onUnload)
                     ModelActionButton("DELETE", accent = false, onClick = onDelete)
                 }
             }
@@ -145,14 +179,15 @@ fun ModelSpecCard(
 }
 
 @Composable
-private fun ModelStatusBadge(status: ModelStatus) {
+private fun ModelStatusBadge(status: ModelStatus, isSelectedForRole: Boolean) {
     val colors = LocalKistColors.current
-    val (label, dotColor) = when (status) {
-        ModelStatus.ACTIVE -> "ACTIVE" to colors.ledGreen
-        ModelStatus.DOWNLOADED -> "DOWNLOADED" to null
-        ModelStatus.DOWNLOADING -> "DOWNLOADING" to colors.signal
-        ModelStatus.NOT_DOWNLOADED -> "NOT INSTALLED" to null
-        ModelStatus.ERROR -> "ERROR" to colors.signal
+    val (label, dotColor, inkHighlight) = when {
+        status == ModelStatus.ACTIVE -> Triple("IN USE · IN RAM", colors.ledGreen, true)
+        status == ModelStatus.DOWNLOADED && isSelectedForRole -> Triple("IN USE · STANDBY", null, true)
+        status == ModelStatus.DOWNLOADED -> Triple("INSTALLED", null, false)
+        status == ModelStatus.DOWNLOADING -> Triple("DOWNLOADING", colors.signal, true)
+        status == ModelStatus.ERROR -> Triple("ERROR", colors.signal, true)
+        else -> Triple("NOT INSTALLED", null, false)
     }
     Surface(
         shape = RoundedCornerShape(5.dp),
@@ -170,7 +205,7 @@ private fun ModelStatusBadge(status: ModelStatus) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (status == ModelStatus.ACTIVE || status == ModelStatus.ERROR) colors.ink else colors.muted,
+                color = if (inkHighlight) colors.ink else colors.muted,
                 fontWeight = FontWeight.Bold
             )
         }

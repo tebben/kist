@@ -66,6 +66,8 @@ interface ModelLifecycleManager {
 
     suspend fun listModels(): List<LocalModelInfo>
     suspend fun ensureLoaded(modelId: String): Boolean
+    suspend fun selectModelForRole(modelId: String): Boolean
+    fun selectedModelId(role: ModelRole): String?
     suspend fun unloadModel(modelId: String)
     suspend fun unloadHeavyModels()
     suspend fun unloadAllModels()
@@ -90,10 +92,12 @@ object ModelCatalog {
             runtimeLabel = "LiteRT-LM",
             sizeBytes = 2_590_000_000L,
             license = "Apache 2.0",
-            details = "Chat, enrichment & photo vision · GPU/CPU",
+            details = "Fastest local Ask answers & photo captions with lower RAM use.",
             status = ModelStatus.NOT_DOWNLOADED,
             memoryTier = ModelMemoryTier.HEAVY,
             requiresHfToken = true,
+            recommendationBadge = "RECOMMENDED",
+            isRuntimeWired = false,
             artifacts = listOf(
                 ModelArtifactSpec(
                     localFileName = "gemma-4-E2B-it.litertlm",
@@ -110,10 +114,12 @@ object ModelCatalog {
             runtimeLabel = "LiteRT-LM",
             sizeBytes = 3_660_000_000L,
             license = "Apache 2.0",
-            details = "Higher-accuracy Pixel 8 Pro vision & recall",
+            details = "Stronger reasoning & vision accuracy for 12 GB phones.",
             status = ModelStatus.NOT_DOWNLOADED,
             memoryTier = ModelMemoryTier.HEAVY,
             requiresHfToken = true,
+            recommendationBadge = "MAX QUALITY",
+            isRuntimeWired = false,
             artifacts = listOf(
                 ModelArtifactSpec(
                     localFileName = "gemma-4-E4B-it.litertlm",
@@ -130,10 +136,12 @@ object ModelCatalog {
             runtimeLabel = "ONNX · 256-dim",
             sizeBytes = 216_000_000L,
             license = "Open Weights",
-            details = "Multilingual RAG vectors · Matryoshka 256d",
+            details = "Multilingual meaning search (256-dim); stays warm in ~200 MB RAM.",
             status = ModelStatus.NOT_DOWNLOADED,
             memoryTier = ModelMemoryTier.WARM,
             requiresHfToken = false,
+            recommendationBadge = "RECOMMENDED",
+            isRuntimeWired = true,
             artifacts = listOf(
                 ModelArtifactSpec(
                     localFileName = "model_q4.onnx",
@@ -162,10 +170,12 @@ object ModelCatalog {
             runtimeLabel = "ONNX Runtime",
             sizeBytes = 21_400_000L,
             license = "Apache 2.0",
-            details = "Verbatim receipt, serial & price OCR",
+            details = "Reads receipt store names, model/serial codes, dates, and totals.",
             status = ModelStatus.NOT_DOWNLOADED,
             memoryTier = ModelMemoryTier.HEAVY,
             requiresHfToken = false,
+            recommendationBadge = "RECOMMENDED",
+            isRuntimeWired = false,
             artifacts = listOf(
                 ModelArtifactSpec(
                     localFileName = "det.onnx",

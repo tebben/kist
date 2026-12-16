@@ -297,4 +297,97 @@ class ModelLifecycleManagerTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `auto selects first installed model per role and keeps second sibling unselected`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            val storage = FakeModelStorage().apply { install("gemma-4-e2b-litertlm") }
+            val (manager, _) = createManager(storage, scope, { 0L })
+
+            assertEquals("gemma-4-e2b-litertlm", manager.selectedModelId(ModelRole.LLM_VISION))
+            assertTrue(manager.listModels().first { it.id == "gemma-4-e2b-litertlm" }.isSelectedForRole)
+
+            storage.install("gemma-4-e4b-litertlm")
+            manager.refreshCatalog()
+
+            val list = manager.listModels()
+            assertEquals("gemma-4-e2b-litertlm", manager.selectedModelId(ModelRole.LLM_VISION))
+            assertTrue(list.first { it.id == "gemma-4-e2b-litertlm" }.isSelectedForRole)
+            assertFalse(list.first { it.id == "gemma-4-e4b-litertlm" }.isSelectedForRole)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `selectModelForRole swaps active selection and unloads previous sibling`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            val storage = FakeModelStorage().apply {
+                install("gemma-4-e2b-litertlm")
+                install("gemma-4-e4b-litertlm")
+            }
+            val (manager, runtimes) = createManager(storage, scope, { 0L })
+
+            assertTrue(manager.ensureLoaded("gemma-4-e2b-litertlm"))
+            assertTrue(manager.selectModelForRole("gemma-4-e4b-litertlm"))
+
+            assertFalse(runtimes["gemma-4-e2b-litertlm"]!!.isLoaded)
+            assertTrue(runtimes["gemma-4-e4b-litertlm"]!!.isLoaded)
+            val list = manager.listModels()
+            assertFalse(list.first { it.id == "gemma-4-e2b-litertlm" }.isSelectedForRole)
+            assertTrue(list.first { it.id == "gemma-4-e4b-litertlm" }.isSelectedForRole)
+            assertEquals("LOCAL · GEMMA 4 E4B", manager.statusPillLabel())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `unload and memory pressure keep role selection intact in standby`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            val storage = FakeModelStorage().apply {
+                install("gemma-4-e2b-litertlm")
+                install("gemma-4-e4b-litertlm")
+            }
+            val (manager, _) = createManager(storage, scope, { 0L })
+
+            assertTrue(manager.selectModelForRole("gemma-4-e4b-litertlm"))
+            manager.unloadModel("gemma-4-e4b-litertlm")
+
+            val afterUnload = manager.listModels().first { it.id == "gemma-4-e4b-litertlm" }
+            assertEquals(ModelStatus.DOWNLOADED, afterUnload.status)
+            assertTrue(afterUnload.isSelectedForRole)
+
+            assertTrue(manager.ensureLoaded("gemma-4-e4b-litertlm"))
+            manager.onMemoryPressure(MemoryPressureLevel.MODERATE)
+            val afterTrim = manager.listModels().first { it.id == "gemma-4-e4b-litertlm" }
+            assertEquals(ModelStatus.DOWNLOADED, afterTrim.status)
+            assertTrue(afterTrim.isSelectedForRole)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `deleteModel promotes remaining installed sibling in the same role`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            val storage = FakeModelStorage().apply {
+                install("gemma-4-e2b-litertlm")
+                install("gemma-4-e4b-litertlm")
+            }
+            val (manager, _) = createManager(storage, scope, { 0L })
+
+            assertTrue(manager.selectModelForRole("gemma-4-e4b-litertlm"))
+            assertTrue(manager.deleteModel("gemma-4-e4b-litertlm"))
+
+            assertEquals("gemma-4-e2b-litertlm", manager.selectedModelId(ModelRole.LLM_VISION))
+            assertTrue(manager.listModels().first { it.id == "gemma-4-e2b-litertlm" }.isSelectedForRole)
+        } finally {
+            scope.cancel()
+        }
+    }
 }
