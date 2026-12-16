@@ -33,3 +33,7 @@ app/src/main/assets/models/
 .DS_Store
 *~
 *.swp
+
+# Signing keys
+*.jks
+*.keystore
