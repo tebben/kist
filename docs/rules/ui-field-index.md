@@ -13,7 +13,7 @@ Full visual token table lives in [docs/design/field-index.md](../design/field-in
 4. **Navigation Structure:**
    - **3-Tab Bottom Nav ONLY:** `Stream`, `Vault`, `Ask`.
    - **Top-Bar Hardware Pill:** `● LOCAL · GEMMA 4` (or active model status) opens the full-height **Local Engine** sheet.
-   - **Spotlight Answer Cards on Ask:** Render bold question headlines, grounded answer text with monospace `[MEM·XXX]` stamps, and tappable Evidence Cards (`↗`). Never render WhatsApp-style chat bubbles.
+   - **Ask Transcript (ADR 0011):** Right-aligned hairline query slips (`YOU · HH:mm`) and full-width Kist reply panels (`KIST · <MODEL>` + status LED) holding grounded answer text with monospace `[MEM·XXX]` stamps, tappable evidence rows (`↗`), step timings, and the live step timeline while working. Never render WhatsApp-style rounded chat bubbles, avatars, or typing dots.
 
 ## v1 Scope & Formatting Rules
 
