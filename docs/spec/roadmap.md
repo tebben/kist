@@ -18,7 +18,7 @@
 
 - `LocalHeuristicEmbeddingEngine` (256-dim deterministic hash/ngram fallback)
 - `StubLlmEngine` (extractive grounded prompt responder)
-- `StubOcrEngine` (no-op OCR placeholder)
+- `StubOcrEngine` (no-op OCR fallback when PaddleOCR Mobile weights are not installed)
 
 ---
 
@@ -30,8 +30,8 @@
 - [x] **2.2 Real Embeddings (`EmbeddingGemma 300M`)**
   - Implement `EmbeddingEngine` backed by `EmbeddingGemma 300M` (256-dim Matryoshka truncation, task prompt prefixes for document vs. query).
   - Verify **Re-index vault** upgrades `memory_vectors` seamlessly with `model_id` tracking.
-- [ ] **2.3 Real Receipt OCR (`PaddleOCR Mobile`)**
-  - Implement `OcrEngine` using `onnxruntime-android` / NCNN (`PaddleOCR Mobile`, Apache 2.0) after recording an ADR for the runtime dependency.
+- [x] **2.3 Real Receipt OCR (`PaddleOCR Mobile`)**
+  - Implement `OcrEngine` using `onnxruntime-android` (`PaddleOCR v5 Mobile`, Apache 2.0) after recording ADR 0006.
   - Extract verbatim store names, model/serial numbers, ISO dates, and totals into `derived_enrichments.ocr_text` + `structured_facts`.
 - [ ] **2.4 Real Local VLM & Grounded Synthesis (`LiteRT-LM` + `Gemma 4 E2B / E4B`)**
   - Implement `LlmEngine` using `com.google.ai.edge.litertlm:litertlm-android` (Apache 2.0, GPU/CPU backend) after recording an ADR.

@@ -9,7 +9,9 @@ import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.engine.InboxDefaultSpaceClassifier
 import io.github.tebben.kist.core.engine.MemorySearchSource
 import io.github.tebben.kist.core.engine.OcrEngine
+import io.github.tebben.kist.core.engine.ReceiptFactExtractor
 import io.github.tebben.kist.core.engine.SpaceClassifier
+import io.github.tebben.kist.core.engine.StubOcrEngine
 import io.github.tebben.kist.core.model.DateMath
 import io.github.tebben.kist.core.model.DefaultSpaces
 import io.github.tebben.kist.core.model.DerivedEnrichment
@@ -25,6 +27,8 @@ import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.VaultStats
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.time.LocalDateTime
@@ -43,6 +47,8 @@ class KistRepository(
     private val spaceClassifier: SpaceClassifier = InboxDefaultSpaceClassifier(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : MemorySearchSource {
+
+    private val enrichmentMutex = Mutex()
 
     /** Instant capture (< 100 ms): persists raw data and initial search entry, then queues enrichment. */
     suspend fun captureQuickMemory(
@@ -131,15 +137,22 @@ class KistRepository(
 
     /** Enriches a single memory asynchronously without touching `raw_memories`. */
     suspend fun enrichMemory(memoryId: Long): Boolean = withContext(ioDispatcher) {
-        val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withContext false
+        enrichmentMutex.withLock {
+            enrichMemoryLocked(memoryId)
+        }
+    }
+
+    private suspend fun enrichMemoryLocked(memoryId: Long): Boolean {
+        val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return false
         val raw = current.raw
         val mediaFile = mediaManager.resolveMediaFile(raw.mediaRelPath)
 
-        val ocrText = if (raw.kind == MemoryKind.RECEIPT && mediaFile != null) {
+        val freshOcr = if (raw.kind == MemoryKind.RECEIPT && mediaFile != null) {
             ocrEngine.recognizeText(mediaFile.absolutePath).takeIf { it.isNotBlank() }
         } else {
-            current.derived.ocrText
+            null
         }
+        val ocrText = freshOcr ?: current.derived.ocrText
 
         val combinedText = listOfNotNull(raw.rawText, ocrText, raw.exifLocation).joinToString(" ")
         val spaces = listSpaces()
@@ -151,13 +164,29 @@ class KistRepository(
         }
         val assignedSpace = spaces.firstOrNull { it.id == spaceId }
         val tags = structuralTags(raw.kind, assignedSpace)
-        val structuredFacts = current.derived.structuredFacts
-            ?: buildStructuredFacts(raw.rawText, raw.capturedDate, ocrText)
-        val summary = current.derived.summary ?: buildSummary(raw.rawText, ocrText)
+        val structuredFacts = if (raw.kind == MemoryKind.RECEIPT && !ocrText.isNullOrBlank()) {
+            ReceiptFactExtractor.buildReceiptStructuredFacts(ocrText, raw.capturedDate)
+        } else {
+            buildStructuredFacts(raw.rawText, raw.capturedDate, ocrText)
+        }
+        val summary = if (raw.kind == MemoryKind.RECEIPT && !ocrText.isNullOrBlank()) {
+            if (raw.rawText.equals("Captured receipt", ignoreCase = true)) {
+                structuredFacts
+            } else {
+                "${raw.rawText} · $structuredFacts"
+            }
+        } else {
+            buildSummary(raw.rawText, ocrText)
+        }
         val status = if (!ocrText.isNullOrBlank()) {
             EnrichmentStatus.OCR_INDEXED
         } else {
             EnrichmentStatus.INDEXED
+        }
+        val derivedModelId = if (freshOcr != null && ocrEngine.modelId != StubOcrEngine.DEFAULT_MODEL_ID) {
+            "${embeddingEngine.modelId} + ${ocrEngine.modelId}"
+        } else {
+            embeddingEngine.modelId
         }
 
         val vectorInput = listOfNotNull(
@@ -183,7 +212,7 @@ class KistRepository(
                 put("structured_facts", structuredFacts)
                 put("tags_json", JSONArray(tags).toString())
                 put("pipeline_version", KistDatabaseHelper.PIPELINE_VERSION)
-                put("model_id", embeddingEngine.modelId)
+                put("model_id", derivedModelId)
                 put("status", status.name)
                 put("updated_at_iso", nowIso)
             }
@@ -211,7 +240,7 @@ class KistRepository(
         } finally {
             db.endTransaction()
         }
-        true
+        return true
     }
 
     /** Creates a new user-defined [Space] with an optional semantic description for routing. */
@@ -311,7 +340,16 @@ class KistRepository(
         }
         var done = 0
         for (id in pendingIds) {
-            if (enrichMemory(id)) done++
+            val enriched = enrichmentMutex.withLock {
+                val stillPending = db.rawQuery(
+                    "SELECT status FROM derived_enrichments WHERE memory_id = ?",
+                    arrayOf(id.toString())
+                ).use { c ->
+                    c.moveToFirst() && c.getString(0) == EnrichmentStatus.PENDING.name
+                }
+                if (stillPending) enrichMemoryLocked(id) else false
+            }
+            if (enriched) done++
         }
         done
     }
@@ -365,13 +403,23 @@ class KistRepository(
             """.trimIndent(),
             arrayOf(activeModelId)
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        val pendingReceiptOcrCount = db.rawQuery(
+            """
+            SELECT COUNT(*) FROM raw_memories r
+            JOIN derived_enrichments d ON d.memory_id = r.id
+            WHERE r.kind = 'RECEIPT' AND r.media_rel_path IS NOT NULL
+              AND (d.ocr_text IS NULL OR d.ocr_text = '')
+            """.trimIndent(),
+            null
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
         VaultStats(
             memoryCount = count,
             totalSizeBytes = mediaManager.totalVaultBytes(),
             pipelineVersion = KistDatabaseHelper.PIPELINE_VERSION,
             vectorDimensions = embeddingEngine.dimensions,
             activeEmbeddingModelId = activeModelId,
-            staleVectorCount = staleCount
+            staleVectorCount = staleCount,
+            pendingReceiptOcrCount = pendingReceiptOcrCount
         )
     }
 

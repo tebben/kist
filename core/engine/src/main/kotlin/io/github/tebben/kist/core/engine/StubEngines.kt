@@ -75,6 +75,8 @@ class StubLlmEngine(
             ?.removePrefix("Raw:")?.trim().orEmpty()
         val ocrLine = archiveLines.firstOrNull { it.startsWith("OCR:") }
             ?.removePrefix("OCR:")?.trim().orEmpty()
+        val factsLine = archiveLines.firstOrNull { it.startsWith("Facts:") }
+            ?.removePrefix("Facts:")?.trim().orEmpty()
         val dateMatch = Regex("""\((\d{4}-\d{2}-\d{2})""").find(firstHeader)?.groupValues?.get(1)
 
         if (hintsSection.isNotBlank()) {
@@ -87,7 +89,10 @@ class StubLlmEngine(
             }
         }
 
-        val snippet = listOf(rawLine, ocrLine).filter { it.isNotBlank() }.joinToString(" · ")
+        val snippet = listOf(rawLine, ocrLine, factsLine)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" · ")
         val dateSuffix = dateMatch?.let { " ($it)" }.orEmpty()
         val cite = code?.let { " [$it]" }.orEmpty()
         return "$snippet$dateSuffix$cite".trim()
@@ -99,13 +104,17 @@ class StubLlmEngine(
     override suspend fun unload() = Unit
 }
 
-/** Deterministic placeholder OCR engine until PaddleOCR ONNX/NCNN runtime is attached. */
+/** Deterministic placeholder OCR engine when PaddleOCR Mobile weights are not installed. */
 class StubOcrEngine(
-    override val modelId: String = "paddleocr-stub-v1"
+    override val modelId: String = DEFAULT_MODEL_ID
 ) : OcrEngine {
     override val isReady: Boolean = true
 
     override suspend fun recognizeText(imagePath: String): String = ""
+
+    companion object {
+        const val DEFAULT_MODEL_ID = "paddleocr-stub-v1"
+    }
 }
 
 /**

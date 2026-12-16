@@ -175,7 +175,7 @@ object ModelCatalog {
             memoryTier = ModelMemoryTier.HEAVY,
             requiresHfToken = false,
             recommendationBadge = "RECOMMENDED",
-            isRuntimeWired = false,
+            isRuntimeWired = true,
             artifacts = listOf(
                 ModelArtifactSpec(
                     localFileName = "det.onnx",
@@ -192,7 +192,7 @@ object ModelCatalog {
                 ModelArtifactSpec(
                     localFileName = "rec_config.yml",
                     downloadUrl = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml",
-                    expectedBytes = 50_000L,
+                    expectedBytes = 150_000L,
                     allowedExtensions = setOf("yml", "yaml", "txt")
                 )
             )

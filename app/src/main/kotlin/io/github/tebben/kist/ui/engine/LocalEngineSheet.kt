@@ -279,6 +279,18 @@ fun LocalEngineSheet(
                                 highlight = true
                             )
                         }
+                        val hasInstalledOcr = ocrModels.any {
+                            it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE
+                        }
+                        if (hasInstalledOcr && stats.pendingReceiptOcrCount > 0) {
+                            HorizontalDivider(thickness = 1.dp, color = colors.border)
+                            val plural = if (stats.pendingReceiptOcrCount == 1) "RECEIPT" else "RECEIPTS"
+                            MetricRow(
+                                label = "OCR SYNC",
+                                value = "${stats.pendingReceiptOcrCount} $plural NEED OCR",
+                                highlight = true
+                            )
+                        }
                         HorizontalDivider(thickness = 1.dp, color = colors.border)
                         MetricRow(label = "PIPELINE", value = "V${stats.pipelineVersion} · FTS4 + ${stats.vectorDimensions}D")
 
