@@ -17,7 +17,7 @@
 ### Currently Stubbed (Milestone 1 Fallbacks in `core/engine/.../StubEngines.kt`)
 
 - `LocalHeuristicEmbeddingEngine` (256-dim deterministic hash/ngram fallback)
-- `StubLlmEngine` (extractive grounded prompt responder)
+- `StubLlmEngine` (extractive grounded prompt responder; still the fallback when no Gemma 4 bundle is installed)
 - `StubOcrEngine` (no-op OCR fallback when PaddleOCR Mobile weights are not installed)
 
 ---
@@ -33,8 +33,8 @@
 - [x] **2.3 Real Receipt OCR (`PaddleOCR Mobile`)**
   - Implement `OcrEngine` using `onnxruntime-android` (`PaddleOCR v5 Mobile`, Apache 2.0) after recording ADR 0006.
   - Extract verbatim store names, model/serial numbers, ISO dates, and totals into `derived_enrichments.ocr_text` + `structured_facts`.
-- [ ] **2.4 Real Local VLM & Grounded Synthesis (`LiteRT-LM` + `Gemma 4 E2B / E4B`)**
-  - Implement `LlmEngine` using `com.google.ai.edge.litertlm:litertlm-android` (Apache 2.0, GPU/CPU backend) after recording an ADR.
+- [x] **2.4 Real Local VLM & Grounded Synthesis (`LiteRT-LM` + `Gemma 4 E2B / E4B`)**
+  - Implement `LlmEngine` using `com.google.ai.edge.litertlm:litertlm-android` (Apache 2.0, GPU/CPU backend) after recording ADR 0007 (with Play/GMS transitive exclusions).
   - Wire grounded single-pass **Ask** synthesis (`GroundedPromptBuilder`), photo visual captioning (`describeImage`), structured tag/summary extraction, and optional LLM-backed `SpaceClassifier`.
 
 ---

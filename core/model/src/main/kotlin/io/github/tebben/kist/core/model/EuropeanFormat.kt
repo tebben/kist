@@ -39,6 +39,9 @@ object EuropeanFormat {
         return "${sign}€ $euros,$rem"
     }
 
+    /** Formats a duration in milliseconds as seconds with one comma decimal (e.g., `6031` -> `6,0 s`). */
+    fun formatSeconds(millis: Long): String = "${formatTenths(millis.coerceAtLeast(0L), 1_000L)} s"
+
     private fun formatTenths(value: Long, unit: Long): String {
         val tenths = (value * 10 + unit / 2) / unit
         val whole = tenths / 10

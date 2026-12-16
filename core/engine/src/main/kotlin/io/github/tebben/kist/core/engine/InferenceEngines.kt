@@ -9,14 +9,27 @@ import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
 import kotlinx.coroutines.flow.StateFlow
 
-/** On-device generative & vision-language engine (e.g. Gemma 4 via LiteRT-LM). */
+/**
+ * On-device generative & vision-language engine (e.g. Gemma 4 via LiteRT-LM).
+ * Implementations signal unrecoverable runtime failures (not loaded, evicted, native error)
+ * with [IllegalStateException] so callers can fall back to the extractive stub.
+ */
 interface LlmEngine {
     val modelId: String
     val isReady: Boolean
 
+    /** Model that will serve the next call, even if its weights are not in RAM yet. */
+    val targetModelId: String get() = modelId
+
+    /** True when the next call can start without first loading multi-gigabyte weights. */
+    val isWarm: Boolean get() = isReady
+
     suspend fun generate(prompt: String, maxTokens: Int = 256): String
     suspend fun describeImage(imagePath: String, prompt: String): String
     suspend fun unload()
+
+    /** Loads weights ahead of a call so callers can surface a distinct "loading model" stage. */
+    suspend fun warmUp() = Unit
 }
 
 /** On-device text/multimodal vector embedding engine (e.g. EmbeddingGemma 300M). */
@@ -95,9 +108,9 @@ object ModelCatalog {
             details = "Fastest local Ask answers & photo captions with lower RAM use.",
             status = ModelStatus.NOT_DOWNLOADED,
             memoryTier = ModelMemoryTier.HEAVY,
-            requiresHfToken = true,
+            requiresHfToken = false,
             recommendationBadge = "RECOMMENDED",
-            isRuntimeWired = false,
+            isRuntimeWired = true,
             artifacts = listOf(
                 ModelArtifactSpec(
                     localFileName = "gemma-4-E2B-it.litertlm",
@@ -117,9 +130,9 @@ object ModelCatalog {
             details = "Stronger reasoning & vision accuracy for 12 GB phones.",
             status = ModelStatus.NOT_DOWNLOADED,
             memoryTier = ModelMemoryTier.HEAVY,
-            requiresHfToken = true,
+            requiresHfToken = false,
             recommendationBadge = "MAX QUALITY",
-            isRuntimeWired = false,
+            isRuntimeWired = true,
             artifacts = listOf(
                 ModelArtifactSpec(
                     localFileName = "gemma-4-E4B-it.litertlm",

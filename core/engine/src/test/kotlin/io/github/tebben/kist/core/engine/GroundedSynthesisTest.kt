@@ -1,0 +1,136 @@
+package io.github.tebben.kist.core.engine
+
+import io.github.tebben.kist.core.model.DerivedEnrichment
+import io.github.tebben.kist.core.model.EnrichmentStatus
+import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.RankedHit
+import io.github.tebben.kist.core.model.RawMemory
+import io.github.tebben.kist.core.model.Space
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class GroundedSynthesisTest {
+
+    private val today = LocalDate.of(2026, 12, 16)
+    private val travel = Space(3L, "TRAVEL", "Travel", colorHex = 0xFF2E6F4EL)
+
+    private fun record(
+        id: Long,
+        rawText: String,
+        status: EnrichmentStatus,
+        summary: String? = null,
+        ocr: String? = null
+    ) = MemoryRecord(
+        raw = RawMemory(
+            id = id,
+            code = "MEM·%03d".format(id),
+            kind = MemoryKind.PHOTO,
+            rawText = rawText,
+            mediaRelPath = null,
+            capturedAtIso = "2026-07-14T20:15:00",
+            capturedDate = "2026-07-14",
+            capturedTime = "20:15",
+            exifLocation = "NAPOLI, IT"
+        ),
+        derived = DerivedEnrichment(
+            memoryId = id,
+            spaceId = travel.id,
+            ocrText = ocr,
+            summary = summary,
+            structuredFacts = null,
+            tags = emptyList(),
+            pipelineVersion = 1,
+            modelId = "test",
+            status = status
+        ),
+        space = travel
+    )
+
+    @Test
+    fun `prompt includes AI summaries only for LLM-enriched records and caps OCR`() {
+        val captioned = record(14, "Captured photo", EnrichmentStatus.LLM_INDEXED, summary = "Spaghetti alle vongole at Da Michele.")
+        val deterministic = record(15, "Ferry ticket", EnrichmentStatus.OCR_INDEXED, summary = "Ferry ticket · OCR: ...", ocr = "A\n".repeat(2_000))
+
+        val prompt = GroundedPromptBuilder.buildPrompt("What did we eat?", today, listOf(captioned, deterministic))
+
+        assertTrue(prompt.contains("AI summary: Spaghetti alle vongole at Da Michele."))
+        assertFalse(prompt.contains("AI summary: Ferry ticket"))
+        val ocrLine = prompt.lines().single { it.startsWith("OCR: ") }
+        assertEquals(GroundedPromptBuilder.MAX_OCR_CHARS_PER_RECORD, ocrLine.removePrefix("OCR: ").length)
+    }
+
+    @Test
+    fun `ask cleans model output and falls back to extractive answer when blank`() = runBlocking {
+        val rec = record(14, "Dinner at Da Michele, Napoli", EnrichmentStatus.INDEXED)
+        val source = object : MemorySearchSource {
+            override suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int) = listOf(14L)
+            override suspend fun scoreAllVectors(queryVector: FloatArray, spaceId: Long?, limit: Int) =
+                listOf(RankedHit(14L, 0.9))
+            override suspend fun getRecordsByIds(ids: List<Long>) = listOf(rec)
+        }
+        var reply = "<think>check archive</think>**Answer:** You ate at Da Michele [MEM·014]."
+        val llm = object : LlmEngine {
+            override val modelId = ModelCatalog.GEMMA_4_E4B_ID
+            override val isReady = true
+            override suspend fun generate(prompt: String, maxTokens: Int) = reply
+            override suspend fun describeImage(imagePath: String, prompt: String) = ""
+            override suspend fun unload() = Unit
+        }
+        val pipeline = HybridRecallPipeline(source, LocalHeuristicEmbeddingEngine(), llm)
+
+        val clean = pipeline.ask("Where did we eat in Napoli?", today)
+        assertEquals("You ate at Da Michele [MEM·014].", clean.answer)
+        assertEquals(ModelCatalog.GEMMA_4_E4B_ID, clean.usedModelId)
+        assertEquals(14L, clean.citations.single().memoryId)
+
+        reply = "<think>nothing useful</think>"
+        val fallback = pipeline.ask("Where did we eat in Napoli?", today)
+        assertTrue(fallback.answer.contains("Da Michele"))
+        assertTrue(fallback.answer.endsWith("[MEM·014]"))
+    }
+
+    @Test
+    fun `ask reports retrieving, loading and generating stages for a cold model`() = runBlocking {
+        val rec = record(14, "Dinner at Da Michele, Napoli", EnrichmentStatus.INDEXED)
+        val source = object : MemorySearchSource {
+            override suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int) = listOf(14L)
+            override suspend fun scoreAllVectors(queryVector: FloatArray, spaceId: Long?, limit: Int) =
+                listOf(RankedHit(14L, 0.9))
+            override suspend fun getRecordsByIds(ids: List<Long>) = listOf(rec)
+        }
+        var loaded = false
+        var warmUps = 0
+        val llm = object : LlmEngine {
+            override val modelId get() = if (loaded) ModelCatalog.GEMMA_4_E2B_ID else "extractive-local-stub"
+            override val targetModelId = ModelCatalog.GEMMA_4_E2B_ID
+            override val isReady = true
+            override val isWarm get() = loaded
+            override suspend fun warmUp() { warmUps++; loaded = true }
+            override suspend fun generate(prompt: String, maxTokens: Int) = "Da Michele [MEM·014]."
+            override suspend fun describeImage(imagePath: String, prompt: String) = ""
+            override suspend fun unload() = Unit
+        }
+        val pipeline = HybridRecallPipeline(source, LocalHeuristicEmbeddingEngine(), llm)
+
+        val cold = mutableListOf<AskProgress>()
+        pipeline.ask("Where did we eat?", today, onProgress = { cold += it })
+        assertEquals(
+            listOf(
+                AskProgress.Retrieving,
+                AskProgress.LoadingModel(ModelCatalog.GEMMA_4_E2B_ID),
+                AskProgress.Generating(ModelCatalog.GEMMA_4_E2B_ID)
+            ),
+            cold
+        )
+
+        val warm = mutableListOf<AskProgress>()
+        pipeline.ask("Where did we eat?", today, onProgress = { warm += it })
+        assertEquals(listOf(AskProgress.Retrieving, AskProgress.Generating(ModelCatalog.GEMMA_4_E2B_ID)), warm)
+        assertEquals(1, warmUps)
+    }
+}

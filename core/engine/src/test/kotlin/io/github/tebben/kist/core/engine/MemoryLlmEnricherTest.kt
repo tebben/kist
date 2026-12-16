@@ -1,0 +1,107 @@
+package io.github.tebben.kist.core.engine
+
+import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.Space
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MemoryLlmEnricherTest {
+
+    private val travel = Space(3L, "TRAVEL", "Travel", "Trips, restaurants abroad, hotels", 0xFF2E6F4EL)
+    private val home = Space(2L, "HOME", "Home & Gear", "Appliances, warranties", 0xFF2B5B84L)
+
+    private class ScriptedLlm(
+        private val caption: String = "A plate of spaghetti alle vongole on a terrace.",
+        private val reply: String = "SUMMARY: Dinner at Da Michele in Napoli.\nTAGS: pasta, napoli\nSPACE: TRAVEL",
+        private val fail: Boolean = false
+    ) : LlmEngine {
+        override val modelId: String = ModelCatalog.GEMMA_4_E2B_ID
+        override val isReady: Boolean = true
+        val prompts = mutableListOf<String>()
+        var imageCalls = 0
+
+        override suspend fun generate(prompt: String, maxTokens: Int): String {
+            if (fail) throw IllegalStateException("native failure")
+            prompts += prompt
+            return reply
+        }
+
+        override suspend fun describeImage(imagePath: String, prompt: String): String {
+            imageCalls++
+            return caption
+        }
+
+        override suspend fun unload() = Unit
+    }
+
+    private fun input(kind: MemoryKind, imagePath: String? = null, spaces: List<Space> = listOf(travel, home)) =
+        LlmEnrichmentInput(
+            kind = kind,
+            rawText = "Dinner in Napoli",
+            capturedDate = "2026-07-14",
+            ocrText = null,
+            structuredFacts = null,
+            exifLocation = "NAPOLI, IT",
+            imagePath = imagePath,
+            candidateSpaces = spaces
+        )
+
+    @Test
+    fun `photo pass captions the image and feeds the caption into one extraction call`() = runBlocking {
+        val llm = ScriptedLlm()
+        val enricher = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true })
+
+        val result = enricher.enrich(input(MemoryKind.PHOTO, imagePath = "/vault/media/p.jpg"))!!
+
+        assertEquals(1, llm.imageCalls)
+        assertEquals(1, llm.prompts.size)
+        assertTrue(llm.prompts.single().contains("Photo: A plate of spaghetti alle vongole"))
+        assertTrue(llm.prompts.single().contains("- TRAVEL: Travel — Trips, restaurants abroad, hotels"))
+        assertEquals("A plate of spaghetti alle vongole on a terrace.", result.caption)
+        assertEquals("Dinner at Da Michele in Napoli.", result.summary)
+        assertEquals(listOf("#pasta", "#napoli"), result.tags)
+        assertEquals("TRAVEL", result.spaceCode)
+        assertEquals(ModelCatalog.GEMMA_4_E2B_ID, result.modelId)
+    }
+
+    @Test
+    fun `fact pass skips captioning and omits space list when routing is disabled`() = runBlocking {
+        val llm = ScriptedLlm()
+        val enricher = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true }, routeSpaces = false)
+
+        val result = enricher.enrich(input(MemoryKind.FACT, imagePath = "/vault/media/p.jpg"))!!
+
+        assertEquals(0, llm.imageCalls)
+        assertFalse(llm.prompts.single().contains("Spaces:"))
+        assertNull(result.caption)
+        assertNull(result.spaceCode)
+    }
+
+    @Test
+    fun `returns null without a real engine or on runtime failure`() = runBlocking {
+        assertNull(MemoryLlmEnricher(acquireEngine = { null }, isEngineAvailable = { false }).enrich(input(MemoryKind.FACT)))
+        val failing = ScriptedLlm(fail = true)
+        assertNull(MemoryLlmEnricher(acquireEngine = { failing }, isEngineAvailable = { true }).enrich(input(MemoryKind.FACT)))
+    }
+
+    @Test
+    fun `returns null when the model output is unusable`() = runBlocking {
+        val llm = ScriptedLlm(reply = "I cannot help with that.")
+        assertNull(MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true }).enrich(input(MemoryKind.FACT)))
+    }
+
+    @Test
+    fun `prompt truncates long OCR text`() {
+        val longOcr = "X".repeat(LlmEnrichmentPrompts.MAX_OCR_CHARS + 500)
+        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(
+            input(MemoryKind.RECEIPT).copy(ocrText = longOcr),
+            caption = null
+        )
+        val ocrLine = prompt.lines().single { it.startsWith("OCR: ") }
+        assertEquals(LlmEnrichmentPrompts.MAX_OCR_CHARS, ocrLine.removePrefix("OCR: ").length)
+    }
+}

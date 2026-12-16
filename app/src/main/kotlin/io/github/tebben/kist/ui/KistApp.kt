@@ -35,13 +35,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tebben.kist.KistContainer
 import io.github.tebben.kist.SharedIntakePayload
 import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
-import io.github.tebben.kist.core.model.AskResult
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.VaultStats
+import io.github.tebben.kist.ui.ask.AnsweredAsk
 import io.github.tebben.kist.ui.ask.AskScreen
+import io.github.tebben.kist.ui.ask.PendingAsk
 import io.github.tebben.kist.ui.components.AskGlyph
 import io.github.tebben.kist.ui.components.MemoryInspectorSheet
 import io.github.tebben.kist.ui.components.StreamGlyph
@@ -83,8 +84,9 @@ fun KistApp(
 
     var askScopeSpace by remember { mutableStateOf<Space?>(null) }
     var askQueryText by remember { mutableStateOf("") }
-    var askResults by remember { mutableStateOf<List<AskResult>>(emptyList()) }
+    var askResults by remember { mutableStateOf<List<AnsweredAsk>>(emptyList()) }
     var isQuerying by remember { mutableStateOf(false) }
+    var pendingAsk by remember { mutableStateOf<PendingAsk?>(null) }
 
     var showEngineSheet by remember { mutableStateOf(false) }
     var isReindexing by remember { mutableStateOf(false) }
@@ -218,6 +220,9 @@ fun KistApp(
                             refreshVaultData()
                             container.repository.enrichMemory(inserted.raw.id)
                             refreshVaultData()
+                            if (container.repository.enrichMemoryWithLlm(inserted.raw.id)) {
+                                refreshVaultData()
+                            }
                         }
                     },
                     onSelectMemory = { inspectedMemory = it },
@@ -253,6 +258,7 @@ fun KistApp(
                     selectedScopeSpace = askScopeSpace,
                     queryText = askQueryText,
                     isQuerying = isQuerying,
+                    pendingAsk = pendingAsk,
                     onQueryTextChange = { askQueryText = it },
                     onSelectScope = { askScopeSpace = it },
                     onSubmitQuery = { question ->
@@ -260,14 +266,21 @@ fun KistApp(
                         if (trimmed.isNotEmpty() && !isQuerying) {
                             askQueryText = ""
                             isQuerying = true
+                            pendingAsk = PendingAsk.start(trimmed)
                             scope.launch {
-                                val res = container.recallPipeline.ask(
-                                    question = trimmed,
-                                    today = LocalDate.now(),
-                                    spaceId = askScopeSpace?.id
-                                )
-                                askResults = askResults + res
-                                isQuerying = false
+                                try {
+                                    val res = container.recallPipeline.ask(
+                                        question = trimmed,
+                                        today = LocalDate.now(),
+                                        spaceId = askScopeSpace?.id,
+                                        onProgress = { stage -> pendingAsk = pendingAsk?.advance(stage) }
+                                    )
+                                    val answered = pendingAsk?.complete(res) ?: AnsweredAsk(res)
+                                    askResults = askResults + answered
+                                } finally {
+                                    pendingAsk = null
+                                    isQuerying = false
+                                }
                             }
                         }
                     },
