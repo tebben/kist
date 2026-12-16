@@ -8,7 +8,10 @@ import io.github.tebben.kist.core.data.models.HuggingFaceModelDownloader
 import io.github.tebben.kist.core.data.models.MemoryTrimMapper
 import io.github.tebben.kist.core.data.models.ModelFileStore
 import io.github.tebben.kist.core.data.models.ModelManager
+import io.github.tebben.kist.core.data.models.OnnxEmbeddingGemmaEngine
 import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
+import io.github.tebben.kist.core.engine.DelegatingEmbeddingEngine
+import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.engine.EmbeddingSpaceClassifier
 import io.github.tebben.kist.core.engine.HybridRecallPipeline
 import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
@@ -35,28 +38,33 @@ class KistContainer(context: Context) {
 
     val dbHelper = KistDatabaseHelper(appContext)
     val mediaManager = MediaStoreManager(appContext)
-    val embeddingEngine = LocalHeuristicEmbeddingEngine()
+
+    val heuristicEmbeddingEngine = LocalHeuristicEmbeddingEngine()
+    val onnxEmbeddingEngine = OnnxEmbeddingGemmaEngine()
     val ocrEngine = StubOcrEngine()
     val llmEngine = StubLlmEngine()
-    val spaceClassifier = EmbeddingSpaceClassifier(embeddingEngine)
 
     val modelFileStore = ModelFileStore(appContext)
     val modelDownloader = HuggingFaceModelDownloader(modelFileStore)
 
     private val managedRuntimes: Map<String, ManagedModelRuntime> =
         ModelCatalog.defaultModels.associate { model ->
-            model.id to StubManagedModelRuntime(
-                modelId = model.id,
-                role = model.role,
-                memoryTier = model.memoryTier,
-                onUnload = {
-                    when (model.role) {
-                        ModelRole.LLM_VISION -> llmEngine.unload()
-                        ModelRole.EMBEDDING -> embeddingEngine.unload()
-                        ModelRole.OCR -> ocrEngine.unload()
+            model.id to if (model.id == ModelCatalog.EMBEDDING_GEMMA_ID) {
+                onnxEmbeddingEngine
+            } else {
+                StubManagedModelRuntime(
+                    modelId = model.id,
+                    role = model.role,
+                    memoryTier = model.memoryTier,
+                    onUnload = {
+                        when (model.role) {
+                            ModelRole.LLM_VISION -> llmEngine.unload()
+                            ModelRole.EMBEDDING -> heuristicEmbeddingEngine.unload()
+                            ModelRole.OCR -> ocrEngine.unload()
+                        }
                     }
-                }
-            )
+                )
+            }
         }
 
     val modelLifecycleManager = DefaultModelLifecycleManager(
@@ -72,6 +80,14 @@ class KistContainer(context: Context) {
         lifecycleManager = modelLifecycleManager,
         scope = appScope
     )
+
+    val embeddingEngine: EmbeddingEngine = DelegatingEmbeddingEngine(
+        primary = onnxEmbeddingEngine,
+        fallback = heuristicEmbeddingEngine,
+        ensurePrimaryLoaded = { modelManager.ensureAutoLoaded(ModelCatalog.EMBEDDING_GEMMA_ID) }
+    )
+
+    val spaceClassifier = EmbeddingSpaceClassifier(embeddingEngine)
 
     val repository = KistRepository(
         context = appContext,

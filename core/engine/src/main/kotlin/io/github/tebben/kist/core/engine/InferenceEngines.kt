@@ -77,9 +77,14 @@ interface ModelLifecycleManager {
 
 /** Reference FOSS model catalog targeted for Google Pixel 8 Pro (12 GB RAM, Tensor G3). */
 object ModelCatalog {
+    const val GEMMA_4_E2B_ID = "gemma-4-e2b-litertlm"
+    const val GEMMA_4_E4B_ID = "gemma-4-e4b-litertlm"
+    const val EMBEDDING_GEMMA_ID = "embeddinggemma-300m-q4"
+    const val PADDLE_OCR_ID = "paddleocr-v5-mobile"
+
     val defaultModels: List<LocalModelInfo> = listOf(
         LocalModelInfo(
-            id = "gemma-4-e2b-litertlm",
+            id = GEMMA_4_E2B_ID,
             displayName = "Gemma 4 E2B",
             role = ModelRole.LLM_VISION,
             runtimeLabel = "LiteRT-LM",
@@ -99,7 +104,7 @@ object ModelCatalog {
             )
         ),
         LocalModelInfo(
-            id = "gemma-4-e4b-litertlm",
+            id = GEMMA_4_E4B_ID,
             displayName = "Gemma 4 E4B",
             role = ModelRole.LLM_VISION,
             runtimeLabel = "LiteRT-LM",
@@ -119,7 +124,7 @@ object ModelCatalog {
             )
         ),
         LocalModelInfo(
-            id = "embeddinggemma-300m-q4",
+            id = EMBEDDING_GEMMA_ID,
             displayName = "EmbeddingGemma 300M",
             role = ModelRole.EMBEDDING,
             runtimeLabel = "ONNX · 256-dim",
@@ -151,7 +156,7 @@ object ModelCatalog {
             )
         ),
         LocalModelInfo(
-            id = "paddleocr-v5-mobile",
+            id = PADDLE_OCR_ID,
             displayName = "PaddleOCR Mobile",
             role = ModelRole.OCR,
             runtimeLabel = "ONNX Runtime",

@@ -108,6 +108,10 @@ fun KistApp(
         refreshVaultData()
     }
 
+    LaunchedEffect(models.map { it.status }) {
+        vaultStats = container.repository.getVaultStats()
+    }
+
     LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId) {
         vaultMemories = container.repository.listMemories(vaultSearchQuery, vaultSelectedSpaceId)
     }
@@ -288,10 +292,25 @@ fun KistApp(
             onDownloadModel = { modelId -> container.modelManager.startDownload(modelId) },
             onImportModelFiles = { modelId, uris -> container.modelManager.startSafImport(modelId, uris) },
             onCancelTransfer = { modelId -> container.modelManager.cancelTransfer(modelId) },
-            onLoadModel = { modelId -> scope.launch { container.modelManager.loadModel(modelId) } },
-            onUnloadModel = { modelId -> scope.launch { container.modelManager.unloadModel(modelId) } },
+            onLoadModel = { modelId ->
+                scope.launch {
+                    container.modelManager.loadModel(modelId)
+                    vaultStats = container.repository.getVaultStats()
+                }
+            },
+            onUnloadModel = { modelId ->
+                scope.launch {
+                    container.modelManager.unloadModel(modelId)
+                    vaultStats = container.repository.getVaultStats()
+                }
+            },
             onUnloadHeavyModels = { scope.launch { container.modelManager.unloadHeavyModels() } },
-            onDeleteModel = { modelId -> scope.launch { container.modelManager.deleteModel(modelId) } },
+            onDeleteModel = { modelId ->
+                scope.launch {
+                    container.modelManager.deleteModel(modelId)
+                    vaultStats = container.repository.getVaultStats()
+                }
+            },
             onSaveHfToken = { token -> container.modelManager.saveHfToken(token) },
             onClearHfToken = { container.modelManager.clearHfToken() },
             onReindexVault = {

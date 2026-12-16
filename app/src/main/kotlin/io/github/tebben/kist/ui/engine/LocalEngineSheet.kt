@@ -227,6 +227,19 @@ fun LocalEngineSheet(
                         HorizontalDivider(thickness = 1.dp, color = colors.border)
                         MetricRow(label = "MODELS ON DISK", value = EuropeanFormat.formatBytes(installedModelsBytes))
                         HorizontalDivider(thickness = 1.dp, color = colors.border)
+                        MetricRow(
+                            label = "EMBEDDING",
+                            value = stats.activeEmbeddingModelId.ifBlank { "kist-local-hash-256d" }
+                        )
+                        if (stats.staleVectorCount > 0) {
+                            HorizontalDivider(thickness = 1.dp, color = colors.border)
+                            MetricRow(
+                                label = "INDEX SYNC",
+                                value = "${stats.staleVectorCount} / ${stats.memoryCount} NEED RE-INDEX",
+                                highlight = true
+                            )
+                        }
+                        HorizontalDivider(thickness = 1.dp, color = colors.border)
                         MetricRow(label = "PIPELINE", value = "V${stats.pipelineVersion} · FTS4 + ${stats.vectorDimensions}D")
 
                         if (isReindexing) {
@@ -264,7 +277,7 @@ fun LocalEngineSheet(
 }
 
 @Composable
-private fun MetricRow(label: String, value: String) {
+private fun MetricRow(label: String, value: String, highlight: Boolean = false) {
     val colors = LocalKistColors.current
     Row(
         modifier = Modifier
@@ -277,7 +290,7 @@ private fun MetricRow(label: String, value: String) {
         Text(
             text = value,
             style = MaterialTheme.typography.labelMedium,
-            color = colors.ink,
+            color = if (highlight) colors.signal else colors.ink,
             fontWeight = FontWeight.Bold
         )
     }

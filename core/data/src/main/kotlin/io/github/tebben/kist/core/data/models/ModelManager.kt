@@ -32,6 +32,7 @@ class ModelManager(
 ) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val activeTransfers = ConcurrentHashMap<String, Job>()
+    private val autoLoadSuppressed = ConcurrentHashMap.newKeySet<String>()
 
     val models: StateFlow<List<LocalModelInfo>> = lifecycleManager.models
 
@@ -108,13 +109,25 @@ class ModelManager(
         }
     }
 
-    suspend fun loadModel(modelId: String): Boolean = lifecycleManager.ensureLoaded(modelId)
+    suspend fun loadModel(modelId: String): Boolean {
+        autoLoadSuppressed.remove(modelId)
+        return lifecycleManager.ensureLoaded(modelId)
+    }
 
-    suspend fun unloadModel(modelId: String) = lifecycleManager.unloadModel(modelId)
+    suspend fun ensureAutoLoaded(modelId: String): Boolean {
+        if (modelId in autoLoadSuppressed) return false
+        return lifecycleManager.ensureLoaded(modelId)
+    }
+
+    suspend fun unloadModel(modelId: String) {
+        autoLoadSuppressed.add(modelId)
+        lifecycleManager.unloadModel(modelId)
+    }
 
     suspend fun unloadHeavyModels() = lifecycleManager.unloadHeavyModels()
 
     suspend fun deleteModel(modelId: String) {
+        autoLoadSuppressed.remove(modelId)
         activeTransfers.remove(modelId)?.cancel()
         lifecycleManager.deleteModel(modelId)
         refreshDiskUsage()
@@ -140,7 +153,10 @@ class ModelManager(
 
     private suspend fun handleTransferResult(modelId: String, result: ModelTransferResult) {
         when (result) {
-            is ModelTransferResult.Success -> lifecycleManager.markTransferCompleted(modelId)
+            is ModelTransferResult.Success -> {
+                autoLoadSuppressed.remove(modelId)
+                lifecycleManager.markTransferCompleted(modelId)
+            }
             is ModelTransferResult.PartialImport -> lifecycleManager.clearTransferState(modelId)
             is ModelTransferResult.Failure -> {
                 if (result.failure is ModelTransferFailure.Cancelled) {
