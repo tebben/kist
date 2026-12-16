@@ -452,6 +452,6 @@ private fun SavedSlot(record: MemoryRecord, duplicates: List<DuplicateMatch>) {
 /** `READING…` until the fast pass has typed it, then NOTE or the short media code (PHOTO, RCPT, …). */
 private fun typeCode(record: MemoryRecord): String = when {
     record.derived.status == EnrichmentStatus.PENDING -> "READING…"
-    record.raw.kind == MemoryKind.FACT -> "NOTE"
+    record.raw.kind == MemoryKind.FACT -> record.mediaType?.let { shortType(it) } ?: "NOTE"
     else -> record.mediaType?.let { shortType(it) } ?: "IMAGE"
 }

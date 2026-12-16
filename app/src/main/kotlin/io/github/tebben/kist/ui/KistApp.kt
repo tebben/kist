@@ -845,10 +845,10 @@ fun KistApp(
                 }
             },
             duplicates = inspectedDuplicates,
-            onSetMediaType = { type ->
+            onSetMediaType = { type, keepAsNote ->
                 scope.launch {
                     val memoryId = record.raw.id
-                    container.repository.setUserMediaType(memoryId, type)?.let { updated ->
+                    container.repository.setUserMediaType(memoryId, type, keepAsNote)?.let { updated ->
                         if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
                     }
                     refreshVaultData()

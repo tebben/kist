@@ -29,14 +29,19 @@ data class ImageSignals(
  * 2. **Receipt** when the OCR text carries enough [ReceiptEvidence]. Images that look like screenshots need
  *    stronger evidence (a tax line or receipt word), so a banking app or chat that mentions a total stays a
  *    screenshot while a web-shop order confirmation still counts as a receipt.
- * 3. **Screenshot** when there is no camera EXIF and the image is a PNG with some text, or has a portrait
+ * 3. **Recipe** when the OCR text carries [RecipeEvidence]: a cookbook page, a recipe card, or a screenshot of
+ *    a recipe site. Checked after receipts, so a supermarket receipt that lists food with quantities and prices
+ *    stays a receipt.
+ * 4. **Screenshot** when there is no camera EXIF and the image is a PNG with some text, or has a portrait
  *    phone-screen shape (height / width between 1,9 and 2,4).
- * 4. **Document** when the image is text-dense ([DENSE_TEXT_LINES] lines or [DENSE_TEXT_CHARS] characters).
- * 5. Otherwise **photo**.
+ * 5. **Document** when the image is text-dense ([DENSE_TEXT_LINES] lines or [DENSE_TEXT_CHARS] characters).
+ * 6. Otherwise **photo**.
  *
- * Without an OCR model only rules 3 and 5 can fire; tickets, receipts, and documents then fall back to photo.
+ * Without an OCR model only rules 4 and 6 can fire; tickets, receipts, recipes, and documents then fall back to
+ * photo.
  *
- * Files (PDF, plain text, Markdown) use [detectFile]: ticket or receipt by the same evidence, otherwise document.
+ * Files (PDF, plain text, Markdown) use [detectFile]: ticket, receipt, or recipe by the same evidence, otherwise
+ * document. Notes use [detectNote]: a recipe, or `null` for a plain note.
  */
 object MediaTypeDetector {
 
@@ -57,6 +62,7 @@ object MediaTypeDetector {
         if (lines.isNotEmpty() && isReceipt(ReceiptFactExtractor.receiptEvidence(text), screenLike)) {
             return MediaType.RECEIPT
         }
+        if (lines.isNotEmpty() && RecipeEvidence.from(text).isRecipe) return MediaType.RECIPE
         if (screenLike) return MediaType.SCREENSHOT
         val textChars = lines.sumOf { it.length }
         if (lines.size >= DENSE_TEXT_LINES || textChars >= DENSE_TEXT_CHARS) return MediaType.DOCUMENT
@@ -65,13 +71,24 @@ object MediaTypeDetector {
 
     /**
      * Type of a small file from its extracted text: an e-ticket PDF is a ticket, an emailed PDF invoice is a
-     * receipt, the rest documents.
+     * receipt, a saved recipe is a recipe, the rest documents.
      */
     fun detectFile(text: String?): MediaType {
         if (text.isNullOrBlank()) return MediaType.DOCUMENT
         if (TicketEvidence.from(text).isTicket) return MediaType.TICKET
         val evidence = ReceiptFactExtractor.receiptEvidence(text)
-        return if (isReceipt(evidence, screenLike = false)) MediaType.RECEIPT else MediaType.DOCUMENT
+        if (isReceipt(evidence, screenLike = false)) return MediaType.RECEIPT
+        return if (RecipeEvidence.from(text).isRecipe) MediaType.RECIPE else MediaType.DOCUMENT
+    }
+
+    /**
+     * Type of a typed or shared note: [MediaType.RECIPE] for a pasted recipe or a shared recipe link, otherwise
+     * `null` (a plain note). Notes are never receipts, so a pasted receipt is kept out by its receipt evidence.
+     */
+    fun detectNote(text: String?): MediaType? {
+        if (text.isNullOrBlank()) return null
+        if (isReceipt(ReceiptFactExtractor.receiptEvidence(text), screenLike = false)) return null
+        return if (RecipeEvidence.from(text).isRecipe) MediaType.RECIPE else null
     }
 
     private fun isReceipt(evidence: ReceiptEvidence, screenLike: Boolean): Boolean =
