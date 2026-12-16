@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home screen widget palette: Matte Stone (light). Mirrors ui/theme/Theme.kt tokens. -->
+<!-- Home screen widget palette, light. Mirrors the K.01 tokens in ui/theme/Theme.kt (ADR 0012). -->
 <resources>
-    <color name="widget_card">#FFFAF9F6</color>
-    <color name="widget_recessed">#FFE6E3DC</color>
-    <color name="widget_border">#FFCCC8BE</color>
-    <color name="widget_ink">#FF141413</color>
-    <color name="widget_unlit">#FFE6E3DC</color>
-    <color name="widget_signal">#FFE84C1E</color>
+    <color name="widget_canvas">#FFE6E4DF</color>
+    <color name="widget_card">#FFF4F3F0</color>
+    <color name="widget_border">#FFC2BEB4</color>
+    <color name="widget_ink">#FF111112</color>
+    <color name="widget_muted">#FF5C5A55</color>
+    <color name="widget_signal">#FFFF5B1F</color>
+    <!-- The display window stays near-black in both themes, like the launcher tile. -->
+    <color name="widget_display">#FF050506</color>
+    <color name="widget_display_ink">#FFEDEBE6</color>
+    <color name="widget_display_dim">#FF1E1E22</color>
 </resources>

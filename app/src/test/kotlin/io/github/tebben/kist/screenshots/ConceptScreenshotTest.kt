@@ -118,7 +118,7 @@ class ConceptScreenshotTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.onNodeWithText("FALLBACK", substring = true).performClick()
             composeRule.onNodeWithText("panel").performClick()
-            composeRule.onNodeWithText("FALLBACK", substring = true).performClick()
+            composeRule.onNodeWithText("LOCAL · FALLBACK").performClick()
             shot("09_engine_header_switch")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
