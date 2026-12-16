@@ -84,21 +84,8 @@ class KistDatabaseHelper(context: Context) :
         )
 
         // Android AOSP SQLite includes FTS4 natively across API 29-36 without external SQLite AARs.
-        db.execSQL(
-            """
-            CREATE VIRTUAL TABLE memory_fts USING fts4(
-                memory_id,
-                raw_text,
-                ocr_text,
-                summary,
-                structured_facts,
-                tags,
-                exif_location,
-                notindexed=memory_id,
-                tokenize=unicode61
-            )
-            """.trimIndent()
-        )
+        createFtsTable(db, FTS_TABLE)
+        createIndexes(db)
 
         db.execSQL(
             """
@@ -140,6 +127,10 @@ class KistDatabaseHelper(context: Context) :
                 db.execSQL("ALTER TABLE derived_enrichments ADD COLUMN event_dates TEXT")
                 createUserTypesTable(db)
             }
+            if (oldVersion < 5) {
+                createIndexes(db)
+                rebuildFtsWithMemoryIdDocids(db)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -178,6 +169,60 @@ class KistDatabaseHelper(context: Context) :
         )
     }
 
+    /**
+     * `memory_fts` rows use `docid = memory_id`, so updating or deleting one memory's row is a docid lookup instead
+     * of a scan of the whole full-text table (`memory_id` is a `notindexed` column, so `WHERE memory_id = ?`
+     * read every row: about 7 ms per write at 10 000 memories, which made **Re-index vault** quadratic).
+     */
+    private fun createFtsTable(db: SQLiteDatabase, name: String) {
+        db.execSQL(
+            """
+            CREATE VIRTUAL TABLE $name USING fts4(
+                memory_id,
+                raw_text,
+                ocr_text,
+                summary,
+                structured_facts,
+                tags,
+                exif_location,
+                notindexed=memory_id,
+                tokenize=unicode61
+            )
+            """.trimIndent()
+        )
+    }
+
+    /** Stream / Vault order (newest first) and the enrichment queue's status lookups. */
+    private fun createIndexes(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS idx_raw_memories_captured
+            ON raw_memories(captured_date DESC, captured_time DESC, id DESC)
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_derived_status ON derived_enrichments(status)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_derived_space ON derived_enrichments(space_id)")
+    }
+
+    /** v5: copies the derived FTS rows into a table keyed by `docid = memory_id`, keeping the newest row per memory. */
+    private fun rebuildFtsWithMemoryIdDocids(db: SQLiteDatabase) {
+        val staging = "${FTS_TABLE}_v5"
+        db.execSQL("DROP TABLE IF EXISTS $staging")
+        createFtsTable(db, staging)
+        db.execSQL(
+            """
+            INSERT INTO $staging (docid, memory_id, raw_text, ocr_text, summary, structured_facts, tags, exif_location)
+            SELECT CAST(f.memory_id AS INTEGER), f.memory_id, f.raw_text, f.ocr_text, f.summary, f.structured_facts,
+                   f.tags, f.exif_location
+            FROM $FTS_TABLE f
+            WHERE f.docid IN (SELECT MAX(docid) FROM $FTS_TABLE GROUP BY memory_id)
+              AND CAST(f.memory_id AS INTEGER) IN (SELECT id FROM raw_memories)
+            """.trimIndent()
+        )
+        db.execSQL("DROP TABLE $FTS_TABLE")
+        db.execSQL("ALTER TABLE $staging RENAME TO $FTS_TABLE")
+    }
+
     private fun seedDefaultSpaces(db: SQLiteDatabase) {
         val nowIso = "2026-12-16T00:00:00"
         val inbox = DefaultSpaces.Inbox
@@ -194,7 +239,8 @@ class KistDatabaseHelper(context: Context) :
 
     companion object {
         const val DATABASE_NAME = "kist.db"
-        const val DATABASE_VERSION = 4
+        const val DATABASE_VERSION = 5
+        const val FTS_TABLE = "memory_fts"
         const val PIPELINE_VERSION = 3
     }
 }

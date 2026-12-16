@@ -29,6 +29,7 @@ import io.github.tebben.kist.core.model.DuplicateMatch
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.EventDate
+import io.github.tebben.kist.core.model.FtsRanker
 import io.github.tebben.kist.core.model.HybridRanker
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
@@ -46,6 +47,10 @@ import io.github.tebben.kist.core.model.VaultStats
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,6 +76,18 @@ class KistRepository(
 ) : MemorySearchSource {
 
     private val enrichmentMutex = Mutex()
+
+    private val _changes = MutableStateFlow(0L)
+
+    /**
+     * Bumped after every committed write (capture, enrichment, edit, delete, Space change), from any caller in
+     * the app process: UI, Share Sheet or the WorkManager workers. Screens collect it instead of polling.
+     */
+    val changes: StateFlow<Long> = _changes.asStateFlow()
+
+    private fun notifyChanged() {
+        _changes.update { it + 1 }
+    }
     private val mediaTextReader = MediaTextReader(ocrEngine, context.cacheDir)
 
     /**
@@ -161,6 +178,7 @@ class KistRepository(
             db.endTransaction()
         }
 
+        notifyChanged()
         if (scheduleAsyncEnrichment) {
             EnrichmentWorker.enqueue(context)
         }
@@ -354,6 +372,7 @@ class KistRepository(
         } finally {
             db.endTransaction()
         }
+        notifyChanged()
         return true
     }
 
@@ -378,6 +397,7 @@ class KistRepository(
             put("created_at_iso", nowIso)
         })
 
+        notifyChanged()
         Space(
             id = insertedId,
             code = code,
@@ -426,6 +446,7 @@ class KistRepository(
         } finally {
             db.endTransaction()
         }
+        notifyChanged()
         getRecordsByIds(listOf(memoryId)).firstOrNull()
     }
 
@@ -525,13 +546,14 @@ class KistRepository(
             val idArg = arrayOf(memoryId.toString())
             db.beginTransaction()
             try {
-                db.delete("memory_fts", "memory_id = ?", idArg)
+                db.delete(KistDatabaseHelper.FTS_TABLE, "docid = ?", idArg)
                 db.delete("raw_memories", "id = ?", idArg)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
             }
             mediaManager.deleteMediaFile(current.raw.mediaRelPath)
+            notifyChanged()
             true
         }
     }
@@ -556,6 +578,7 @@ class KistRepository(
             "id = ?",
             arrayOf(spaceId.toString())
         )
+        if (updated > 0) notifyChanged()
         if (updated == 0) null else listSpaces().firstOrNull { it.id == spaceId }
     }
 
@@ -607,6 +630,7 @@ class KistRepository(
             } finally {
                 db.endTransaction()
             }
+            notifyChanged()
             affected.size
         }
     }
@@ -863,26 +887,27 @@ class KistRepository(
             if (tokens.isEmpty()) return@withContext emptyList()
 
             val ftsExpr = tokens.joinToString(" OR ") { "$it*" }
+            // FTS4 has no ranking of its own, so a bare LIMIT returned the first rows SQLite found (the oldest
+            // memories). Score every match from its matchinfo and keep the best; recency breaks ties.
             val sql = buildString {
-                append("SELECT f.memory_id FROM memory_fts f ")
-                append("JOIN derived_enrichments d ON d.memory_id = f.memory_id ")
-                append("WHERE memory_fts MATCH ? ")
+                append("SELECT f.docid, matchinfo(${KistDatabaseHelper.FTS_TABLE}, 'pcnx') FROM ${KistDatabaseHelper.FTS_TABLE} f ")
+                if (spaceId != null) append("JOIN derived_enrichments d ON d.memory_id = f.docid ")
+                append("WHERE ${KistDatabaseHelper.FTS_TABLE} MATCH ? ")
                 if (spaceId != null) append("AND d.space_id = ? ")
-                append("LIMIT ?")
             }
-            val args = if (spaceId != null) {
-                arrayOf(ftsExpr, spaceId.toString(), limit.toString())
-            } else {
-                arrayOf(ftsExpr, limit.toString())
-            }
+            val args = if (spaceId != null) arrayOf(ftsExpr, spaceId.toString()) else arrayOf(ftsExpr)
 
-            val ids = mutableListOf<Long>()
+            val scored = mutableListOf<Pair<Long, Double>>()
             runCatching {
                 dbHelper.readableDatabase.rawQuery(sql, args).use { c ->
-                    while (c.moveToNext()) ids += c.getLong(0)
+                    while (c.moveToNext()) {
+                        scored += c.getLong(0) to FtsRanker.score(FtsRanker.decode(c.getBlob(1)), FTS_COLUMN_WEIGHTS)
+                    }
                 }
             }
-            ids
+            scored.sortedWith(compareByDescending<Pair<Long, Double>> { it.second }.thenByDescending { it.first })
+                .take(limit)
+                .map { it.first }
         }
 
     override suspend fun scoreAllVectors(
@@ -1022,8 +1047,10 @@ class KistRepository(
         tags: String,
         exifLocation: String
     ) {
-        db.delete("memory_fts", "memory_id = ?", arrayOf(memoryId.toString()))
-        db.insertOrThrow("memory_fts", null, ContentValues().apply {
+        // docid = memory_id (schema v5): a docid lookup, not a scan of the whole full-text table.
+        db.delete(KistDatabaseHelper.FTS_TABLE, "docid = ?", arrayOf(memoryId.toString()))
+        db.insertOrThrow(KistDatabaseHelper.FTS_TABLE, null, ContentValues().apply {
+            put("docid", memoryId)
             put("memory_id", memoryId)
             put("raw_text", rawText)
             put("ocr_text", ocrText)
@@ -1068,6 +1095,12 @@ class KistRepository(
         private const val MODEL_ID_SEPARATOR = " + "
         private val IMAGE_KINDS = setOf(MemoryKind.IMAGE, MemoryKind.PHOTO, MemoryKind.RECEIPT)
         private const val OCR_MODEL_PREFIX = "paddleocr"
+
+        /**
+         * [FtsRanker] weight per `memory_fts` column: memory_id (not indexed), raw_text, ocr_text, summary,
+         * structured_facts, tags, exif_location. What the user wrote counts most; long OCR text least.
+         */
+        private val FTS_COLUMN_WEIGHTS = doubleArrayOf(0.0, 2.0, 0.8, 1.0, 1.0, 1.5, 1.0)
         private val BASE_RECORD_SELECT = """
             SELECT
                 r.id, r.kind, r.raw_text, r.media_rel_path,
