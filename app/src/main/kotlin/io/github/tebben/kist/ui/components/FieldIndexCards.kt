@@ -351,7 +351,7 @@ private fun FileTile(extension: String?) {
 /**
  * Slot date: relative while it is recent, the ISO date once it is not. Time only where it helps tell
  * today's and yesterday's entries apart; the inspector always shows the full `YYYY-MM-DD HH:mm`.
- * `today 19:26` · `yesterday 08:10` · `3 d ago` · `2 wk ago` · `2026-10-03`.
+ * `today 19:26` · `yesterday 08:10` · `3D AGO` · `2W AGO` · `2026-10-03`.
  */
 internal fun relativeStamp(date: String, time: String, today: LocalDate = LocalDate.now()): String {
     val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return "$date $time"
@@ -360,11 +360,14 @@ internal fun relativeStamp(date: String, time: String, today: LocalDate = LocalD
         days < 0 -> date
         days == 0L -> "today $time"
         days == 1L -> "yesterday $time"
-        days < 7 -> "$days d ago"
-        days < 28 -> "${days / 7} wk ago"
+        days < 7 -> "${days}D AGO"
+        days < 28 -> "${days / 7}W AGO"
         else -> date
     }
 }
+
+/** Slots preview at most 3 lines (files: name + 2); the full text lives in the inspector. */
+private const val SLOT_TEXT_LINES = 3
 
 /** Slot meta line: smaller than labels, all caps (`■ INBOX  TODAY 19:36 · PHOTO`). */
 @Composable
@@ -413,7 +416,7 @@ private fun PhotoContactCard(
             text = imageCardText(record),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink,
-            maxLines = 4,
+            maxLines = SLOT_TEXT_LINES,
             overflow = TextOverflow.Ellipsis
         )
         if (showTags && record.derived.tags.isNotEmpty()) TagRow(record.derived.tags)
@@ -476,7 +479,9 @@ private fun FactIndexCard(
         Text(
             text = record.raw.text,
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.ink
+            color = colors.ink,
+            maxLines = SLOT_TEXT_LINES,
+            overflow = TextOverflow.Ellipsis
         )
         if (showTags && record.derived.tags.isNotEmpty()) TagRow(record.derived.tags)
     }
@@ -513,7 +518,7 @@ private fun FileIndexCard(
             text = fileCardText(record),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink,
-            maxLines = 4,
+            maxLines = SLOT_TEXT_LINES - 1,
             overflow = TextOverflow.Ellipsis
         )
         if (showTags && record.derived.tags.isNotEmpty()) TagRow(record.derived.tags)

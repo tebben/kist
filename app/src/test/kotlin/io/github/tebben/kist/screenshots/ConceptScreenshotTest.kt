@@ -68,7 +68,11 @@ class ConceptScreenshotTest {
         note("Wifi password at the cabin in Ommen: forest-otter-42")
         note("Passport number ends in 7731, expires 2031-04-18")
         image("IMG_20261214_1702.png", "Sunset from the pier at Scheveningen", MediaType.PHOTO, photoBitmap())
-        note("Book tip from Sanne: Piranesi by Susanna Clarke")
+        note(
+            "Book tip from Sanne: Piranesi by Susanna Clarke. She says read it without looking anything up first, " +
+                "the house and the statues only make sense slowly. Also mentioned Jonathan Strange & Mr Norrell " +
+                "as the longer follow-up, and that the audiobook narrated by Chiwetel Ejiofor is excellent."
+        )
         image("Screenshot_20261215_0911.png", "Boarding pass KL 1234 to Lisbon, gate D7", MediaType.SCREENSHOT, screenshotBitmap())
         // Jump the id sequence so the newest slots show 4-digit numbers (MEM·1021 and up).
         app.container.dbHelper.writableDatabase.execSQL(
@@ -102,6 +106,10 @@ class ConceptScreenshotTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.onNodeWithText("Stationsstraat", substring = true).performClick()
             shot("07_inspector_fact")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.onNodeWithText("Piranesi", substring = true).performClick()
+            shot("11_inspector_long_note")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.onNodeWithText("Rental contract", substring = true).performClick()
