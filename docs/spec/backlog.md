@@ -7,11 +7,6 @@ Any item promoted to active implementation must preserve Kist's FOSS/offline inv
 
 ## Ideas
 
-### App Lock (Biometric & Device Credential)
-- Protect Kist on launch and resume using Android's native biometric and device-credential authentication (fingerprint, face unlock, or device PIN/pattern/passcode).
-- Use the platform `android.hardware.biometrics.BiometricPrompt` (available natively from API 29+, matching `minSdk = 29`) to stay within Kist's dependency diet, or evaluate `androidx.biometric` via an ADR if backward-compat UX helpers are needed.
-- **Default behavior:** Enabled by default in release builds (`!BuildConfig.DEBUG`) and disabled in debug builds so ADB/dev testing stays unobstructed, with a toggle in **Local Engine** (or app settings) to adjust lock timeout / preference.
-
 ### Warranty Reminders
 - Combine the receipt purchase date with the extracted warranty term into an end date, list **Expiring soon** in Vault, and optionally post an on-device reminder a month before (WorkManager + local notification, no cloud).
 

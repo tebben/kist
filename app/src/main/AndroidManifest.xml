@@ -4,6 +4,9 @@
     <!-- Used strictly for explicit user-triggered Hugging Face model downloads in Local Engine (HTTPS only). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- App lock: fingerprint / face via the platform BiometricPrompt (normal permission, no runtime prompt). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <application
         android:name=".KistApplication"
         android:allowBackup="false"

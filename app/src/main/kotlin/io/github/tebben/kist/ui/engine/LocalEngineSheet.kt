@@ -80,7 +80,8 @@ fun LocalEngineSheet(
     onReindexVault: () -> Unit,
     onDismiss: () -> Unit,
     headerStyle: HeaderStyle = HeaderStyle.STRIP,
-    onSelectHeaderStyle: (HeaderStyle) -> Unit = {}
+    onSelectHeaderStyle: (HeaderStyle) -> Unit = {},
+    securitySection: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalKistColors.current
     var pendingImportModelId by remember { mutableStateOf<String?>(null) }
@@ -259,6 +260,17 @@ fun LocalEngineSheet(
                         onSelectMode = onSelectEnrichmentMode,
                         onEnrichPending = onEnrichPending
                     )
+
+                    if (securitySection != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "SECURITY",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted,
+                            fontWeight = FontWeight.Bold
+                        )
+                        securitySection()
+                    }
 
                     Spacer(Modifier.height(4.dp))
                     Text(
