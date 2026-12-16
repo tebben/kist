@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +53,7 @@ import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.StreamPaging
 import io.github.tebben.kist.core.model.VaultFilter
+import io.github.tebben.kist.core.model.VaultSearchResult
 import io.github.tebben.kist.core.model.VaultStats
 import io.github.tebben.kist.ui.ask.AnsweredAsk
 import io.github.tebben.kist.ui.ask.AskScreen
@@ -73,6 +76,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 private const val PENDING_POLL_MS = 1_500L
+private const val VAULT_SEARCH_DEBOUNCE_MS = 180L
 private const val UI_PREFS = "kist_ui"
 private const val KEY_REINDEX_BANNER_DISMISSED = "reindex_banner_dismissed_v4"
 
@@ -94,9 +98,13 @@ fun KistApp(
     var activeTab by remember { mutableStateOf(KistTab.STREAM) }
     var spaces by remember { mutableStateOf<List<Space>>(emptyList()) }
     var streamMemories by remember { mutableStateOf<List<MemoryRecord>>(emptyList()) }
-    var vaultMemories by remember { mutableStateOf<List<MemoryRecord>>(emptyList()) }
-    // Stream window size: grows a page at a time while scrolling (see StreamPaging).
+    var vaultResult by remember { mutableStateOf(VaultSearchResult(emptyList())) }
+    // Hoisted so the Vault keeps its scroll position across tab switches, the inspector, and refreshes.
+    val vaultListState = rememberLazyListState()
+    var vaultLastSearchKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // Stream and Vault window sizes: each grows a page at a time while scrolling (see StreamPaging).
     var streamLimit by remember { mutableIntStateOf(StreamPaging.PAGE_SIZE) }
+    var vaultLimit by remember { mutableIntStateOf(StreamPaging.PAGE_SIZE) }
     var vaultStats by remember { mutableStateOf(VaultStats(0, 0L, 1, 256)) }
 
     var draftText by remember { mutableStateOf("") }
@@ -143,7 +151,17 @@ fun KistApp(
     val heavyQueueState by container.enrichmentQueue.heavyQueueState
         .collectAsStateWithLifecycle(initialValue = HeavyQueueState.IDLE)
 
-    /** [includeVault] = false skips the (unpaged) Vault list, for the pending poll while it is off screen. */
+    /** Re-reads the loaded Vault window: browse pages by [vaultLimit]; a query returns its ranked hits. */
+    suspend fun loadVault() {
+        vaultResult = container.repository.searchVault(
+            query = vaultSearchQuery,
+            spaceId = vaultSelectedSpaceId,
+            filter = vaultFilter,
+            limit = vaultLimit
+        )
+    }
+
+    /** [includeVault] = false skips the Vault list, for the pending poll while it is off screen. */
     suspend fun refreshVaultData(includeVault: Boolean = true) {
         spaces = container.repository.listSpaces()
         // Drop filters/scopes pointing at a deleted Space and pick up renamed/recolored ones.
@@ -152,9 +170,7 @@ fun KistApp(
         }
         askScopeSpace = askScopeSpace?.let { scoped -> spaces.firstOrNull { it.id == scoped.id } }
         streamMemories = container.repository.listRecentMemories(streamLimit)
-        if (includeVault) {
-            vaultMemories = container.repository.listMemories(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter)
-        }
+        if (includeVault) loadVault()
         vaultStats = container.repository.getVaultStats()
     }
 
@@ -188,9 +204,7 @@ fun KistApp(
 
     // The pending poll skips the Vault list while it is off screen; catch up when it opens.
     LaunchedEffect(activeTab) {
-        if (activeTab == KistTab.VAULT) {
-            vaultMemories = container.repository.listMemories(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter)
-        }
+        if (activeTab == KistTab.VAULT) loadVault()
     }
 
     LaunchedEffect(streamLimit) {
@@ -200,7 +214,20 @@ fun KistApp(
     }
 
     LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter) {
-        vaultMemories = container.repository.listMemories(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter)
+        // Let typing settle before embedding the query; a new keystroke cancels this effect.
+        if (vaultSearchQuery.isNotBlank()) delay(VAULT_SEARCH_DEBOUNCE_MS)
+        // New search terms start at rank 1 with a fresh window; plain refreshes (polling, edits, resume)
+        // keep the scroll position and the pages already loaded.
+        val searchKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter"
+        val isNewSearch = vaultLastSearchKey != null && vaultLastSearchKey != searchKey
+        if (isNewSearch) vaultLimit = StreamPaging.PAGE_SIZE
+        loadVault()
+        if (isNewSearch) vaultListState.requestScrollToItem(0)
+        vaultLastSearchKey = searchKey
+    }
+
+    LaunchedEffect(vaultLimit) {
+        if (vaultLimit > StreamPaging.PAGE_SIZE) loadVault()
     }
 
     // Captures from the Share Sheet or the background worker land while Kist is in the background.
@@ -353,7 +380,12 @@ fun KistApp(
                     )
 
                     KistTab.VAULT -> VaultScreen(
-                        memories = vaultMemories,
+                        memories = vaultResult.records,
+                        searchRanks = if (vaultResult.rankedByRelevance) vaultResult.ranks else emptyMap(),
+                        listState = vaultListState,
+                        loadedLimit = vaultLimit,
+                        onLoadMore = { vaultLimit = StreamPaging.nextLimit(vaultLimit) },
+                        totalMemoryCount = vaultStats.memoryCount,
                         spaces = spaces,
                         searchQuery = vaultSearchQuery,
                         selectedSpaceId = vaultSelectedSpaceId,
