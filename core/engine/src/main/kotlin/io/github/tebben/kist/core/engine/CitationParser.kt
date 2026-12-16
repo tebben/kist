@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.SourceCitation
 
@@ -45,7 +46,7 @@ object CitationParser {
 
     private fun buildEvidenceTitle(record: MemoryRecord): String {
         val facts = record.derived.structuredFacts?.takeIf { it.isNotBlank() }
-        val location = record.raw.exifLocation?.takeIf { it.isNotBlank() }
+        val location = PlaceLabels.display(record)
         return when {
             facts != null -> facts
             location != null -> "${record.space.name} · $location"

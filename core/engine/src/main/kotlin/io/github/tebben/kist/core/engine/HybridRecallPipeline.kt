@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.AskResult
 import io.github.tebben.kist.core.model.DateMath
 import io.github.tebben.kist.core.model.HybridRanker
@@ -139,7 +140,7 @@ class HybridRecallPipeline(
     /** Text the user wrote or Kist read off the media; model summaries are left out, they may hold the misspelling. */
     private fun nameSources(question: String, candidates: List<MemoryRecord>): List<String?> =
         listOf(question) + candidates.flatMap { rec ->
-            listOf(rec.raw.text, rec.raw.mediaName, rec.raw.exifLocation, rec.derived.ocrText, rec.derived.structuredFacts)
+            listOf(rec.raw.text, rec.raw.mediaName, PlaceLabels.display(rec), rec.derived.ocrText, rec.derived.structuredFacts)
         }
 
     private fun extractiveFallback(question: String, top: MemoryRecord, dateHints: List<String>): String {

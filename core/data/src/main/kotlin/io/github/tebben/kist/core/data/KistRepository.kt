@@ -16,6 +16,7 @@ import io.github.tebben.kist.core.engine.MemoryLlmEnricher
 import io.github.tebben.kist.core.engine.MemoryLlmEnrichment
 import io.github.tebben.kist.core.engine.MemorySearchSource
 import io.github.tebben.kist.core.engine.ModelCatalog
+import io.github.tebben.kist.core.engine.OfflinePlaceIndex
 import io.github.tebben.kist.core.engine.OcrEngine
 import io.github.tebben.kist.core.engine.ReceiptFactExtractor
 import io.github.tebben.kist.core.engine.ReceiptIdentity
@@ -30,6 +31,15 @@ import io.github.tebben.kist.core.model.DuplicateMatch
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.EventDate
+import io.github.tebben.kist.core.model.GeoMath
+import io.github.tebben.kist.core.model.KnownPlace
+import io.github.tebben.kist.core.model.LocationSource
+import io.github.tebben.kist.core.model.MemoryLocation
+import io.github.tebben.kist.core.model.MemoryPlace
+import io.github.tebben.kist.core.model.PlaceLabels
+import io.github.tebben.kist.core.model.PlaceStats
+import io.github.tebben.kist.core.model.PlaceSuggester
+import io.github.tebben.kist.core.model.PlaceSuggestion
 import io.github.tebben.kist.core.model.HybridRanker
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
@@ -68,10 +78,13 @@ class KistRepository(
     private val ocrEngine: OcrEngine,
     private val spaceClassifier: SpaceClassifier = InboxDefaultSpaceClassifier(),
     private val llmEnricher: MemoryLlmEnricher? = null,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Bundled offline town lookup (ADR 0013); `null` leaves memories with coordinates only. */
+    private val offlinePlaces: (() -> OfflinePlaceIndex?)? = null
 ) : MemorySearchSource {
 
     private val enrichmentMutex = Mutex()
+    private val placeStore = PlaceStore(dbHelper)
     private val mediaTextReader = MediaTextReader(ocrEngine, context.cacheDir)
 
     /**
@@ -85,7 +98,9 @@ class KistRepository(
         rawText: String,
         mediaUri: Uri? = null,
         spaceHintId: Long? = null,
-        scheduleAsyncEnrichment: Boolean = true
+        scheduleAsyncEnrichment: Boolean = true,
+        /** The phone's own location for an in-app note or camera shot; GPS tags in the file take precedence. */
+        deviceLocation: MemoryLocation? = null
     ): MemoryRecord? = withContext(ioDispatcher) {
         val stored = mediaUri?.let { uri ->
             mediaManager.describeAttachment(uri)?.let { attachment ->
@@ -127,6 +142,14 @@ class KistRepository(
                 put("media_name", mediaName)
             }
             val insertedId = db.insertOrThrow("raw_memories", null, rawValues)
+            val exifLat = exif?.latitude
+            val exifLon = exif?.longitude
+            val captureLocation = if (exifLat != null && exifLon != null) {
+                MemoryLocation(exifLat, exifLon, source = LocationSource.EXIF)
+            } else {
+                deviceLocation?.copy(source = LocationSource.DEVICE)
+            }
+            captureLocation?.let { placeStore.insertLocation(db, insertedId, it) }
 
             // Notes carry no type tag; images and files get theirs once enrichment has detected what they are.
             val initialTags = SpaceTagging.structuralTags(null, assignedSpace)
@@ -197,7 +220,9 @@ class KistRepository(
      * and the Gemma caption prompt.
      */
     private suspend fun enrichMemoryLocked(memoryId: Long, runOcr: Boolean, runLlm: Boolean): Boolean {
-        val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return false
+        val current = resolvePlaceLocked(getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return false)
+        // Known places (Home, Work) and bare coordinates stay out of every index and model prompt; see PlaceLabels.
+        val placeText = PlaceLabels.searchable(current)
         val llmOnly = runLlm && !runOcr
         // Capture UI and EnrichmentWorker may race; never spend multi-second VLM time twice.
         if (llmOnly && current.derived.status == EnrichmentStatus.LLM_INDEXED) return false
@@ -251,7 +276,7 @@ class KistRepository(
                     capturedDate = raw.capturedDate,
                     ocrText = ocrText,
                     structuredFacts = structuredFacts.takeIf { isReceipt },
-                    exifLocation = raw.exifLocation,
+                    exifLocation = placeText,
                     imagePath = imageFile?.absolutePath,
                     candidateSpaces = if (isLocked) emptyList() else spaces.filter { it.id != inboxId },
                     mediaType = mediaType,
@@ -264,7 +289,7 @@ class KistRepository(
         // An LLM-only pass that produced nothing would just rewrite identical deterministic rows.
         if (llmOnly && llm == null) return false
 
-        val combinedText = listOfNotNull(raw.text, raw.mediaName, ocrText, llm?.caption, raw.exifLocation)
+        val combinedText = listOfNotNull(raw.text, raw.mediaName, ocrText, llm?.caption, placeText)
             .joinToString(" ")
         val llmSpaceId = llm?.spaceCode?.let { code -> spaces.firstOrNull { it.code == code }?.id }
         val spaceId = when {
@@ -300,7 +325,7 @@ class KistRepository(
                 aiSummary = llm?.summary,
                 receiptFacts = structuredFacts.takeIf { isReceipt },
                 tags = tags,
-                location = raw.exifLocation,
+                location = placeText,
                 ocrText = ocrText
             )
         )
@@ -349,7 +374,7 @@ class KistRepository(
                 summary = summary.orEmpty(),
                 structuredFacts = structuredFacts.orEmpty(),
                 tags = tags.joinToString(" "),
-                exifLocation = raw.exifLocation.orEmpty()
+                exifLocation = placeText.orEmpty()
             )
             db.setTransactionSuccessful()
         } finally {
@@ -357,6 +382,198 @@ class KistRepository(
         }
         return true
     }
+
+    // region Location and places (ADR 0013)
+
+    /**
+     * Brings [record]'s `memory_places` row up to date: the covering known place, and the offline town name.
+     * Never calls the network; the Android Geocoder label is only kept. Returns the record as now stored.
+     */
+    private fun resolvePlaceLocked(record: MemoryRecord, knownPlaces: List<KnownPlace>? = null): MemoryRecord {
+        val location = record.location ?: return record
+        val known = KnownPlace.match(knownPlaces ?: placeStore.knownPlaces(), location.latitude, location.longitude)
+        val existing = record.place
+        val offline = existing?.offlineLabel
+            ?: offlinePlaces?.invoke()?.nearest(location.latitude, location.longitude)?.label
+        if (existing != null && existing.knownPlaceId == known?.id && existing.offlineLabel == offline &&
+            existing.knownPlaceName == known?.name && placeRowIsCurrent(record.raw.id)
+        ) {
+            return record
+        }
+        placeStore.upsertPlace(
+            memoryId = record.raw.id,
+            knownPlaceId = known?.id,
+            offlineLabel = offline,
+            geocoderLabel = existing?.geocoderLabel,
+            geocodedAtIso = existing?.let { geocodedAt(record.raw.id) }
+        )
+        return record.copy(
+            place = MemoryPlace(
+                offlineLabel = offline,
+                geocoderLabel = existing?.geocoderLabel,
+                knownPlaceId = known?.id,
+                knownPlaceName = known?.name
+            )
+        )
+    }
+
+    private fun placeRowIsCurrent(memoryId: Long): Boolean = dbHelper.readableDatabase.rawQuery(
+        "SELECT pipeline_version FROM memory_places WHERE memory_id = ?",
+        arrayOf(memoryId.toString())
+    ).use { c -> c.moveToFirst() && c.getInt(0) >= KistDatabaseHelper.PLACE_PIPELINE_VERSION }
+
+    private fun geocodedAt(memoryId: Long): String? = dbHelper.readableDatabase.rawQuery(
+        "SELECT geocoded_at_iso FROM memory_places WHERE memory_id = ?",
+        arrayOf(memoryId.toString())
+    ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
+    /**
+     * Re-embeds [record] and rewrites its FTS row after its place text changed, without touching
+     * `derived_enrichments` (OCR, AI summary and Space stay as they are). Not-yet-indexed memories are skipped:
+     * their first enrichment reads the place anyway.
+     */
+    private suspend fun refreshPlaceIndexLocked(record: MemoryRecord) {
+        if (record.derived.status == EnrichmentStatus.PENDING) return
+        val placeText = PlaceLabels.searchable(record)
+        val isReceipt = record.mediaType == MediaType.RECEIPT
+        val vectorInput = EmbeddingDocument.build(
+            EmbeddingDocument.Parts(
+                note = record.raw.text,
+                fileName = record.raw.mediaName,
+                // An LLM-indexed summary is the caption plus AI summary; otherwise it only repeats the note.
+                caption = record.derived.summary.takeIf { record.derived.status == EnrichmentStatus.LLM_INDEXED },
+                receiptFacts = record.derived.structuredFacts.takeIf { isReceipt },
+                tags = record.derived.tags,
+                location = placeText,
+                ocrText = record.derived.ocrText
+            )
+        )
+        val vector = embeddingEngine.embedDocument(vectorInput)
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            db.replaceOrThrow("memory_vectors", null, ContentValues().apply {
+                put("memory_id", record.raw.id)
+                put("dimensions", vector.size)
+                put("model_id", embeddingEngine.modelId)
+                put("vector_blob", VectorCodec.toBytes(vector))
+            })
+            upsertFtsRow(
+                db = db,
+                memoryId = record.raw.id,
+                rawText = ftsRawText(record.raw),
+                ocrText = record.derived.ocrText.orEmpty(),
+                summary = record.derived.summary.orEmpty(),
+                structuredFacts = record.derived.structuredFacts.orEmpty(),
+                tags = record.derived.tags.joinToString(" "),
+                exifLocation = placeText.orEmpty()
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Resolves [record]'s place and re-indexes it when the searchable place text changed. */
+    private suspend fun updatePlaceLocked(memoryId: Long, knownPlaces: List<KnownPlace>? = null): MemoryRecord? {
+        val before = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return null
+        val after = resolvePlaceLocked(before, knownPlaces)
+        if (PlaceLabels.searchable(before) != PlaceLabels.searchable(after) || before.place == null) {
+            refreshPlaceIndexLocked(after)
+        }
+        return after
+    }
+
+    /**
+     * Attaches the phone's location to an already-saved memory (device fixes can take a few seconds, so
+     * capture does not wait for them). Ignored when the memory already has coordinates from its file.
+     */
+    suspend fun attachDeviceLocation(memoryId: Long, location: MemoryLocation): MemoryRecord? =
+        withContext(ioDispatcher) {
+            enrichmentMutex.withLock {
+                val inserted = placeStore.insertLocation(
+                    dbHelper.writableDatabase,
+                    memoryId,
+                    location.copy(source = LocationSource.DEVICE)
+                )
+                if (inserted) updatePlaceLocked(memoryId) else getRecordsByIds(listOf(memoryId)).firstOrNull()
+            }
+        }
+
+    /**
+     * Brings every located memory's place up to date: new and migrated rows, and (with [recheckKnownPlaces])
+     * every row after a known place was added, moved, resized, renamed or deleted. Local only. Returns how
+     * many memories were looked at.
+     */
+    suspend fun resolvePlaces(recheckKnownPlaces: Boolean = false): Int = withContext(ioDispatcher) {
+        val ids = if (recheckKnownPlaces) placeStore.locatedIds() else placeStore.unresolvedIds()
+        val known = placeStore.knownPlaces()
+        ids.forEach { id ->
+            currentCoroutineContext().ensureActive()
+            enrichmentMutex.withLock { updatePlaceLocked(id, known) }
+        }
+        ids.size
+    }
+
+    /** Memories the opt-in Android Geocoder may still name (located, outside known places, not asked yet). */
+    suspend fun geocodeCandidates(): List<Pair<Long, MemoryLocation>> = withContext(ioDispatcher) {
+        val ids = placeStore.geocodeCandidateIds()
+        getRecordsByIds(ids).mapNotNull { rec -> rec.location?.let { rec.raw.id to it } }
+            .sortedByDescending { it.first }
+    }
+
+    /**
+     * Stores the Android Geocoder's answer for [memoryId] (a `null` [label] records "asked, nothing found" so
+     * it is not asked again) and re-indexes the memory so search finds the street name.
+     */
+    suspend fun storeGeocodedLabel(memoryId: Long, label: String?): MemoryRecord? = withContext(ioDispatcher) {
+        enrichmentMutex.withLock {
+            val before = resolvePlaceLocked(getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null)
+            val place = before.place ?: return@withLock before
+            if (place.knownPlaceId != null) return@withLock before
+            placeStore.upsertPlace(
+                memoryId = memoryId,
+                knownPlaceId = null,
+                offlineLabel = place.offlineLabel,
+                geocoderLabel = label?.trim()?.ifEmpty { null },
+                geocodedAtIso = PlaceStore.nowIso()
+            )
+            val after = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
+            if (PlaceLabels.searchable(before) != PlaceLabels.searchable(after)) refreshPlaceIndexLocked(after)
+            after
+        }
+    }
+
+    suspend fun placeStats(): PlaceStats = withContext(ioDispatcher) { placeStore.stats() }
+
+    suspend fun listKnownPlaces(): List<KnownPlace> = withContext(ioDispatcher) { placeStore.knownPlaces() }
+
+    /** The densest cluster of capture locations not yet covered by a known place, offered as Home. */
+    suspend fun suggestKnownPlace(): PlaceSuggestion? = withContext(ioDispatcher) {
+        PlaceSuggester.suggest(placeStore.locationPoints(), placeStore.knownPlaces())
+    }
+
+    /** Adds a known place; callers then run [resolvePlaces] with `recheckKnownPlaces = true` in the background. */
+    suspend fun addKnownPlace(name: String, latitude: Double, longitude: Double, radiusMeters: Int): KnownPlace =
+        withContext(ioDispatcher) {
+            val clean = name.trim().ifEmpty { "Place" }
+            require(GeoMath.isValid(latitude, longitude)) { "Invalid coordinates" }
+            val radius = radiusMeters.coerceIn(KnownPlace.MIN_RADIUS_M, KnownPlace.MAX_RADIUS_M)
+            val id = placeStore.insertKnownPlace(clean, latitude, longitude, radius)
+            KnownPlace(id, clean, latitude, longitude, radius)
+        }
+
+    suspend fun updateKnownPlace(id: Long, name: String, radiusMeters: Int): Boolean = withContext(ioDispatcher) {
+        placeStore.updateKnownPlace(
+            id,
+            name.trim().ifEmpty { "Place" },
+            radiusMeters.coerceIn(KnownPlace.MIN_RADIUS_M, KnownPlace.MAX_RADIUS_M)
+        )
+    }
+
+    suspend fun deleteKnownPlace(id: Long): Boolean = withContext(ioDispatcher) { placeStore.deleteKnownPlace(id) }
+
+    // endregion
 
     /** Creates a new user-defined [Space] with an optional semantic description for routing. */
     suspend fun createSpace(
@@ -421,7 +638,7 @@ class KistRepository(
                 summary = current.derived.summary.orEmpty(),
                 structuredFacts = current.derived.structuredFacts.orEmpty(),
                 tags = tags.joinToString(" "),
-                exifLocation = current.raw.exifLocation.orEmpty()
+                exifLocation = PlaceLabels.searchable(current).orEmpty()
             )
             db.setTransactionSuccessful()
         } finally {
@@ -526,7 +743,7 @@ class KistRepository(
             val idArg = arrayOf(memoryId.toString())
             db.beginTransaction()
             try {
-                db.delete("memory_fts", "memory_id = ?", idArg)
+                deleteFtsRows(db, memoryId)
                 db.delete("raw_memories", "id = ?", idArg)
                 db.setTransactionSuccessful()
             } finally {
@@ -599,7 +816,7 @@ class KistRepository(
                         summary = record.derived.summary.orEmpty(),
                         structuredFacts = record.derived.structuredFacts.orEmpty(),
                         tags = tags.joinToString(" "),
-                        exifLocation = record.raw.exifLocation.orEmpty()
+                        exifLocation = PlaceLabels.searchable(record).orEmpty()
                     )
                 }
                 // chat_space_scopes rows cascade with the Space.
@@ -753,8 +970,15 @@ class KistRepository(
         filter: VaultFilter? = null,
         limit: Int? = null,
         today: LocalDate = KistClock.today(),
-        mode: SearchMode = SearchMode.MIX
+        mode: SearchMode = SearchMode.MIX,
+        /** Only memories inside this known place (Home, Work, ...). */
+        knownPlaceId: Long? = null
     ): VaultSearchResult = withContext(ioDispatcher) {
+        if (knownPlaceId != null) {
+            val inner = searchVault(query, spaceId, filter, null, today, mode, null)
+            val kept = inner.records.filter { it.place?.knownPlaceId == knownPlaceId }
+            return@withContext inner.copy(records = if (limit != null) kept.take(limit.coerceAtLeast(1)) else kept)
+        }
         val window = limit?.coerceAtLeast(1)
         if (query.isBlank()) {
             if (filter == null) {
@@ -978,6 +1202,26 @@ class KistRepository(
             mediaName = c.getString(25),
             userMediaType = MediaType.fromName(c.getString(28))
         )
+        val location = if (c.isNull(29) || c.isNull(30)) {
+            null
+        } else {
+            MemoryLocation(
+                latitude = c.getDouble(29),
+                longitude = c.getDouble(30),
+                accuracyMeters = if (c.isNull(31)) null else c.getDouble(31),
+                source = LocationSource.fromName(c.getString(32)) ?: LocationSource.EXIF
+            )
+        }
+        val place = if (c.isNull(33)) {
+            null
+        } else {
+            MemoryPlace(
+                offlineLabel = c.getString(34),
+                geocoderLabel = c.getString(35),
+                knownPlaceId = if (c.isNull(36)) null else c.getLong(36),
+                knownPlaceName = c.getString(37)
+            )
+        }
         val tags = parseTagsJson(c.getString(13))
         val derived = DerivedEnrichment(
             memoryId = id,
@@ -1002,7 +1246,7 @@ class KistRepository(
             description = c.getString(20),
             colorHex = c.getLong(21)
         )
-        return MemoryRecord(raw = raw, derived = derived, space = space)
+        return MemoryRecord(raw = raw, derived = derived, space = space, location = location, place = place)
     }
 
     private fun parseTagsJson(json: String?): List<String> {
@@ -1023,7 +1267,7 @@ class KistRepository(
         tags: String,
         exifLocation: String
     ) {
-        db.delete("memory_fts", "memory_id = ?", arrayOf(memoryId.toString()))
+        deleteFtsRows(db, memoryId)
         db.insertOrThrow("memory_fts", null, ContentValues().apply {
             put("memory_id", memoryId)
             put("raw_text", rawText)
@@ -1033,6 +1277,14 @@ class KistRepository(
             put("tags", tags)
             put("exif_location", exifLocation)
         })
+    }
+
+    /**
+     * `memory_fts.memory_id` holds an integer and FTS columns have no type affinity, so a text-bound
+     * `memory_id = '12'` never matched and every re-index left the old row behind. Bind it as a number.
+     */
+    private fun deleteFtsRows(db: SQLiteDatabase, memoryId: Long) {
+        db.execSQL("DELETE FROM memory_fts WHERE memory_id = ?", arrayOf<Any>(memoryId))
     }
 
     /** FTS `raw_text`: the effective text plus the original file name, so `factuur coolblue` finds the PDF. */
@@ -1078,12 +1330,17 @@ class KistRepository(
                 s.id, s.code, s.name, s.description, s.color_hex,
                 e.edited_text, e.edited_at_iso,
                 d.media_type, r.media_name,
-                d.media_sha256, d.event_dates, ut.media_type
+                d.media_sha256, d.event_dates, ut.media_type,
+                loc.latitude, loc.longitude, loc.accuracy_m, loc.source,
+                p.memory_id, p.offline_label, p.geocoder_label, p.known_place_id, kp.name
             FROM raw_memories r
             JOIN derived_enrichments d ON d.memory_id = r.id
             JOIN spaces s ON s.id = d.space_id
             LEFT JOIN memory_user_edits e ON e.memory_id = r.id
             LEFT JOIN memory_user_types ut ON ut.memory_id = r.id
+            LEFT JOIN memory_locations loc ON loc.memory_id = r.id
+            LEFT JOIN memory_places p ON p.memory_id = r.id
+            LEFT JOIN known_places kp ON kp.id = p.known_place_id
         """.trimIndent()
     }
 }
