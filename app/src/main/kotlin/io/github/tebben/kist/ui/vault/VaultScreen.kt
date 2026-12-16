@@ -44,6 +44,7 @@ import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.SpaceColorPalette
 import io.github.tebben.kist.ui.components.AskGlyph
 import io.github.tebben.kist.ui.components.CloseGlyph
+import io.github.tebben.kist.ui.components.KistMarkTile
 import io.github.tebben.kist.ui.components.LocalEngineStatusPill
 import io.github.tebben.kist.ui.components.MemoryCardView
 import io.github.tebben.kist.ui.theme.KistSpacing
@@ -78,18 +79,21 @@ fun VaultScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Vault",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.ink
-                )
-                Text(
-                    text = "${memories.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.muted,
-                    modifier = Modifier.padding(bottom = 2.dp)
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                KistMarkTile(borderColor = colors.border)
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "vault",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.ink
+                    )
+                    Text(
+                        text = "${memories.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.muted,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
             }
             LocalEngineStatusPill(
                 label = enginePillLabel,
