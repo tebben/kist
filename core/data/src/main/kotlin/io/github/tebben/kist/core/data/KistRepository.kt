@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import io.github.tebben.kist.core.engine.EmbeddingDocument
 import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.engine.EventDateExtractor
 import io.github.tebben.kist.core.engine.MediaTypeDetector
@@ -287,16 +288,20 @@ class KistRepository(
             else -> EnrichmentStatus.INDEXED
         }
 
-        val vectorInput = listOfNotNull(
-            raw.text,
-            raw.mediaName,
-            llm?.caption,
-            ocrText,
-            summary,
-            structuredFacts,
-            tags.joinToString(" "),
-            raw.exifLocation
-        ).joinToString(" ")
+        // Each fact once: the stored summary repeats the caption, and the deterministic summary and non-receipt
+        // facts only repeat the note or OCR, so they stay out of the vector.
+        val vectorInput = EmbeddingDocument.build(
+            EmbeddingDocument.Parts(
+                note = raw.text,
+                fileName = raw.mediaName,
+                caption = llm?.caption,
+                aiSummary = llm?.summary,
+                receiptFacts = structuredFacts.takeIf { isReceipt },
+                tags = tags,
+                location = raw.exifLocation,
+                ocrText = ocrText
+            )
+        )
         val vector = embeddingEngine.embedDocument(vectorInput)
         // Read after embedding: the call may have warmed the real model, so this names the model that
         // actually produced [vector] rather than the fallback that was active beforehand.
