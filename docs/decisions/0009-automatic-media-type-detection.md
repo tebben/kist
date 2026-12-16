@@ -51,3 +51,14 @@ An uploaded concert e-ticket was typed **RECEIPT**: its PDF carries an order num
 - Tickets get their own caption prompt (event or trip, date, time, venue or route, seat, booking code), a **TICKETS** Vault filter, and Space routing context `ticket`. The Inspector offers TICKET for files too.
 - Tickets are not counted in spending summaries, which stay receipt-only.
 - Existing memories pick up the new type on their next enrichment pass or **Re-index vault**; the Inspector type picker works right away.
+
+## Amendment (2026-12-16): Recipe type
+
+Recipes are a common save (a pasted recipe, a shared recipe link, a photo of a cookbook page, a saved recipe PDF), and they landed as plain notes, documents, or photos. `MediaType` gains **`RECIPE`** (`#recipe`, slot code `COOK`, picked to read nothing like the receipt code `RCPT`).
+
+- `RecipeEvidence` (`:core:engine`) counts ingredient lines (a quantity plus a kitchen unit such as `g`, `gr`, `ml`, `dl`, `el`, `tl`, `tbsp`, `tsp`, `cup`, `teen`, `EL`, `cuillère`, at the start or end of a line, never on a line that ends in a price) and looks for an ingredients header (`Ingrediënten`, `Ingredients`, `Zutaten`, ...) on its own line, a method header (`Bereiding`, `Method`, `Zubereitung`, ...), an oven temperature (`180 °C`, `180 graden`, `350°F`, `voorverwarmen`, `preheat`), servings (`4 personen`, `serves 4`), imperative cooking verbs (NL / EN / DE / FR / IT / ES), the word `recipe` / `recept`, and recipe links (`/recept/`, `/recipes/`, `/rezept/`, ...).
+- It is a recipe with a recipe link; or an ingredients header plus a method header, two ingredient lines, or a cooking cue; or three ingredient lines plus a cooking cue or the word recipe. A bare `Method` line only counts with a cooking verb (it also heads payment details). Food packaging with a nutrition table (`Voedingswaarde`, `kJ`, carbohydrates) is not a recipe unless it also has a method and cooking cues.
+- Shopping lists (ingredient lines only) and receipts stay out. `MediaTypeDetector` checks tickets, then receipts, then recipes, so a supermarket receipt that lists food with prices stays a receipt.
+- **Notes can now carry a type.** Notes were always untyped; `MediaTypeDetector.detectNote` returns `RECIPE` or `null`, and `MediaType.resolve(FACT, ...)` keeps only `RECIPE`. The Inspector shows **AUTO / NOTE / RECIPE** on notes; **NOTE** stores `'NOTE'` in `memory_user_types` (`RawMemory.userKeepsNote`), so a note mistaken for a recipe stays plain across re-indexes. No schema change.
+- Recipes get a caption prompt (dish, main ingredients, servings, oven temperature, cooking time), a summary rule for the AI pass, a **RECIPES** Vault filter, and Space routing context `recipe cooking food`.
+- Existing memories pick up the new type on their next enrichment pass or **Re-index vault**; the Inspector type picker works right away.
