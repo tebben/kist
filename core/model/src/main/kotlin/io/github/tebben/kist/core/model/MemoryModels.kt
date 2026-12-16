@@ -18,7 +18,7 @@ enum class MemoryKind {
 
 /**
  * Detected content type of an image or file memory, stored in the rebuildable
- * `derived_enrichments.media_type`. Images can be any type; files are [RECEIPT] or [DOCUMENT].
+ * `derived_enrichments.media_type`. Images can be any type; files are [TICKET], [RECEIPT], or [DOCUMENT].
  */
 enum class MediaType(val label: String, val tag: String) {
     /** Camera photo of a scene, object, or person with little readable text. */
@@ -29,6 +29,9 @@ enum class MediaType(val label: String, val tag: String) {
 
     /** Paper or digital purchase receipt; drives deterministic receipt fact extraction. */
     RECEIPT("RECEIPT", "#receipt"),
+
+    /** Event, travel, or boarding ticket (e-ticket PDF, boarding pass, concert or train ticket). */
+    TICKET("TICKET", "#ticket"),
 
     /** Text-dense image or file that is not a receipt or screenshot (letter, manual, label, note file). */
     DOCUMENT("DOCUMENT", "#document");
@@ -50,7 +53,7 @@ enum class MediaType(val label: String, val tag: String) {
         /** Types a user may pick for a [kind] when detection got it wrong (empty for notes). */
         fun choicesFor(kind: MemoryKind): List<MediaType> = when (kind) {
             MemoryKind.FACT -> emptyList()
-            MemoryKind.FILE -> listOf(RECEIPT, DOCUMENT)
+            MemoryKind.FILE -> listOf(RECEIPT, TICKET, DOCUMENT)
             MemoryKind.PHOTO, MemoryKind.RECEIPT, MemoryKind.IMAGE -> entries
         }
     }
@@ -224,6 +227,7 @@ enum class VaultFilter(val label: String) {
     PHOTOS("PHOTOS"),
     SCREENSHOTS("SCREENSHOTS"),
     RECEIPTS("RECEIPTS"),
+    TICKETS("TICKETS"),
     DOCUMENTS("DOCUMENTS"),
 
     /** Memories mentioning a date from today on, soonest first. */
@@ -234,6 +238,7 @@ enum class VaultFilter(val label: String) {
         PHOTOS -> record.mediaType == MediaType.PHOTO
         SCREENSHOTS -> record.mediaType == MediaType.SCREENSHOT
         RECEIPTS -> record.mediaType == MediaType.RECEIPT
+        TICKETS -> record.mediaType == MediaType.TICKET
         DOCUMENTS -> record.mediaType == MediaType.DOCUMENT
         UPCOMING -> EventDate.upcoming(record.derived.eventDates, today).isNotEmpty()
     }

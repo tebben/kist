@@ -99,7 +99,8 @@ class KistContainer(context: Context) {
     val embeddingEngine: EmbeddingEngine = DelegatingEmbeddingEngine(
         primary = onnxEmbeddingEngine,
         fallback = heuristicEmbeddingEngine,
-        ensurePrimaryLoaded = { modelManager.ensureAutoLoaded(ModelCatalog.EMBEDDING_GEMMA_ID) }
+        ensurePrimaryLoaded = { modelManager.ensureAutoLoaded(ModelCatalog.EMBEDDING_GEMMA_ID) },
+        isPrimaryAvailable = { modelManager.canAutoLoad(ModelCatalog.EMBEDDING_GEMMA_ID) }
     )
 
     val ocrEngine: OcrEngine = DelegatingOcrEngine(
