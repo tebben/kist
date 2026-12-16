@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.core.data.KistDatabaseHelper
+import io.github.tebben.kist.core.data.PlaceResolveWorker
+import androidx.work.WorkManager
 import io.github.tebben.kist.core.data.VaultBackupManager
 import io.github.tebben.kist.core.engine.backup.BackupException
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
@@ -43,6 +45,7 @@ class VaultBackupManagerTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         dbHelper = (context as KistApplication).container.dbHelper
+        awaitStartupWork()
         manager = VaultBackupManager(
             context = context,
             dbHelper = dbHelper,
@@ -51,6 +54,22 @@ class VaultBackupManagerTest {
             iterations = 1_000
         )
         context.getSharedPreferences("kist_ui", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    /**
+     * KistApplication enqueues the place-resolve worker at start-up, and it reads the database on a background thread.
+     * Tests that move `kist.db` aside raced it: a read landing between the move and the restore opened the 10-byte
+     * stand-in, which SQLite's corruption handler deleted and replaced with an empty vault (CI-only flake).
+     */
+    private fun awaitStartupWork() {
+        val workManager = WorkManager.getInstance(context)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline) {
+            val infos = workManager.getWorkInfosForUniqueWork(PlaceResolveWorker.UNIQUE_WORK_NAME).get()
+            if (infos.all { it.state.isFinished }) return
+            Thread.sleep(20)
+        }
+        fail("place-resolve worker did not finish")
     }
 
     private fun addMemory(text: String, media: String? = null, bytes: ByteArray? = null): Long {
