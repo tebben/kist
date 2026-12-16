@@ -1,9 +1,15 @@
 package io.github.tebben.kist.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -144,5 +150,74 @@ fun CloseGlyph(color: Color, size: Dp = 14.dp) {
         val q = this.size.width * 0.78f
         drawLine(color, Offset(p, p), Offset(q, q), stroke, StrokeCap.Round)
         drawLine(color, Offset(q, p), Offset(p, q), stroke, StrokeCap.Round)
+    }
+}
+
+/** 5x7 dot-matrix K; `#` = lit pixel, `*` = signal pixel, `.` = unlit pixel. Mirrors the launcher icon. */
+private val KistMarkPixels = listOf(
+    "#...#",
+    "#..#.",
+    "#.#..",
+    "##...",
+    "#.#..",
+    "#..#.",
+    "#...*"
+)
+
+/** Kist brand mark: dot-matrix K with unlit pixels faintly visible and one signal pixel lit. */
+@Composable
+fun KistMark(
+    litColor: Color,
+    unlitColor: Color,
+    signalColor: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 22.dp
+) {
+    val rows = KistMarkPixels.size
+    val cols = KistMarkPixels.first().length
+    Canvas(modifier = modifier.size(width = height * cols / rows, height = height)) {
+        val pitch = this.size.height / rows
+        val radius = pitch * 0.39f
+        KistMarkPixels.forEachIndexed { row, line ->
+            line.forEachIndexed { col, pixel ->
+                val color = when (pixel) {
+                    '#' -> litColor
+                    '*' -> signalColor
+                    else -> unlitColor
+                }
+                drawCircle(color, radius, Offset(pitch * (col + 0.5f), pitch * (row + 0.5f)))
+            }
+        }
+    }
+}
+
+/** Fixed display palette shared with the launcher icon, so the in-app tile reads as the same object in both themes. */
+private val MarkDisplayBg = Color(0xFF18191C)
+private val MarkDisplayLit = Color(0xFFFAF9F6)
+private val MarkDisplayUnlit = Color(0xFF2A2D33)
+private val MarkDisplaySignal = Color(0xFFFF5A2A)
+
+/** Kist mark inside a small dark display window with a hairline border (mini launcher icon). */
+@Composable
+fun KistMarkTile(
+    borderColor: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 30.dp
+) {
+    val shape = RoundedCornerShape(size * 0.24f)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(MarkDisplayBg)
+            .border(1.dp, borderColor, shape),
+        contentAlignment = Alignment.Center
+    ) {
+        KistMark(
+            litColor = MarkDisplayLit,
+            unlitColor = MarkDisplayUnlit,
+            signalColor = MarkDisplaySignal,
+            height = size * 0.6f
+        )
     }
 }

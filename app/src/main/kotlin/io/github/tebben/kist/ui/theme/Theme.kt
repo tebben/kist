@@ -12,11 +12,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.tebben.kist.R
 
 /** Field Index palette separating Matte Stone (light) and Anodized Graphite (dark). */
 @Immutable
@@ -77,12 +81,25 @@ object KistSpacing {
     val cardPadV = 12.dp
 }
 
+/** Bundled Geist Mono variable font (SIL OFL 1.1, see third_party/fonts/geist-mono/OFL.txt). */
+private val HeadingWeight = FontWeight(550)
+
+@OptIn(ExperimentalTextApi::class)
+private val GeistMono = FontFamily(
+    Font(
+        resId = R.font.geist_mono,
+        weight = HeadingWeight,
+        variationSettings = FontVariation.Settings(FontVariation.weight(HeadingWeight.weight))
+    )
+)
+
 private val FieldIndexTypography = Typography(
+    // Page headings: Geist Mono, set lowercase at the call site (TE hardware-label voice).
     headlineSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 20.sp,
-        letterSpacing = (-0.4).sp
+        fontFamily = GeistMono,
+        fontWeight = HeadingWeight,
+        fontSize = 19.sp,
+        letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,

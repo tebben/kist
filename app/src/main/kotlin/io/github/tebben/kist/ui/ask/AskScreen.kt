@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.model.AskResult
 import io.github.tebben.kist.core.model.SourceCitation
 import io.github.tebben.kist.core.model.Space
+import io.github.tebben.kist.ui.components.KistMarkTile
 import io.github.tebben.kist.ui.components.LocalMemoryThumbnail
 import io.github.tebben.kist.ui.components.SendArrowGlyph
 import io.github.tebben.kist.ui.components.SpaceInlineMarker
@@ -76,11 +77,17 @@ fun AskScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Ask Kist",
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.ink
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                KistMarkTile(borderColor = colors.border)
+                Text(
+                    text = "ask",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.ink
+                )
+            }
             Box {
                 Surface(
                     modifier = Modifier.clickable { scopeMenuExpanded = true },
