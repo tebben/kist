@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.components
 
+import io.github.tebben.kist.core.model.KistClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,7 +77,7 @@ fun MemoryInspectorSheet(
     // scrolls the content, and a downward drag at the top of the content closes the sheet.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    val upcoming = EventDate.upcoming(record.derived.eventDates, LocalDate.now())
+    val upcoming = EventDate.upcoming(record.derived.eventDates, KistClock.today())
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
