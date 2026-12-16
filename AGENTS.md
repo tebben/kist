@@ -58,6 +58,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   - [docs/decisions/0006-paddleocr-mobile-onnx-and-receipt-extraction.md](docs/decisions/0006-paddleocr-mobile-onnx-and-receipt-extraction.md)
 - **Specs & Design:**
   - [docs/spec/roadmap.md](docs/spec/roadmap.md) *(Active Milestones & Next Tasks)*
+  - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)
   - [docs/spec/data-model.md](docs/spec/data-model.md)
   - [docs/spec/hybrid-rag-pipeline.md](docs/spec/hybrid-rag-pipeline.md)
