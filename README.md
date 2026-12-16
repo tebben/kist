@@ -49,10 +49,10 @@ The common tasks are wrapped in a [`justfile`](justfile) (install [`just`](https
 
 ```bash
 just test              # JVM unit tests + golden recall eval
-just deploy            # build debug APK, install on the phone, launch
+just deploy            # build "Kist Dev" (debug), install on the phone, launch
 just keystore          # once: create your release signing key
-just deploy-release    # build, sign and install the release APK
-just logs              # follow Kist's logcat output
+just deploy-release    # build, sign and install the daily "Kist" (release)
+just logs              # follow Kist Dev's logcat output (just logs release for Kist)
 ```
 
 Each recipe calls a script in [`scripts/`](scripts/), and the scripts also work without `just` (e.g. `scripts/release.sh debug`). Shared settings are in [`scripts/lib.sh`](scripts/lib.sh): JDK 21 at `/usr/lib/jvm/java-21-openjdk`, the SDK at `~/Android/Sdk` and the release key at `~/keys/kist-release.jks`. Override them with `KIST_JAVA_HOME`, `ANDROID_HOME` and `KIST_KEYSTORE`. Set `KIST_KS_PASS` to skip the keystore password prompt.
@@ -137,20 +137,37 @@ adb install -r app/build/outputs/apk/release/kist-release.apk
 
 To update later, repeat steps 2–4 with the same key; `-r` keeps your vault and downloaded models. Installing an older version over a newer one needs `adb install -r -d`, and may fail if the database schema went back.
 
-### Switching from a debug install
+### Daily use while developing: two apps side by side
 
-Debug builds are signed with the SDK's debug key, release builds with yours. Android will not update one with the other: `adb install` fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. You have two options:
+Debug and release builds are **two separate apps** on the phone, so you can use Kist every day while you keep developing it:
 
-- **Start fresh:** `adb uninstall io.github.tebben.kist`, then install the release APK. **This permanently deletes the vault (memories, images, files) and downloaded models.** There is no export yet (roadmap 4.2).
-- **Keep your data:** sign the release APK with the debug key instead of your own (`just deploy-release debug`), so it updates the existing debug install in place:
+| | Release | Debug |
+|---|---|---|
+| Name on the phone | **Kist** (dark icon) | **Kist Dev** (orange icon) |
+| Package | `io.github.tebben.kist` | `io.github.tebben.kist.debug` |
+| Install with | `just deploy-release` | `just deploy` |
+| Signed with | your key (`~/keys/kist-release.jks`) | the SDK debug key |
+| Use it for | your real memories | trying out changes, test data |
 
-  ```bash
-  JAVA_HOME=/usr/lib/jvm/java-21-openjdk $BT/apksigner sign \
-    --ks ~/.android/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android \
-    --out $OUT/kist-release.apk $OUT/app-release-aligned.apk
-  ```
+Each app has its own vault and its own downloaded models, and installing one never touches the other. Each app keeps its data across its own updates, because every update is signed with the same key as the install it replaces. So you download the models once in each app, and never again unless you uninstall that app.
 
-  The debug key is the same well-known key on every developer machine, so it doesn't prove who built the APK. That's fine for sideloading your own builds, but don't distribute APKs signed this way. Stick with one key from then on: switching keys later means uninstalling again.
+The rules that keep your real data safe:
+
+- **Always update Kist with `just deploy-release`** (same key every time). Never uninstall it: uninstalling deletes its vault.
+- **Back up `~/keys/kist-release.jks` and its password.** Without them, the next release can't be installed over the old one.
+- Develop and test against **Kist Dev**. Uninstalling or wiping Kist Dev (`just uninstall`) never affects Kist.
+- The phone helpers take the build as an argument and default to Kist Dev: `just logs release`, `just info release`, `just uninstall release`.
+
+To save a model download, you can also put the model file in the phone's Downloads folder once and tap **Import file** on that model in each app's Local Engine sheet instead of downloading it twice.
+
+### Switching from an older install
+
+Before Kist Dev got its own package name, debug builds installed as `io.github.tebben.kist` too, and Android would not update a debug-signed install with your release key (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`). If the Kist on your phone is such an install, pick one of these once:
+
+- **Start fresh:** `just uninstall release`, then `just deploy-release`. **This permanently deletes that install's vault (memories, images, files) and downloaded models.** There is no export yet (roadmap 4.2).
+- **Keep your data:** keep signing the daily Kist with the debug key: `just deploy-release debug`, every time from now on. The debug key is the same well-known key on every developer machine, so it doesn't prove who built the APK. That's fine for sideloading your own builds, but don't distribute APKs signed this way, and back up `~/.android/debug.keystore`, because a new laptop creates a different one.
+
+`just info release` shows which kind you have: a `DEBUGGABLE` flag means it's an old debug build.
 
 ---
 
