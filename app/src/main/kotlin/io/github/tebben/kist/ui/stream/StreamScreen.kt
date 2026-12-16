@@ -48,6 +48,7 @@ import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.ui.components.CameraGlyph
 import io.github.tebben.kist.ui.components.CloseGlyph
 import io.github.tebben.kist.ui.components.GalleryGlyph
+import io.github.tebben.kist.ui.components.KistMarkTile
 import io.github.tebben.kist.ui.components.LocalEngineStatusPill
 import io.github.tebben.kist.ui.components.MemoryCardView
 import io.github.tebben.kist.ui.components.SendArrowGlyph
@@ -102,11 +103,17 @@ fun StreamScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Kist",
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.ink
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                KistMarkTile(borderColor = colors.border)
+                Text(
+                    text = "stream",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.ink
+                )
+            }
             LocalEngineStatusPill(
                 label = enginePillLabel,
                 isDownloading = isEngineDownloading,
