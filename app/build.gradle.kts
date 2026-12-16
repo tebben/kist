@@ -23,8 +23,14 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-dev"
+            // LiteRT-LM ships only arm64-v8a and x86_64 libraries, so the 32-bit ABIs were dead weight
+            // (about 50 MB of ONNX Runtime). x86_64 stays here for emulators. (AGP unions build-type and
+            // defaultConfig ABI filters, so each build type sets its own list.)
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
         release {
+            // The daily "Kist" only runs on the phone; x86_64 is kept in debug for emulators.
+            ndk { abiFilters += "arm64-v8a" }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -53,6 +59,12 @@ android {
 
 kotlin {
     jvmToolchain(21)
+}
+
+composeCompiler {
+    // Domain models live in :core:model, which has no Compose compiler, so Compose treated MemoryRecord as
+    // unstable and recomposed every visible card on each refresh (the 1,5 s processing poll included).
+    stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("compose-stability.conf"))
 }
 
 // FOSS guard (AGENTS.md invariant 1, ADR 0007): fail-safe exclusion of proprietary Play / GMS
