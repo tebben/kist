@@ -45,7 +45,7 @@ class PlaceResolveWorker(appContext: Context, params: WorkerParameters) : Corout
     }
 
     companion object {
-        private const val UNIQUE_WORK_NAME = "kist-place-resolve"
+        const val UNIQUE_WORK_NAME = "kist-place-resolve"
         private const val KEY_RECHECK = "recheck_known_places"
 
         /** [recheckKnownPlaces] after a known place changed; otherwise only unresolved memories are visited. */
@@ -116,7 +116,7 @@ class GeocodeWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
 
     companion object {
         const val BACKFILL_WORK_NAME = "kist-geocode-backfill"
-        private const val NEW_WORK_NAME = "kist-geocode-new"
+        const val NEW_WORK_NAME = "kist-geocode-new"
         private const val KEY_IDS = "memory_ids"
         private const val KEY_DONE = "done"
         private const val KEY_TOTAL = "total"

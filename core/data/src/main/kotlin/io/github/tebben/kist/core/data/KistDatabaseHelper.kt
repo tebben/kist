@@ -7,6 +7,9 @@ import android.database.sqlite.SQLiteOpenHelper
 import io.github.tebben.kist.core.model.DefaultSpaces
 import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.LocationSource
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * Local SQLite schema separating immutable raw user memories from rebuildable
@@ -14,6 +17,63 @@ import io.github.tebben.kist.core.model.LocationSource
  */
 class KistDatabaseHelper(context: Context) :
     SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+
+    private val swapLock = ReentrantLock()
+    private val swapDone = swapLock.newCondition()
+
+    /** Thread replacing the database files right now (restore), or `null`. */
+    @Volatile
+    private var swapOwner: Thread? = null
+
+    /**
+     * Waits while a restore swaps the database files. Without this, a worker or screen asking for the database in
+     * the moment `kist.db` is moved aside made SQLite create an empty vault at the live path (or open a half-placed
+     * file, which the corruption handler deletes and replaces with an empty one).
+     */
+    override fun getWritableDatabase(): SQLiteDatabase {
+        awaitSwap()
+        return super.getWritableDatabase()
+    }
+
+    override fun getReadableDatabase(): SQLiteDatabase {
+        awaitSwap()
+        return super.getReadableDatabase()
+    }
+
+    /**
+     * Runs [block] with the database closed and every other thread's [getWritableDatabase] / [getReadableDatabase]
+     * held until it returns; the calling thread can still open it (to run the upgrade on a restored file). [block]
+     * must not suspend or hop threads. Connections already handed out before were closed by [close] and throw.
+     */
+    fun <T> withDatabaseSwap(block: () -> T): T {
+        swapLock.withLock {
+            check(swapOwner == null) { "a database swap is already running" }
+            swapOwner = Thread.currentThread()
+        }
+        try {
+            close()
+            return block()
+        } finally {
+            close()
+            swapLock.withLock {
+                swapOwner = null
+                swapDone.signalAll()
+            }
+        }
+    }
+
+    private fun awaitSwap() {
+        val owner = swapOwner ?: return
+        if (owner === Thread.currentThread()) return
+        swapLock.withLock {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(SWAP_WAIT_SECONDS)
+            while (swapOwner != null && swapOwner !== Thread.currentThread()) {
+                val left = deadline - System.nanoTime()
+                check(left > 0) { "database is being replaced by a restore" }
+                swapDone.awaitNanos(left)
+            }
+        }
+    }
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -316,6 +376,9 @@ class KistDatabaseHelper(context: Context) :
 
     companion object {
         const val DATABASE_NAME = "kist.db"
+
+        /** A restore swap is renames plus one open; anything waiting longer gives up with an exception. */
+        private const val SWAP_WAIT_SECONDS = 60L
         const val DATABASE_VERSION = 7
         const val FTS_TABLE = "memory_fts"
         const val PIPELINE_VERSION = 3
