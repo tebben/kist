@@ -13,7 +13,8 @@ object EventDateExtractor {
 
     const val MAX_DATES = 10
 
-    private val timePattern = Regex("""(?<![\d.,:])([01]?\d|2[0-3])[:.]([0-5]\d)(?![\d.,:])""")
+    // `[\:` not `[:`: Android's ICU regex reads `[:` as a POSIX property (`[:alpha:]`) and throws on device.
+    private val timePattern = Regex("""(?<![\d.,:])([01]?\d|2[0-3])[\:.]([0-5]\d)(?![\d.,:])""")
 
     fun extract(text: String): List<EventDate> {
         val found = linkedSetOf<EventDate>()

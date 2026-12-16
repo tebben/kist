@@ -32,7 +32,7 @@ object LlmEnrichmentParser {
     private val controlTokens = Regex("""<(start|end)_of_turn>\s*(model|user)?|<\|?[a-z_]+\|?>""", RegexOption.IGNORE_CASE)
     private val codeFence = Regex("""```[a-zA-Z]*""")
     private val leadingAnswer = Regex("""^\s*(\*\*)?\s*(answer|antwoord)\s*:\s*(\*\*)?\s*""", RegexOption.IGNORE_CASE)
-    private val fieldLine = Regex("""^[\s>*#\-]*\**\s*(summary|tags|space|caption)\s*\**\s*[:=]\s*\**\s*(.*)$""", RegexOption.IGNORE_CASE)
+    private val fieldLine = Regex("""^[\s>*#\-]*\**\s*(summary|tags|space|caption)\s*\**\s*[\:=]\s*\**\s*(.*)$""", RegexOption.IGNORE_CASE)
     private val noneValues = setOf("none", "inbox", "n/a", "na", "null", "unknown", "-", "")
 
     /** Removes thinking blocks, chat-template control tokens, markdown fences, and echoed `Answer:` labels. */
