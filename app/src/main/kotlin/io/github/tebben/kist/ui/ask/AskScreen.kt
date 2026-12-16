@@ -85,7 +85,11 @@ fun AskScreen(
     onSubmitQuery: (String) -> Unit,
     onClickCitation: (Long) -> Unit,
     resolveMediaFile: (String?) -> File?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Clears the active conversation so the next question starts fresh. */
+    onNewConversation: () -> Unit = {},
+    /** Saves answer number `index` (0-based) as a normal memory. */
+    onSaveAnswer: (Int) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val listState = rememberLazyListState()
@@ -97,6 +101,13 @@ fun AskScreen(
     }
 
     Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
+        if (answers.isNotEmpty() || pendingAsk != null) {
+            ConversationBar(
+                turns = answers.size + (if (pendingAsk != null) 1 else 0),
+                canReset = !isQuerying,
+                onNewConversation = onNewConversation
+            )
+        }
 
         LazyColumn(
             state = listState,
@@ -121,6 +132,8 @@ fun AskScreen(
                         result = item.result,
                         steps = item.steps,
                         index = index + 1,
+                        savedAs = item.savedAs,
+                        onSave = { onSaveAnswer(index) },
                         onClickCitation = onClickCitation,
                         resolveMediaFile = resolveMediaFile
                     )
@@ -161,6 +174,7 @@ fun AskScreen(
             onSelectScope = onSelectScope,
             queryText = queryText,
             isQuerying = isQuerying,
+            hasConversation = answers.isNotEmpty(),
             onQueryTextChange = onQueryTextChange,
             onSubmitQuery = onSubmitQuery
         )
@@ -327,6 +341,8 @@ private fun AnswerBody(
     result: AskResult,
     steps: List<AskStep>,
     index: Int,
+    savedAs: String?,
+    onSave: () -> Unit,
     onClickCitation: (Long) -> Unit,
     resolveMediaFile: (String?) -> File?
 ) {
@@ -391,12 +407,77 @@ private fun AnswerBody(
         verticalAlignment = Alignment.CenterVertically
     ) {
         AskTimingFooter(steps, modifier = Modifier.weight(1f))
+        SaveKey(savedAs = savedAs, onSave = onSave)
         Text(
             text = "Q%02d".format(index),
             style = MaterialTheme.typography.labelSmall,
             color = colors.muted,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 10.dp)
         )
+    }
+}
+
+/**
+ * Footer key that keeps an answer as a normal memory (orange: a write). Once pressed it turns into a
+ * read-only `SAVED · MEM·042` label.
+ */
+@Composable
+private fun SaveKey(savedAs: String?, onSave: () -> Unit) {
+    val colors = LocalKistColors.current
+    val saved = savedAs != null
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .border(1.dp, if (saved) colors.border else colors.signal, RoundedCornerShape(4.dp))
+            .clickable(enabled = !saved, onClick = onSave)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = if (saved) "SAVED · $savedAs" else "+ SAVE",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (saved) colors.muted else colors.signal,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+/** Slim bar over the transcript: how long the conversation is, and the NEW key that clears it. */
+@Composable
+private fun ConversationBar(turns: Int, canReset: Boolean, onNewConversation: () -> Unit) {
+    val colors = LocalKistColors.current
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = KistSpacing.screenPad, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TurnLabel(
+                text = "CONVERSATION · %02d %s · FOLLOW-UPS ON".format(turns, if (turns == 1) "TURN" else "TURNS"),
+                led = colors.ask
+            )
+            Box(
+                modifier = Modifier
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.card)
+                    .border(1.dp, colors.border, RoundedCornerShape(6.dp))
+                    .clickable(enabled = canReset, onClick = onNewConversation)
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "+ NEW",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (canReset) colors.ink else colors.muted,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = colors.border)
     }
 }
 
@@ -517,6 +598,7 @@ private fun Composer(
     onSelectScope: (Space?) -> Unit,
     queryText: String,
     isQuerying: Boolean,
+    hasConversation: Boolean,
     onQueryTextChange: (String) -> Unit,
     onSubmitQuery: (String) -> Unit
 ) {
@@ -551,7 +633,11 @@ private fun Composer(
             Box(modifier = Modifier.weight(1f)) {
                 if (queryText.isEmpty()) {
                     Text(
-                        text = if (isQuerying) "Kist is working on your question…" else "Ask your archive",
+                        text = when {
+                            isQuerying -> "Kist is working on your question…"
+                            hasConversation -> "Ask a follow-up"
+                            else -> "Ask your archive"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.muted
                     )
