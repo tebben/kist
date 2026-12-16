@@ -40,4 +40,4 @@ Ask now remembers the active conversation, and only that one:
 
 - Answers show as plain text: inline `[MEM·XXX]` stamps are removed for display (the stored answer keeps them).
 - Under the answer, one closed row names the sources (`SOURCE MEM·002`, `SOURCES MEM·011 012 013 +2 ▾`). Tapping it opens the cited memories as the same K.01 slots Stream and Vault use.
-- The turn number (`Q01`) sits at the right end of Kist's label line; the footer keeps the step timings and the SAVE key in the corner.
+- The footer reads `Q01 · SEARCH 0,4 s · ANSWER 2,6 s` with the SAVE key in the right corner.
