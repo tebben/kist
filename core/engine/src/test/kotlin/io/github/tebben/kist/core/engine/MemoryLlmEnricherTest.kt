@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.Space
 import kotlinx.coroutines.runBlocking
@@ -23,6 +24,7 @@ class MemoryLlmEnricherTest {
         override val isReady: Boolean = true
         val prompts = mutableListOf<String>()
         var imageCalls = 0
+        val imagePrompts = mutableListOf<String>()
 
         override suspend fun generate(prompt: String, maxTokens: Int): String {
             if (fail) throw IllegalStateException("native failure")
@@ -32,6 +34,7 @@ class MemoryLlmEnricherTest {
 
         override suspend fun describeImage(imagePath: String, prompt: String): String {
             imageCalls++
+            imagePrompts += prompt
             return caption
         }
 
@@ -103,5 +106,44 @@ class MemoryLlmEnricherTest {
         )
         val ocrLine = prompt.lines().single { it.startsWith("OCR: ") }
         assertEquals(LlmEnrichmentPrompts.MAX_OCR_CHARS, ocrLine.removePrefix("OCR: ").length)
+    }
+
+    @Test
+    fun `screenshot caption uses the screenshot prompt with OCR text and labels the caption`() = runBlocking {
+        val llm = ScriptedLlm(caption = "WhatsApp chat with Anna planning a Saturday market visit at 10:00.")
+        val enricher = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true })
+
+        val screenshot = input(MemoryKind.IMAGE, imagePath = "/vault/media/s.png")
+            .copy(mediaType = MediaType.SCREENSHOT, ocrText = "Anna\nOm 10:00 bij de fontein")
+        val result = enricher.enrich(screenshot)!!
+
+        val visionPrompt = llm.imagePrompts.single()
+        assertTrue(visionPrompt.startsWith(LlmEnrichmentPrompts.SCREENSHOT_CAPTION_PROMPT))
+        assertTrue(visionPrompt.contains("Om 10:00 bij de fontein"))
+        val prompt = llm.prompts.single()
+        assertTrue(prompt.contains("Memory (screenshot, 2026-07-14):"))
+        assertTrue(prompt.contains("Screenshot: WhatsApp chat with Anna"))
+        assertEquals("WhatsApp chat with Anna planning a Saturday market visit at 10:00.", result.caption)
+    }
+
+    @Test
+    fun `detected receipt skips captioning`() = runBlocking {
+        val llm = ScriptedLlm()
+        val enricher = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true })
+
+        val receipt = input(MemoryKind.IMAGE, imagePath = "/vault/media/r.jpg").copy(mediaType = MediaType.RECEIPT)
+        val result = enricher.enrich(receipt)!!
+
+        assertEquals(0, llm.imageCalls)
+        assertNull(result.caption)
+    }
+
+    @Test
+    fun `photo caption prompt never carries OCR text`() {
+        assertEquals(
+            LlmEnrichmentPrompts.PHOTO_CAPTION_PROMPT,
+            LlmEnrichmentPrompts.captionPrompt(MediaType.PHOTO, "Kalverstraat")
+        )
+        assertNull(LlmEnrichmentPrompts.captionPrompt(MediaType.RECEIPT, "TOTAAL 11,67"))
     }
 }

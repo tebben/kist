@@ -6,28 +6,37 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import io.github.tebben.kist.core.engine.EmbeddingEngine
+import io.github.tebben.kist.core.engine.EventDateExtractor
+import io.github.tebben.kist.core.engine.MediaTypeDetector
 import io.github.tebben.kist.core.engine.InboxDefaultSpaceClassifier
 import io.github.tebben.kist.core.engine.LlmEnrichmentInput
 import io.github.tebben.kist.core.engine.MemoryLlmEnricher
 import io.github.tebben.kist.core.engine.MemoryLlmEnrichment
 import io.github.tebben.kist.core.engine.MemorySearchSource
+import io.github.tebben.kist.core.engine.ModelCatalog
 import io.github.tebben.kist.core.engine.OcrEngine
 import io.github.tebben.kist.core.engine.ReceiptFactExtractor
+import io.github.tebben.kist.core.engine.ReceiptIdentity
+import io.github.tebben.kist.core.engine.Sha256Verifier
 import io.github.tebben.kist.core.engine.SpaceClassifier
 import io.github.tebben.kist.core.engine.SpaceTagging
-import io.github.tebben.kist.core.engine.StubOcrEngine
+import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.DateMath
 import io.github.tebben.kist.core.model.DefaultSpaces
 import io.github.tebben.kist.core.model.DerivedEnrichment
+import io.github.tebben.kist.core.model.DuplicateMatch
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.EuropeanFormat
+import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.HybridRanker
+import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.QueryTokenizer
 import io.github.tebben.kist.core.model.RankedHit
 import io.github.tebben.kist.core.model.RawMemory
 import io.github.tebben.kist.core.model.Space
+import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.core.model.VaultStats
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +46,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -56,30 +66,39 @@ class KistRepository(
 ) : MemorySearchSource {
 
     private val enrichmentMutex = Mutex()
+    private val mediaTextReader = MediaTextReader(ocrEngine, context.cacheDir)
 
-    /** Instant capture (< 100 ms): persists raw data and initial search entry, then queues enrichment. */
+    /**
+     * Instant capture (< 100 ms): persists raw data and initial search entry, then queues enrichment.
+     *
+     * With a [mediaUri] the kind is decided here, never by the user: images become [MemoryKind.IMAGE], small
+     * PDF / text / Markdown files [MemoryKind.FILE]. An unsupported attachment is dropped; when there is no text
+     * either, nothing is saved and `null` is returned.
+     */
     suspend fun captureQuickMemory(
-        kind: MemoryKind,
         rawText: String,
         mediaUri: Uri? = null,
         spaceHintId: Long? = null,
         scheduleAsyncEnrichment: Boolean = true
-    ): MemoryRecord = withContext(ioDispatcher) {
-        val relPath = mediaUri?.let { mediaManager.copyUriToVault(it) }
-        val exif = relPath?.let { mediaManager.resolveMediaFile(it) }
+    ): MemoryRecord? = withContext(ioDispatcher) {
+        val stored = mediaUri?.let { uri ->
+            mediaManager.describeAttachment(uri)?.let { attachment ->
+                mediaManager.copyUriToVault(uri, attachment.extension)?.let { relPath -> attachment to relPath }
+            }
+        }
+        val relPath = stored?.second
+        val kind = stored?.first?.kind ?: MemoryKind.FACT
+        if (kind == MemoryKind.FACT && rawText.isBlank()) return@withContext null
+        val mediaName = stored?.first?.displayName
+        val exif = relPath?.takeIf { kind == MemoryKind.IMAGE }
+            ?.let { mediaManager.resolveMediaFile(it) }
             ?.let { ExifContextReader.read(it) }
 
         val now = LocalDateTime.now()
         val capturedDate = exif?.capturedDate ?: now.toLocalDate().toString()
         val capturedTime = exif?.capturedTime ?: now.format(DateTimeFormatter.ofPattern("HH:mm"))
         val capturedAtIso = "${capturedDate}T${capturedTime}:00"
-        val cleanText = rawText.trim().ifEmpty {
-            when (kind) {
-                MemoryKind.RECEIPT -> "Captured receipt"
-                MemoryKind.PHOTO -> "Captured photo"
-                MemoryKind.FACT -> "Saved note"
-            }
-        }
+        val cleanText = rawText.trim().ifEmpty { CapturePlaceholders.forKind(kind) }
 
         val spaces = listSpaces()
         val inboxId = resolveInboxId(spaces)
@@ -99,10 +118,12 @@ class KistRepository(
                 put("captured_date", capturedDate)
                 put("captured_time", capturedTime)
                 put("exif_location", exif?.locationLabel)
+                put("media_name", mediaName)
             }
             val insertedId = db.insertOrThrow("raw_memories", null, rawValues)
 
-            val initialTags = SpaceTagging.structuralTags(kind, assignedSpace)
+            // Notes carry no type tag; images and files get theirs once enrichment has detected what they are.
+            val initialTags = SpaceTagging.structuralTags(null, assignedSpace)
             val derivedValues = ContentValues().apply {
                 put("memory_id", insertedId)
                 put("space_id", assignedSpaceId)
@@ -121,7 +142,7 @@ class KistRepository(
             upsertFtsRow(
                 db = db,
                 memoryId = insertedId,
-                rawText = cleanText,
+                rawText = listOfNotNull(cleanText, mediaName).joinToString(" "),
                 ocrText = "",
                 summary = "",
                 structuredFacts = "",
@@ -142,7 +163,7 @@ class KistRepository(
         getRecordsByIds(listOf(memoryId)).first()
     }
 
-    /** Fast pass: OCR + embeddings + FTS for one memory without touching `raw_memories`. */
+    /** Fast pass: OCR + image-type detection + embeddings + FTS for one memory without touching `raw_memories`. */
     suspend fun enrichMemory(memoryId: Long): Boolean = withContext(ioDispatcher) {
         enrichmentMutex.withLock {
             enrichMemoryLocked(memoryId, runOcr = true, runLlm = false)
@@ -163,7 +184,11 @@ class KistRepository(
     /**
      * Rebuilds derived rows for [memoryId]. Batch callers run an OCR pass over every item before an LLM
      * pass ([runOcr] / [runLlm]) so heavy-tier OCR and multi-gigabyte VLM weights are swapped once per
-     * batch instead of once per receipt. A pass with [runOcr] = false reuses the stored `ocr_text`.
+     * batch instead of once per image. A pass with [runOcr] = false reuses the stored `ocr_text`.
+     *
+     * Every image is OCR'd and every file's text is read ([MediaTextReader]); that text is indexed and, with
+     * cheap file signals, decides the detected [MediaType], which picks receipt fact extraction, the type tag,
+     * and the Gemma caption prompt.
      */
     private suspend fun enrichMemoryLocked(memoryId: Long, runOcr: Boolean, runLlm: Boolean): Boolean {
         val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return false
@@ -173,19 +198,37 @@ class KistRepository(
         val raw = current.raw
         val mediaFile = mediaManager.resolveMediaFile(raw.mediaRelPath)
 
-        val freshOcr = if (runOcr && raw.kind == MemoryKind.RECEIPT && mediaFile != null) {
-            ocrEngine.recognizeText(mediaFile.absolutePath).takeIf { it.isNotBlank() }
-        } else {
-            null
-        }
-        val ocrText = freshOcr ?: current.derived.ocrText
-        val ocrModelId = when {
-            freshOcr != null && ocrEngine.modelId != StubOcrEngine.DEFAULT_MODEL_ID -> ocrEngine.modelId
-            !runOcr -> previousOcrModelId(current.derived.modelId)
+        val imageFile = mediaFile?.takeIf { raw.kind in IMAGE_KINDS }
+        val documentFile = mediaFile?.takeIf { raw.kind == MemoryKind.FILE }
+
+        val fresh = when {
+            !runOcr -> null
+            imageFile != null -> mediaTextReader.readImage(imageFile)
+            documentFile != null -> mediaTextReader.readFile(documentFile)
             else -> null
         }
+        // Only a real reading is authoritative (blank means "no text"); with just the OCR stub, keep whatever an
+        // earlier real pass stored.
+        val authoritative = fresh?.authoritative == true
+        val ocrText = if (authoritative) fresh?.text?.takeIf { it.isNotBlank() } else current.derived.ocrText
+        val ocrModelId = if (authoritative) fresh?.ocrModelId else previousOcrModelId(current.derived.modelId)
 
-        val structuredFacts = if (raw.kind == MemoryKind.RECEIPT && !ocrText.isNullOrBlank()) {
+        val detectedType = when {
+            imageFile != null -> MediaTypeDetector.detect(ImageSignalReader.read(imageFile, ocrText))
+            documentFile != null -> MediaTypeDetector.detectFile(ocrText)
+            else -> null
+        }
+        // A type the user picked in the Inspector always wins over detection.
+        val mediaType = raw.userMediaType ?: MediaType.resolve(raw.kind, detectedType)
+        val isReceipt = mediaType == MediaType.RECEIPT
+        val mediaSha256 = if (runOcr && mediaFile != null) {
+            runCatching { mediaFile.inputStream().use { Sha256Verifier.sha256Hex(it) } }.getOrNull()
+        } else {
+            current.derived.mediaSha256
+        }
+        val eventDates = EventDateExtractor.extract(listOfNotNull(raw.text, ocrText).joinToString("\n"))
+
+        val structuredFacts = if (isReceipt && !ocrText.isNullOrBlank()) {
             ReceiptFactExtractor.buildReceiptStructuredFacts(ocrText, raw.capturedDate)
         } else {
             buildStructuredFacts(raw.text, raw.capturedDate, ocrText)
@@ -201,10 +244,12 @@ class KistRepository(
                     rawText = raw.text,
                     capturedDate = raw.capturedDate,
                     ocrText = ocrText,
-                    structuredFacts = structuredFacts.takeIf { raw.kind == MemoryKind.RECEIPT },
+                    structuredFacts = structuredFacts.takeIf { isReceipt },
                     exifLocation = raw.exifLocation,
-                    imagePath = mediaFile?.absolutePath?.takeIf { raw.kind == MemoryKind.PHOTO },
-                    candidateSpaces = if (isLocked) emptyList() else spaces.filter { it.id != inboxId }
+                    imagePath = imageFile?.absolutePath,
+                    candidateSpaces = if (isLocked) emptyList() else spaces.filter { it.id != inboxId },
+                    mediaType = mediaType,
+                    fileName = raw.mediaName
                 )
             )
         } else {
@@ -213,17 +258,18 @@ class KistRepository(
         // An LLM-only pass that produced nothing would just rewrite identical deterministic rows.
         if (llmOnly && llm == null) return false
 
-        val combinedText = listOfNotNull(raw.text, ocrText, llm?.caption, raw.exifLocation).joinToString(" ")
+        val combinedText = listOfNotNull(raw.text, raw.mediaName, ocrText, llm?.caption, raw.exifLocation)
+            .joinToString(" ")
         val llmSpaceId = llm?.spaceCode?.let { code -> spaces.firstOrNull { it.code == code }?.id }
         val spaceId = when {
             isLocked -> current.derived.spaceId
             llmSpaceId != null -> llmSpaceId
-            else -> spaceClassifier.classifySpaceId(combinedText, raw.kind, spaces, inboxId)
+            else -> spaceClassifier.classifySpaceId(combinedText, mediaType, spaces, inboxId)
         }
         val assignedSpace = spaces.firstOrNull { it.id == spaceId }
-        val tags = (SpaceTagging.structuralTags(raw.kind, assignedSpace) + llm?.tags.orEmpty()).distinct()
-        val deterministicSummary = if (raw.kind == MemoryKind.RECEIPT && !ocrText.isNullOrBlank()) {
-            if (raw.text.equals("Captured receipt", ignoreCase = true)) {
+        val tags = (SpaceTagging.structuralTags(mediaType, assignedSpace) + llm?.tags.orEmpty()).distinct()
+        val deterministicSummary = if (isReceipt && !ocrText.isNullOrBlank()) {
+            if (CapturePlaceholders.isPlaceholder(raw.text)) {
                 structuredFacts
             } else {
                 "${raw.text} · $structuredFacts"
@@ -242,6 +288,7 @@ class KistRepository(
 
         val vectorInput = listOfNotNull(
             raw.text,
+            raw.mediaName,
             llm?.caption,
             ocrText,
             summary,
@@ -267,6 +314,9 @@ class KistRepository(
                 put("model_id", derivedModelId)
                 put("status", status.name)
                 put("updated_at_iso", nowIso)
+                put("media_type", mediaType?.name)
+                put("media_sha256", mediaSha256)
+                put("event_dates", JSONArray(eventDates.map { it.token }).toString())
             }
             db.replaceOrThrow("derived_enrichments", null, derivedValues)
 
@@ -281,7 +331,7 @@ class KistRepository(
             upsertFtsRow(
                 db = db,
                 memoryId = memoryId,
-                rawText = raw.text,
+                rawText = ftsRawText(raw),
                 ocrText = ocrText.orEmpty(),
                 summary = summary.orEmpty(),
                 structuredFacts = structuredFacts.orEmpty(),
@@ -333,7 +383,7 @@ class KistRepository(
     ): MemoryRecord? = withContext(ioDispatcher) {
         val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withContext null
         val targetSpace = listSpaces().firstOrNull { it.id == spaceId } ?: return@withContext null
-        val tags = SpaceTagging.retag(current.derived.tags, current.raw.kind, current.space, targetSpace)
+        val tags = SpaceTagging.retag(current.derived.tags, current.mediaType, current.space, targetSpace)
         val nowIso = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
 
         val db = dbHelper.writableDatabase
@@ -353,7 +403,7 @@ class KistRepository(
             upsertFtsRow(
                 db = db,
                 memoryId = memoryId,
-                rawText = current.raw.text,
+                rawText = ftsRawText(current.raw),
                 ocrText = current.derived.ocrText.orEmpty(),
                 summary = current.derived.summary.orEmpty(),
                 structuredFacts = current.derived.structuredFacts.orEmpty(),
@@ -392,6 +442,64 @@ class KistRepository(
             enrichMemoryLocked(memoryId, runOcr = ocrNeverRan, runLlm = false)
             getRecordsByIds(listOf(memoryId)).firstOrNull()
         }
+    }
+
+    /**
+     * Stores the user's [type] for [memoryId] in the `memory_user_types` overlay (or removes it when `null`,
+     * returning to detection) and rebuilds derived rows: receipt facts, type tag, and summary follow the new
+     * type. Callers may follow up with the LLM pass, whose caption prompt depends on the type.
+     */
+    suspend fun setUserMediaType(memoryId: Long, type: MediaType?): MemoryRecord? = withContext(ioDispatcher) {
+        enrichmentMutex.withLock {
+            val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
+            if (type != null && type !in MediaType.choicesFor(current.raw.kind)) return@withLock current
+            val db = dbHelper.writableDatabase
+            val idArg = arrayOf(memoryId.toString())
+            if (type == null) {
+                db.delete("memory_user_types", "memory_id = ?", idArg)
+            } else {
+                db.replaceOrThrow("memory_user_types", null, ContentValues().apply {
+                    put("memory_id", memoryId)
+                    put("media_type", type.name)
+                    put("set_at_iso", LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
+                })
+            }
+            val ocrNeverRan = current.derived.status == EnrichmentStatus.PENDING
+            enrichMemoryLocked(memoryId, runOcr = ocrNeverRan, runLlm = false)
+            getRecordsByIds(listOf(memoryId)).firstOrNull()
+        }
+    }
+
+    /**
+     * Other memories that look like the same thing as [memoryId]: a byte-identical media file, or (for
+     * receipts) the same purchase per [ReceiptIdentity], such as the paper receipt and the emailed PDF.
+     */
+    suspend fun findDuplicates(memoryId: Long): List<DuplicateMatch> = withContext(ioDispatcher) {
+        val target = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withContext emptyList()
+        val matches = linkedMapOf<Long, DuplicateMatch>()
+        target.derived.mediaSha256?.let { sha ->
+            val ids = mutableListOf<Long>()
+            dbHelper.readableDatabase.rawQuery(
+                "SELECT memory_id FROM derived_enrichments WHERE media_sha256 = ? AND memory_id != ?",
+                arrayOf(sha, memoryId.toString())
+            ).use { c -> while (c.moveToNext()) ids += c.getLong(0) }
+            getRecordsByIds(ids).forEach { matches[it.raw.id] = DuplicateMatch(it, DuplicateMatch.Reason.SAME_FILE) }
+        }
+        if (target.mediaType == MediaType.RECEIPT) {
+            ReceiptIdentity.of(target.derived.ocrText, target.raw.capturedDate)?.let { identity ->
+                listReceipts(null)
+                    .filter { it.raw.id != memoryId && it.raw.id !in matches }
+                    .filter { other ->
+                        ReceiptIdentity.of(other.derived.ocrText, other.raw.capturedDate)?.matches(identity) == true
+                    }
+                    .forEach { matches[it.raw.id] = DuplicateMatch(it, DuplicateMatch.Reason.SAME_RECEIPT) }
+            }
+        }
+        matches.values.toList()
+    }
+
+    override suspend fun listReceipts(spaceId: Long?): List<MemoryRecord> = withContext(ioDispatcher) {
+        queryOrderedRecords(spaceId).filter { it.mediaType == MediaType.RECEIPT }
     }
 
     /**
@@ -458,7 +566,7 @@ class KistRepository(
             db.beginTransaction()
             try {
                 affected.forEach { record ->
-                    val tags = SpaceTagging.retag(record.derived.tags, record.raw.kind, target, inbox)
+                    val tags = SpaceTagging.retag(record.derived.tags, record.mediaType, target, inbox)
                     db.update(
                         "derived_enrichments",
                         ContentValues().apply {
@@ -473,7 +581,7 @@ class KistRepository(
                     upsertFtsRow(
                         db = db,
                         memoryId = record.raw.id,
-                        rawText = record.raw.text,
+                        rawText = ftsRawText(record.raw),
                         ocrText = record.derived.ocrText.orEmpty(),
                         summary = record.derived.summary.orEmpty(),
                         structuredFacts = record.derived.structuredFacts.orEmpty(),
@@ -599,7 +707,27 @@ class KistRepository(
         spaces
     }
 
-    suspend fun listMemories(query: String = "", spaceId: Long? = null): List<MemoryRecord> =
+    /**
+     * Stream / Vault listing: newest first, or hybrid-ranked for a [query]; narrowed by [filter]. The
+     * [VaultFilter.UPCOMING] filter sorts by the soonest mentioned date instead.
+     */
+    suspend fun listMemories(
+        query: String = "",
+        spaceId: Long? = null,
+        filter: VaultFilter? = null,
+        today: LocalDate = LocalDate.now()
+    ): List<MemoryRecord> = withContext(ioDispatcher) {
+        val records = searchMemories(query, spaceId)
+        if (filter == null) return@withContext records
+        val filtered = records.filter { filter.matches(it, today) }
+        if (filter == VaultFilter.UPCOMING) {
+            filtered.sortedBy { EventDate.upcoming(it.derived.eventDates, today).first() }
+        } else {
+            filtered
+        }
+    }
+
+    private suspend fun searchMemories(query: String, spaceId: Long?): List<MemoryRecord> =
         withContext(ioDispatcher) {
             val trimmed = query.trim()
             if (trimmed.isEmpty()) {
@@ -629,12 +757,23 @@ class KistRepository(
             """.trimIndent(),
             arrayOf(activeModelId)
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-        val pendingReceiptOcrCount = db.rawQuery(
+        // Images whose derived model_id lacks the real OCR model: never read, or read only by the stub.
+        // Files are excluded: most carry a text layer and never need OCR.
+        val pendingImageOcrCount = db.rawQuery(
             """
             SELECT COUNT(*) FROM raw_memories r
             JOIN derived_enrichments d ON d.memory_id = r.id
-            WHERE r.kind = 'RECEIPT' AND r.media_rel_path IS NOT NULL
-              AND (d.ocr_text IS NULL OR d.ocr_text = '')
+            WHERE r.kind IN ('IMAGE', 'PHOTO', 'RECEIPT') AND r.media_rel_path IS NOT NULL
+              AND d.model_id NOT LIKE ?
+            """.trimIndent(),
+            arrayOf("%${ModelCatalog.PADDLE_OCR_ID}%")
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        val undetectedMediaCount = db.rawQuery(
+            """
+            SELECT COUNT(*) FROM raw_memories r
+            JOIN derived_enrichments d ON d.memory_id = r.id
+            WHERE r.kind != 'FACT' AND r.media_rel_path IS NOT NULL
+              AND d.media_type IS NULL AND d.status != 'PENDING'
             """.trimIndent(),
             null
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
@@ -649,7 +788,8 @@ class KistRepository(
             vectorDimensions = embeddingEngine.dimensions,
             activeEmbeddingModelId = activeModelId,
             staleVectorCount = staleCount,
-            pendingReceiptOcrCount = pendingReceiptOcrCount,
+            pendingImageOcrCount = pendingImageOcrCount,
+            undetectedMediaCount = undetectedMediaCount,
             pendingLlmEnrichmentCount = pendingLlmCount
         )
     }
@@ -771,7 +911,9 @@ class KistRepository(
             capturedTime = c.getString(6),
             exifLocation = c.getString(7),
             editedText = c.getString(22),
-            editedAtIso = c.getString(23)
+            editedAtIso = c.getString(23),
+            mediaName = c.getString(25),
+            userMediaType = MediaType.fromName(c.getString(28))
         )
         val tags = parseTagsJson(c.getString(13))
         val derived = DerivedEnrichment(
@@ -785,7 +927,10 @@ class KistRepository(
             pipelineVersion = c.getInt(14),
             modelId = c.getString(15),
             status = runCatching { EnrichmentStatus.valueOf(c.getString(16)) }
-                .getOrDefault(EnrichmentStatus.PENDING)
+                .getOrDefault(EnrichmentStatus.PENDING),
+            mediaType = MediaType.fromName(c.getString(24)),
+            mediaSha256 = c.getString(26),
+            eventDates = parseTagsJson(c.getString(27)).mapNotNull { EventDate.parse(it) }
         )
         val space = Space(
             id = c.getLong(17),
@@ -827,6 +972,9 @@ class KistRepository(
         })
     }
 
+    /** FTS `raw_text`: the effective text plus the original file name, so `factuur coolblue` finds the PDF. */
+    private fun ftsRawText(raw: RawMemory): String = listOfNotNull(raw.text, raw.mediaName).joinToString(" ")
+
     private fun buildStructuredFacts(rawText: String, capturedDate: String, ocrText: String?): String {
         val dates = DateMath.extractIsoDates("$rawText ${ocrText.orEmpty()}")
         val dateAnchor = dates.firstOrNull()?.toString() ?: capturedDate
@@ -848,15 +996,15 @@ class KistRepository(
     private fun previousOcrModelId(modelId: String): String? =
         modelId.split(MODEL_ID_SEPARATOR).getOrNull(1)?.takeIf { it.startsWith(OCR_MODEL_PREFIX) }
 
-    private fun buildSummary(rawText: String, ocrText: String?): String =
-        if (!ocrText.isNullOrBlank()) {
-            "$rawText · OCR: ${ocrText.take(80)}"
-        } else {
-            rawText
-        }
+    private fun buildSummary(rawText: String, ocrText: String?): String = when {
+        ocrText.isNullOrBlank() -> rawText
+        CapturePlaceholders.isPlaceholder(rawText) -> "OCR: ${ocrText.replace('\n', ' ').take(120)}"
+        else -> "$rawText · OCR: ${ocrText.take(80)}"
+    }
 
     companion object {
         private const val MODEL_ID_SEPARATOR = " + "
+        private val IMAGE_KINDS = setOf(MemoryKind.IMAGE, MemoryKind.PHOTO, MemoryKind.RECEIPT)
         private const val OCR_MODEL_PREFIX = "paddleocr"
         private val BASE_RECORD_SELECT = """
             SELECT
@@ -865,11 +1013,14 @@ class KistRepository(
                 d.space_id, d.space_user_locked, d.ocr_text, d.summary, d.structured_facts,
                 d.tags_json, d.pipeline_version, d.model_id, d.status,
                 s.id, s.code, s.name, s.description, s.color_hex,
-                e.edited_text, e.edited_at_iso
+                e.edited_text, e.edited_at_iso,
+                d.media_type, r.media_name,
+                d.media_sha256, d.event_dates, ut.media_type
             FROM raw_memories r
             JOIN derived_enrichments d ON d.memory_id = r.id
             JOIN spaces s ON s.id = d.space_id
             LEFT JOIN memory_user_edits e ON e.memory_id = r.id
+            LEFT JOIN memory_user_types ut ON ut.memory_id = r.id
         """.trimIndent()
     }
 }

@@ -8,12 +8,20 @@ User / Share Sheet ──▶ Insert raw_memories + copy media (< 100 ms)
                            ▼ (async WorkManager: EnrichmentWorker)
                        EXIF Reader (date, time, GPS)
                            │
-            ┌──────────────┴──────────────┐
-       Receipt/Text Img               Photo / Text
-            ▼                             ▼
-        OcrEngine (PaddleOCR)         LlmEngine vision/caption (optional)
-            └──────────────┬──────────────┘
+                           ▼ (images & files)
+                       MediaTextReader: OCR every image; PDF text layer
+                       (or page render + OCR); .txt/.md as UTF-8
+                           │
                            ▼
+                       MediaTypeDetector (EXIF + PNG + shape + text)
+            ┌──────────┬───┴──────┬───────────┐
+          PHOTO    SCREENSHOT  DOCUMENT    RECEIPT
+            └──────────┴───┬──────┘           ▼
+                           ▼            ReceiptFactExtractor
+              LlmEngine type-specific caption  │
+              (optional; OCR text in prompt)   │
+                           └─────────┬─────────┘
+                                     ▼
             Structured summary + tags + Space hint
                            ▼
             EmbeddingEngine (256-dim float vector)
@@ -23,8 +31,8 @@ User / Share Sheet ──▶ Insert raw_memories + copy media (< 100 ms)
 
 Enrichment runs in two passes (ADR 0007) so the mutually exclusive heavy models swap once per batch:
 
-1. **Index pass:** `OcrEngine` (receipts) → deterministic `ReceiptFactExtractor` facts → embedding `SpaceClassifier` → `EmbeddingEngine` → status `INDEXED` / `OCR_INDEXED`. Results are searchable immediately.
-2. **AI pass (only when a Gemma 4 bundle is installed & selected):** `MemoryLlmEnricher` runs `describeImage` for photos, then one `generate` call returning `SUMMARY / TAGS / SPACE` lines. Summary + caption go to `derived_enrichments.summary`, tags merge into `tags_json`, an LLM-chosen existing Space overrides the embedding route unless the user locked it, and status becomes `LLM_INDEXED`. Raw memories and receipt `structured_facts` are never modified.
+1. **Index pass:** media SHA-256 + `MediaTextReader` (OCR on every image, text from PDF / `.txt` / `.md` files) → `MediaTypeDetector` (`derived_enrichments.media_type`, ADR 0009) → deterministic `ReceiptFactExtractor` facts for receipts → embedding `SpaceClassifier` → `EmbeddingEngine` → status `INDEXED` / `OCR_INDEXED`. Results are searchable immediately.
+2. **AI pass (only when a Gemma 4 bundle is installed & selected):** `MemoryLlmEnricher` runs `describeImage` with a type-specific prompt (photo: one-sentence scene caption; screenshot: app/site and what it is about; document: kind, sender, subject; receipts are not captioned). Screenshot and document prompts include up to 800 characters of OCR text because the VLM sees a ≤ 1 024 px downscale and misreads small text. Then one `generate` call returning `SUMMARY / TAGS / SPACE` lines. Summary + caption go to `derived_enrichments.summary`, tags merge into `tags_json`, an LLM-chosen existing Space overrides the embedding route unless the user locked it, and status becomes `LLM_INDEXED`. Raw memories and receipt `structured_facts` are never modified.
 
 **Enrichment queue controls (roadmap 3.4).** The index pass always runs immediately. **Local Engine → Enrichment Queue** chooses when the AI pass runs (`EnrichmentQueue`, decisions in pure `EnrichmentQueuePolicy`):
 
@@ -43,8 +51,12 @@ Enrichment runs in two passes (ADR 0007) so the mutually exclusive heavy models 
 3. **Deterministic Date & Age Enrichment (`DateMath`):**
    - Scan retrieved candidates for ISO dates (`YYYY-MM-DD`) when queries mention birthdays, age, *"how old"*, or *"when"*.
    - Compute `nextBirthday` and `turningAge` relative to injected `today: LocalDate` so small 2B–4B LLMs never guess calendar arithmetic.
-4. **Grounded Answer Synthesis:**
+4. **Exact Spending (`SpendingAnalyzer`, ADR 0010):**
+   - Runs when the question has a spending verb (*hoeveel / how much / uitgegeven / spent*) **and** a scope: a period (*vorige maand*, *in november*, *2025*, *this week*), a store name found in the user's receipts, or an explicit *total*. "How much did the dishwasher cost?" has no scope and goes through normal retrieval.
+   - Sums **every** matching receipt (`MemorySearchSource.listReceipts`, not just the top-K) from deterministic receipt facts (total in cents, date, store), per currency.
+   - The result goes into the hint block with up to 10 cited receipts; the first 3 also lead the prompt evidence, and citation resolution covers all summed receipts. Without an LLM the extractive answer states the total with citations.
+5. **Grounded Answer Synthesis:**
    - `GroundedPromptBuilder` formats `Today: YYYY-MM-DD`, computed date hints, and `[MEM·XXX]` evidence blocks.
    - `LlmEngine.generate(...)` writes a 1–3 sentence grounded answer citing `[MEM·XXX]` (`DelegatingLlmEngine` → `LiteRtLmEngine` running Gemma 4 E2B/E4B, ADR 0007). Output is cleaned by `LlmEnrichmentParser.cleanModelText`; if no generative model is installed or the reply is blank, deterministic extractive synthesis returns the exact grounded snippet + citation cleanly.
-5. **Citation Resolution (`CitationParser`):**
+6. **Citation Resolution (`CitationParser`):**
    - Parses `[MEM·XXX]` tokens in order, maps them back to `MemoryRecord`s, and returns `AskResult` with tappable `SourceCitation` Evidence Cards.

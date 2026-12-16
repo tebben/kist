@@ -3,4 +3,8 @@
     <cache-path
         name="captured_camera"
         path="camera/" />
+    <!-- Vault PDFs / text files, shared read-only with a viewer app one intent at a time (VaultFileOpener). -->
+    <files-path
+        name="vault_media"
+        path="media/" />
 </paths>
