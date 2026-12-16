@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.Space
@@ -64,9 +65,22 @@ object LlmEnrichmentPrompts {
         return "$base\nText read from the image by OCR (may contain errors):\n${ocr.take(MAX_CAPTION_OCR_CHARS)}"
     }
 
+    /**
+     * Summary instruction when the user typed a note with an attachment: the note is already stored verbatim,
+     * so the summary should say what the attachment adds instead of restating it.
+     */
+    const val ATTACHMENT_SUMMARY_RULE =
+        "SUMMARY: one factual sentence, max 25 words, about what the attachment shows or says, keep names, " +
+            "numbers, dates and codes verbatim. The user's note is already saved, so do not repeat it"
+
+    const val PLAIN_SUMMARY_RULE =
+        "SUMMARY: one factual sentence, max 25 words, keep names, numbers, dates and codes verbatim"
+
     fun buildEnrichmentPrompt(input: LlmEnrichmentInput, caption: String?): String = buildString {
+        val note = userNote(input)
+        val hasAttachment = input.kind != MemoryKind.FACT
         appendLine("You index a private offline memory archive. Read the memory and reply with exactly these lines:")
-        appendLine("SUMMARY: one factual sentence, max 25 words, keep names, numbers, dates and codes verbatim")
+        appendLine(if (hasAttachment && note != null) ATTACHMENT_SUMMARY_RULE else PLAIN_SUMMARY_RULE)
         appendLine("TAGS: 2-${LlmEnrichmentParser.MAX_TAGS} short lowercase topic keywords, comma separated")
         if (input.candidateSpaces.isNotEmpty()) {
             appendLine("SPACE: the single best matching space code from the list below, or NONE")
@@ -80,7 +94,11 @@ object LlmEnrichmentPrompts {
         appendLine()
         val type = input.effectiveMediaType
         appendLine("Memory (${(type?.name ?: input.kind.name).lowercase()}, ${input.capturedDate}):")
-        appendLine("Note: ${input.rawText.take(MAX_RAW_CHARS)}")
+        // A generated placeholder ("Captured photo") tells the model nothing, so it is left out.
+        note?.let { text ->
+            val label = if (hasAttachment) "User's note (context only)" else "Note"
+            appendLine("$label: ${text.take(MAX_RAW_CHARS)}")
+        }
         input.fileName?.takeIf { it.isNotBlank() }?.let { appendLine("File: $it") }
         caption?.takeIf { it.isNotBlank() }?.let { appendLine("${captionLabel(type)}: $it") }
         input.exifLocation?.takeIf { it.isNotBlank() }?.let { appendLine("Location: $it") }
@@ -91,6 +109,10 @@ object LlmEnrichmentPrompts {
         appendLine()
         append("Do not invent facts that are not in the memory.")
     }
+
+    /** The text the user typed, or `null` for a generated capture placeholder. */
+    fun userNote(input: LlmEnrichmentInput): String? =
+        input.rawText.trim().takeUnless { it.isEmpty() || CapturePlaceholders.isPlaceholder(it) }
 
     private fun captionLabel(type: MediaType?): String = when (type) {
         MediaType.SCREENSHOT -> "Screenshot"
@@ -135,11 +157,16 @@ class MemoryLlmEnricher(
                 raw = engine.generate(prompt, maxTokens),
                 allowedSpaceCodes = spaces.map { it.code }.toSet()
             )
-            if (caption == null && parsed.summary == null && parsed.tags.isEmpty()) return null
+            // Small models still echo the note now and then; a summary that only restates it adds nothing.
+            val summary = parsed.summary?.takeUnless {
+                LlmEnrichmentParser.restatesNote(it, LlmEnrichmentPrompts.userNote(input)) ||
+                    LlmEnrichmentParser.restatesNote(it, caption)
+            }
+            if (caption == null && summary == null && parsed.tags.isEmpty()) return null
 
             MemoryLlmEnrichment(
                 caption = caption,
-                summary = parsed.summary,
+                summary = summary,
                 tags = parsed.tags,
                 spaceCode = parsed.spaceCode,
                 modelId = engine.modelId
