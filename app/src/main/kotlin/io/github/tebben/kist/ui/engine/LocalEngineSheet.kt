@@ -83,7 +83,8 @@ fun LocalEngineSheet(
     onReindexVault: () -> Unit,
     onDismiss: () -> Unit,
     headerStyle: HeaderStyle = HeaderStyle.STRIP,
-    onSelectHeaderStyle: (HeaderStyle) -> Unit = {}
+    onSelectHeaderStyle: (HeaderStyle) -> Unit = {},
+    securitySection: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalKistColors.current
     var pendingImportModelId by remember { mutableStateOf<String?>(null) }
@@ -239,8 +240,11 @@ fun LocalEngineSheet(
                         onEnrichPending = onEnrichPending
                     )
 
+                    // 08 SECURITY: the caller draws its own section header so the LED can follow the lock state.
+                    securitySection?.invoke()
+
                     SectionHeader(
-                        number = "08",
+                        number = if (securitySection != null) "09" else "08",
                         title = "ARCHIVE INDEX",
                         led = if (isReindexing) colors.signal else colors.ledGreen,
                         tag = "V${stats.pipelineVersion}"

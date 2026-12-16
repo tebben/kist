@@ -1,13 +1,27 @@
 package io.github.tebben.kist
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.tebben.kist.lock.AppLock
+import io.github.tebben.kist.lock.DeviceAuth
+import io.github.tebben.kist.lock.LockScreen
 import io.github.tebben.kist.ui.KistApp
 import io.github.tebben.kist.ui.theme.KistTheme
 import io.github.tebben.kist.widget.QuickCaptureMode
@@ -16,6 +30,8 @@ import io.github.tebben.kist.widget.QuickCaptureRequest
 class MainActivity : ComponentActivity() {
 
     private var pendingQuickCapture by mutableStateOf<QuickCaptureRequest?>(null)
+    private lateinit var appLock: AppLock
+    private var authCancel: CancellationSignal? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -24,14 +40,93 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) pendingQuickCapture = parseQuickCaptureIntent(intent)
 
         val container = (application as KistApplication).container
+        appLock = container.appLock
         setContent {
             KistTheme {
-                KistApp(
-                    container = container,
-                    quickCapture = pendingQuickCapture,
-                    onConsumeQuickCapture = { pendingQuickCapture = null }
-                )
+                val lock by appLock.state.collectAsState()
+                val focusManager = LocalFocusManager.current
+                LaunchedEffect(lock.locked) {
+                    if (lock.locked) focusManager.clearFocus(force = true)
+                }
+                LaunchedEffect(lock.active) {
+                    // Keep the vault out of the Recents thumbnail while the lock is on (Android 13+).
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(!lock.active)
+                }
+                // The app stays composed under the lock so drafts, scroll and open sheets survive; it just isn't drawn.
+                Box(
+                    modifier = if (lock.locked) {
+                        Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics { }
+                    } else {
+                        Modifier
+                    }
+                ) {
+                    KistApp(
+                        container = container,
+                        // A widget shortcut waits until Kist is unlocked.
+                        quickCapture = if (lock.locked) null else pendingQuickCapture,
+                        onConsumeQuickCapture = { pendingQuickCapture = null }
+                    )
+                }
+                if (lock.locked) {
+                    // A dialog window, so it also covers Local Engine, the inspector and other open sheets.
+                    Dialog(
+                        onDismissRequest = {},
+                        properties = DialogProperties(
+                            dismissOnBackPress = false,
+                            dismissOnClickOutside = false,
+                            usePlatformDefaultWidth = false,
+                            decorFitsSystemWindows = false
+                        )
+                    ) {
+                        LockScreen(
+                            state = lock,
+                            onUnlock = ::promptUnlock,
+                            onLeave = { moveTaskToBack(true) }
+                        )
+                    }
+                }
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        appLock.onForegrounded()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (appLock.consumeAutoPrompt()) promptUnlock()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) appLock.onBackgrounded()
+    }
+
+    override fun onDestroy() {
+        authCancel?.cancel()
+        authCancel = null
+        super.onDestroy()
+    }
+
+    /**
+     * Every in-app hand-off (camera, gallery, file picker, PDF viewer, calendar) goes through here, including
+     * Activity Result launchers and plain `startActivity`, so the lock gives those a grace period.
+     */
+    @Deprecated("Overridden only to notice hand-offs; callers use the Activity Result API.")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        appLock.markHandoff()
+        @Suppress("DEPRECATION")
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    private fun promptUnlock() {
+        if (!appLock.isLocked || appLock.state.value.authenticating) return
+        appLock.onAuthStarted()
+        authCancel = DeviceAuth.authenticate(this) { result ->
+            authCancel = null
+            appLock.onAuthResult(result)
         }
     }
 
