@@ -27,7 +27,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,10 +37,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.Space
-import io.github.tebben.kist.core.model.SpaceColorPalette
+import io.github.tebben.kist.core.engine.SpaceTagging
 import io.github.tebben.kist.ui.components.AskGlyph
 import io.github.tebben.kist.ui.components.CloseGlyph
 import io.github.tebben.kist.ui.components.KistMarkTile
@@ -63,6 +61,8 @@ fun VaultScreen(
     onSearchQueryChange: (String) -> Unit,
     onSelectSpace: (Long?) -> Unit,
     onCreateSpace: (name: String, description: String, colorHex: Long) -> Unit,
+    onUpdateSpace: (spaceId: Long, name: String, description: String, colorHex: Long) -> Unit,
+    onDeleteSpace: (spaceId: Long) -> Unit,
     onSelectMemory: (MemoryRecord) -> Unit,
     onOpenEngine: () -> Unit,
     resolveMediaFile: (String?) -> File?,
@@ -70,6 +70,8 @@ fun VaultScreen(
 ) {
     val colors = LocalKistColors.current
     var showCreateSpaceDialog by remember { mutableStateOf(false) }
+    var editingSpace by remember { mutableStateOf<Space?>(null) }
+    val selectedSpace = spaces.firstOrNull { it.id == selectedSpaceId }
 
     Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
         Row(
@@ -185,6 +187,22 @@ fun VaultScreen(
                         onClick = { onSelectSpace(space.id) }
                     )
                 }
+                if (selectedSpace != null) {
+                    Surface(
+                        modifier = Modifier.clickable { editingSpace = selectedSpace },
+                        shape = RoundedCornerShape(7.dp),
+                        color = colors.card,
+                        border = BorderStroke(1.dp, colors.border)
+                    ) {
+                        Text(
+                            text = "EDIT ${selectedSpace.code}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.ink,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
                 Surface(
                     modifier = Modifier.clickable { showCreateSpaceDialog = true },
                     shape = RoundedCornerShape(7.dp),
@@ -242,12 +260,33 @@ fun VaultScreen(
     }
 
     if (showCreateSpaceDialog) {
-        CreateSpaceDialog(
-            onCreate = { name, description, colorHex ->
+        SpaceEditorDialog(
+            existing = null,
+            onSave = { name, description, colorHex ->
                 showCreateSpaceDialog = false
                 onCreateSpace(name, description, colorHex)
             },
+            onDelete = null,
             onDismiss = { showCreateSpaceDialog = false }
+        )
+    }
+
+    editingSpace?.let { space ->
+        SpaceEditorDialog(
+            existing = space,
+            onSave = { name, description, colorHex ->
+                editingSpace = null
+                onUpdateSpace(space.id, name, description, colorHex)
+            },
+            onDelete = if (space.code == SpaceTagging.INBOX_CODE) {
+                null
+            } else {
+                {
+                    editingSpace = null
+                    onDeleteSpace(space.id)
+                }
+            },
+            onDismiss = { editingSpace = null }
         )
     }
 }
@@ -285,159 +324,6 @@ private fun SpaceFilterChip(
                 fontWeight = FontWeight.Bold,
                 color = if (selected) colors.chipActiveInk else colors.muted
             )
-        }
-    }
-}
-
-@Composable
-private fun CreateSpaceDialog(
-    onCreate: (name: String, description: String, colorHex: Long) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colors = LocalKistColors.current
-    var name by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var selectedColorHex by remember { mutableLongStateOf(SpaceColorPalette.options.first()) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = colors.card,
-            border = BorderStroke(1.dp, colors.border)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "New Space",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.ink
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "NAME",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.recessed)
-                            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 12.dp, vertical = 9.dp)
-                    ) {
-                        if (name.isEmpty()) {
-                            Text(
-                                text = "e.g. Home & Gear",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.muted
-                            )
-                        }
-                        BasicTextField(
-                            value = name,
-                            onValueChange = { name = it },
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
-                            cursorBrush = SolidColor(colors.signal),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "ROUTING HINT (FOR LOCAL MODEL)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.recessed)
-                            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 12.dp, vertical = 9.dp)
-                    ) {
-                        if (description.isEmpty()) {
-                            Text(
-                                text = "e.g. Receipts, warranties, appliances, serial numbers",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.muted
-                            )
-                        }
-                        BasicTextField(
-                            value = description,
-                            onValueChange = { description = it },
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
-                            cursorBrush = SolidColor(colors.signal),
-                            maxLines = 2,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "MARKER COLOR",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SpaceColorPalette.options.forEach { hex ->
-                            val isSelected = selectedColorHex == hex
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(hex))
-                                    .border(
-                                        width = if (isSelected) 2.dp else 1.dp,
-                                        color = if (isSelected) colors.ink else colors.border,
-                                        shape = RoundedCornerShape(6.dp)
-                                    )
-                                    .clickable { selectedColorHex = hex }
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "CANCEL",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.muted,
-                        modifier = Modifier
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    val canSave = name.isNotBlank()
-                    Surface(
-                        modifier = Modifier.clickable(enabled = canSave) {
-                            onCreate(name, description, selectedColorHex)
-                        },
-                        shape = RoundedCornerShape(7.dp),
-                        color = if (canSave) colors.signal else colors.border
-                    ) {
-                        Text(
-                            text = "CREATE",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSignal,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-            }
         }
     }
 }

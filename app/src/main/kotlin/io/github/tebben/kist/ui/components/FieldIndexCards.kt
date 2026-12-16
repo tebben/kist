@@ -18,15 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -220,7 +216,7 @@ private fun PhotoContactCard(
                 }
                 Spacer(Modifier.height(5.dp))
                 Text(
-                    text = record.raw.rawText,
+                    text = record.raw.text,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.ink
                 )
@@ -268,15 +264,15 @@ private fun ReceiptCard(
             }
             Spacer(Modifier.height(5.dp))
             Text(
-                text = record.derived.structuredFacts ?: record.raw.rawText,
+                text = record.derived.structuredFacts ?: record.raw.text,
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.ink,
                 fontWeight = FontWeight.Bold
             )
-            if (record.derived.structuredFacts != null && record.raw.rawText.isNotBlank()) {
+            if (record.derived.structuredFacts != null && record.raw.text.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "${record.raw.capturedDate} · ${record.raw.rawText}",
+                    text = "${record.raw.capturedDate} · ${record.raw.text}",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.muted
                 )
@@ -323,7 +319,7 @@ private fun FactIndexCard(
             HorizontalDivider(thickness = 1.dp, color = colors.border)
             Column(modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV)) {
                 Text(
-                    text = record.raw.rawText,
+                    text = record.raw.text,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.ink
                 )
@@ -389,186 +385,6 @@ fun LocalMemoryThumbnail(file: File, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.muted
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun MemoryInspectorSheet(
-    record: MemoryRecord,
-    spaces: List<Space>,
-    mediaFile: File?,
-    onAssignSpace: (Long) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colors = LocalKistColors.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.canvas,
-        contentColor = colors.ink
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${record.raw.code} · INSPECTOR",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.ink,
-                    fontWeight = FontWeight.Bold
-                )
-                SpaceInlineMarker(record.space)
-            }
-
-            // Immutable Raw Layer
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.card)
-                    .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                    .padding(11.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Text(
-                    text = "RAW LAYER (IMMUTABLE SOURCE)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.ledGreen,
-                    fontWeight = FontWeight.Bold
-                )
-                if (mediaFile != null) {
-                    LocalMemoryThumbnail(
-                        file = mediaFile,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(140.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                    )
-                }
-                Text(text = record.raw.rawText, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
-                Text(
-                    text = "CAPTURED: ${record.raw.capturedDate} ${record.raw.capturedTime}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted
-                )
-                record.raw.exifLocation?.let { loc ->
-                    Text(text = "EXIF: $loc", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-                }
-                Text(
-                    text = "ASSET: ${record.raw.mediaRelPath ?: "text-only"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted
-                )
-            }
-
-            // Re-indexable Derived Layer
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.card)
-                    .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "DERIVED INDEX LAYER (RE-INDEXABLE)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.signal,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (record.derived.isSpaceUserLocked) {
-                        Text(
-                            text = "SPACE LOCKED",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.muted
-                        )
-                    }
-                }
-                record.derived.ocrText?.let { ocr ->
-                    Text(text = "OCR: $ocr", style = MaterialTheme.typography.labelSmall, color = colors.ink)
-                }
-                record.derived.summary?.let { summary ->
-                    Text(text = "Summary: $summary", style = MaterialTheme.typography.bodyMedium, color = colors.ink)
-                }
-                record.derived.structuredFacts?.let { facts ->
-                    Text(text = "Facts: $facts", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-                }
-                if (record.derived.tags.isNotEmpty()) {
-                    TagRow(record.derived.tags)
-                }
-                Text(
-                    text = "PIPELINE v${record.derived.pipelineVersion} · ${record.derived.modelId}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted
-                )
-            }
-
-            // Assign / Override Space
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.card)
-                    .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Text(
-                    text = "ASSIGN SPACE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted,
-                    fontWeight = FontWeight.Bold
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    spaces.forEach { space ->
-                        val selected = space.id == record.space.id
-                        Surface(
-                            modifier = Modifier.clickable { onAssignSpace(space.id) },
-                            shape = RoundedCornerShape(7.dp),
-                            color = if (selected) colors.chipActiveBg else colors.recessed,
-                            border = BorderStroke(1.dp, if (selected) colors.chipActiveBg else colors.border)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(RoundedCornerShape(1.5.dp))
-                                        .background(Color(space.colorHex))
-                                )
-                                Text(
-                                    text = space.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (selected) colors.chipActiveInk else colors.ink
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }

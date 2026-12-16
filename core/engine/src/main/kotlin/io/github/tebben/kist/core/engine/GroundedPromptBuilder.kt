@@ -34,7 +34,7 @@ object GroundedPromptBuilder {
             append("[${rec.raw.code}] (${rec.raw.capturedDate} ${rec.raw.capturedTime}")
             rec.raw.exifLocation?.let { append(" · $it") }
             appendLine(" · ${rec.space.name}):")
-            appendLine("Raw: ${rec.raw.rawText}")
+            appendLine("Raw: ${rec.raw.text}")
             rec.derived.ocrText?.takeIf { it.isNotBlank() }?.let { ocr ->
                 appendLine("OCR: ${ocr.replace('\n', ' ').take(MAX_OCR_CHARS_PER_RECORD)}")
             }
