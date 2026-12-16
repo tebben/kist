@@ -41,6 +41,18 @@ class SearchRankingTest {
     }
 
     @Test
+    fun `duplicate ids count once so relevance never exceeds one`() {
+        val ranked = SearchRanking.rank(
+            ftsIds = listOf(4L, 4L, 8L),
+            vectorHits = listOf(RankedHit(8L, 0.7), RankedHit(4L, 0.6), RankedHit(4L, 0.5))
+        )
+        assertEquals(listOf(4L, 8L), ranked.map { it.first })
+        val second = ranked[1].second
+        assertTrue(second.relevance < 1.0)
+        assertEquals(0.6, ranked[0].second.semanticScore!!, 1e-9)
+    }
+
+    @Test
     fun `no hits gives no ranks`() {
         assertTrue(SearchRanking.rank(emptyList(), emptyList()).isEmpty())
     }

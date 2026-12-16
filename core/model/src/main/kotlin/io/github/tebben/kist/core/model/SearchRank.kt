@@ -21,15 +21,21 @@ object SearchRanking {
     /**
      * Fuses [ftsIds] and [vectorHits] like [HybridRanker.fuseReciprocalRank] and annotates each hit
      * with its rank, normalised relevance, and which index found it. Order matches the fused order.
+     * Duplicate ids (e.g. a memory indexed twice in FTS) count once, at their best position, so a
+     * single memory can never collect more than one contribution per index.
      */
     fun rank(
         ftsIds: List<Long>,
         vectorHits: List<RankedHit>,
         k: Int = 60
     ): List<Pair<Long, SearchRank>> {
-        val fused = HybridRanker.fuseReciprocalRank(ftsIds, vectorHits, k)
-        val ftsSet = ftsIds.toHashSet()
-        val cosineById = vectorHits.associate { it.memoryId to it.score }
+        val uniqueFts = ftsIds.distinct()
+        val uniqueVectors = vectorHits
+            .groupBy { it.memoryId }
+            .map { (_, hits) -> hits.maxBy { it.score } }
+        val fused = HybridRanker.fuseReciprocalRank(uniqueFts, uniqueVectors, k)
+        val ftsSet = uniqueFts.toHashSet()
+        val cosineById = uniqueVectors.associate { it.memoryId to it.score }
         val bestPossible = 2.0 / (k + 1)
         return fused.mapIndexed { index, hit ->
             hit.memoryId to SearchRank(
