@@ -69,7 +69,8 @@ fun MemoryInspectorSheet(
     onOpenMedia: () -> Unit,
     onDismiss: () -> Unit,
     duplicates: List<DuplicateMatch> = emptyList(),
-    onSetMediaType: (MediaType?) -> Unit = {},
+    /** `(type, keepAsNote)`: a type, AUTO (`null, false`), or plain NOTE for a note (`null, true`). */
+    onSetMediaType: (MediaType?, Boolean) -> Unit = { _, _ -> },
     onOpenMemory: (MemoryRecord) -> Unit = {},
     onAddToCalendar: (EventDate) -> Unit = {}
 ) {
@@ -416,27 +417,39 @@ private fun DerivedLayerCard(record: MemoryRecord) {
     }
 }
 
-/** Lets the user correct the detected type; the pick lives in an overlay and survives re-indexing. */
+/**
+ * Lets the user correct the detected type; the pick lives in an overlay and survives re-indexing. Notes get a NOTE
+ * chip that keeps them plain even when they read like a recipe.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MediaTypeCard(record: MemoryRecord, onSetMediaType: (MediaType?) -> Unit) {
+private fun MediaTypeCard(record: MemoryRecord, onSetMediaType: (MediaType?, Boolean) -> Unit) {
     val colors = LocalKistColors.current
     val userType = record.raw.userMediaType
+    val keepsNote = record.raw.userKeepsNote
+    val userSet = userType != null || keepsNote
     InspectorCard {
         CardTitle(
-            text = if (userType != null) "TYPE · SET BY YOU" else "TYPE · DETECTED, TAP TO CORRECT",
-            color = if (userType != null) colors.signal else colors.muted
+            text = if (userSet) "TYPE · SET BY YOU" else "TYPE · DETECTED, TAP TO CORRECT",
+            color = if (userSet) colors.signal else colors.muted
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            InspectorChip(label = "AUTO", selected = userType == null, onClick = { onSetMediaType(null) })
+            InspectorChip(label = "AUTO", selected = !userSet, onClick = { onSetMediaType(null, false) })
+            if (record.raw.kind == MemoryKind.FACT) {
+                InspectorChip(
+                    label = "NOTE",
+                    selected = record.mediaType == null,
+                    onClick = { if (!keepsNote) onSetMediaType(null, true) }
+                )
+            }
             MediaType.choicesFor(record.raw.kind).forEach { type ->
                 InspectorChip(
                     label = type.label,
                     selected = record.mediaType == type,
-                    onClick = { if (userType != type) onSetMediaType(type) }
+                    onClick = { if (userType != type) onSetMediaType(type, false) }
                 )
             }
         }

@@ -245,7 +245,7 @@ fun MemoryCardView(
     onOpenMedia: (() -> Unit)? = null
 ) {
     when {
-        record.mediaType == null -> FactIndexCard(record, showTags, onClick, modifier)
+        record.raw.kind == MemoryKind.FACT -> FactIndexCard(record, showTags, onClick, modifier)
         record.mediaType == MediaType.RECEIPT -> ReceiptCard(record, showTags, onClick, modifier)
         record.raw.kind == MemoryKind.FILE -> FileIndexCard(record, showTags, onClick, modifier, slotShapeFor(record))
         else -> PhotoContactCard(record, mediaFile, showTags, onClick, onOpenMedia, modifier, slotShapeFor(record))
@@ -420,6 +420,7 @@ internal fun shortType(type: MediaType): String = when (type) {
     MediaType.SCREENSHOT -> "SCRN"
     MediaType.RECEIPT -> "RCPT"
     MediaType.TICKET -> "TCKT"
+    MediaType.RECIPE -> "COOK"
     MediaType.DOCUMENT -> "DOC"
 }
 
@@ -440,7 +441,7 @@ private fun PhotoContactCard(
     MemorySlot(
         record = record,
         shape = shape,
-        typeLabel = record.derived.mediaType?.let(::shortType) ?: "IMAGE",
+        typeLabel = record.mediaType?.let(::shortType) ?: "IMAGE",
         onClick = onClick,
         modifier = modifier,
         trailing = if (mediaFile != null) {
@@ -518,7 +519,8 @@ private fun FactIndexCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    MemorySlot(record = record, typeLabel = null, onClick = onClick, modifier = modifier) {
+    // Plain notes carry no type code; a note that reads like a recipe shows COOK.
+    MemorySlot(record = record, typeLabel = record.mediaType?.let(::shortType), onClick = onClick, modifier = modifier) {
         Text(
             text = record.raw.text,
             style = MaterialTheme.typography.bodyMedium,
@@ -543,7 +545,7 @@ private fun FileIndexCard(
     MemorySlot(
         record = record,
         shape = shape,
-        typeLabel = listOfNotNull(record.derived.mediaType?.let(::shortType) ?: "DOC", record.raw.mediaExtension?.uppercase())
+        typeLabel = listOfNotNull(record.mediaType?.let(::shortType) ?: "DOC", record.raw.mediaExtension?.uppercase())
             .distinct().joinToString(" · "),
         onClick = onClick,
         modifier = modifier,

@@ -36,7 +36,7 @@ CREATE TABLE memory_user_edits (
 -- v4: user-picked media type overriding detection; written only from the Inspector, never by enrichment/re-index
 CREATE TABLE memory_user_types (
     memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
-    media_type TEXT NOT NULL,       -- 'PHOTO' | 'SCREENSHOT' | 'RECEIPT' | 'TICKET' | 'DOCUMENT' (files: RECEIPT | TICKET | DOCUMENT)
+    media_type TEXT NOT NULL,       -- 'PHOTO' | 'SCREENSHOT' | 'RECEIPT' | 'TICKET' | 'RECIPE' | 'DOCUMENT' (files: RECEIPT | TICKET | RECIPE | DOCUMENT; notes: RECIPE | 'NOTE' = keep plain)
     set_at_iso TEXT NOT NULL
 );
 
@@ -84,7 +84,7 @@ CREATE TABLE derived_enrichments (
     model_id TEXT NOT NULL,
     status TEXT NOT NULL,           -- 'PENDING' | 'INDEXED' | 'OCR_INDEXED' | 'LLM_INDEXED' | 'FAILED'
     updated_at_iso TEXT NOT NULL,
-    media_type TEXT,                -- v4: 'PHOTO' | 'SCREENSHOT' | 'RECEIPT' | 'TICKET' | 'DOCUMENT'; NULL for notes / not yet detected
+    media_type TEXT,                -- v4: 'PHOTO' | 'SCREENSHOT' | 'RECEIPT' | 'TICKET' | 'RECIPE' | 'DOCUMENT'; NULL for plain notes / not yet detected
     media_sha256 TEXT,              -- v4: SHA-256 of the vault media file, for exact-duplicate hints
     event_dates TEXT                -- v4: JSON array of dates found in the text, e.g. '["2027-01-09T10:30","2027-01-01"]'
 );
@@ -129,7 +129,7 @@ CREATE TABLE chat_space_scopes (
 3. `memory_fts` rows are keyed `docid = memory_id` (v7). Word search scores every match with `FtsRanker` (BM25-style, from `matchinfo(memory_fts, 'pcnx')`) and keeps the best, since FTS4 has no ranking of its own. `memory_fts` is synchronized transactionally whenever a raw memory, user edit, or derived enrichment is inserted or updated.
 4. **User edits** go to `memory_user_edits`, never into `raw_memories`. Derived rows, vectors and `memory_fts.raw_text` are built from the effective text (`edited_text`, else `raw_text`). Saving the original text again (or blank text) deletes the edit row, reverting to the capture. See [ADR 0008](../decisions/0008-user-edit-overlay-and-deletion.md).
 5. **Deleting a memory** is the only path that removes a `raw_memories` row: it is user-initiated, cascades to `memory_user_edits`, `derived_enrichments` and `memory_vectors`, removes the `memory_fts` row, then deletes the `filesDir/media/` copy. IDs are `AUTOINCREMENT`, so `MEM·XXX` codes are never reused.
-6. **Media types are derived, never captured** (ADR 0009). New images are stored as `kind = 'IMAGE'` and small PDF / text / Markdown files as `kind = 'FILE'` (copied to `filesDir/media/` with their extension). Enrichment detects `media_type` from EXIF, file format, dimensions and the read text (`MediaTypeDetector`) and rewrites it on every re-index; files are `TICKET`, `RECEIPT`, or `DOCUMENT`. The effective type is `MediaType.resolve(kind, media_type)`: legacy `RECEIPT` rows stay receipts, legacy `PHOTO` rows are re-detected like `IMAGE`.
+6. **Media types are derived, never captured** (ADR 0009). New images are stored as `kind = 'IMAGE'` and small PDF / text / Markdown files as `kind = 'FILE'` (copied to `filesDir/media/` with their extension). Enrichment detects `media_type` from EXIF, file format, dimensions and the read text (`MediaTypeDetector`) and rewrites it on every re-index; files are `TICKET`, `RECEIPT`, `RECIPE`, or `DOCUMENT`, and notes are plain (`NULL`) or `RECIPE`. The effective type is `MediaType.effective(raw, media_type)` (the user's overlay pick, else `MediaType.resolve(kind, media_type)`): legacy `RECEIPT` rows stay receipts, legacy `PHOTO` rows are re-detected like `IMAGE`.
 7. **Type corrections** live in `memory_user_types` and win over detection (`MemoryRecord.mediaType`). Choosing **AUTO** in the Inspector deletes the row. Like text edits, they survive **Re-index vault** (ADR 0010).
 8. **Duplicates are hints only.** `media_sha256` (same file) and `ReceiptIdentity` (same date, total, and compatible store) feed the Inspector and the Share sheet; Kist never merges or deletes anything by itself.
 9. **Editing a Space** changes `name`, `description` and `color_hex` only; `code` (and its `#tag`) is stable. **Deleting a Space** (never `INBOX`) moves its memories to Inbox with `space_user_locked = 0` and the Space tag removed (other tags kept), then deletes the row; `chat_space_scopes` cascade.
