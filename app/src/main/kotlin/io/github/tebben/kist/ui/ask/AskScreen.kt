@@ -55,8 +55,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.ui.components.MemoryCardView
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import io.github.tebben.kist.core.model.AskResult
@@ -360,15 +358,12 @@ private fun AnswerBody(
         modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Stamps leave the sentence; the cited memories sit in one chip row underneath.
+        // Stamps leave the sentence; the sources row under the answer names the cited memories.
         Text(
             text = CitationText.withoutStamps(result.answer),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink
         )
-        if (result.citations.isNotEmpty()) {
-            CitationChipRow(result.citations, onClickCitation)
-        }
         if (result.usedDateMath) {
             Box(
                 modifier = Modifier
@@ -418,52 +413,8 @@ private fun AnswerBody(
     }
 }
 
-/** Up to [MAX_CHIPS] tappable `MEM·XXX` keys under the answer, then `+n` for the rest. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CitationChipRow(citations: List<SourceCitation>, onClickCitation: (Long) -> Unit) {
-    val colors = LocalKistColors.current
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        citations.take(MAX_CHIPS).forEach { cite ->
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.ask.copy(alpha = 0.16f))
-                    .border(1.dp, colors.ask.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-                    .clickable { onClickCitation(cite.memoryId) }
-                    .padding(horizontal = 7.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = cite.memoryCode,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.ask,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-        if (citations.size > MAX_CHIPS) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .border(1.dp, colors.border, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 7.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "+${citations.size - MAX_CHIPS}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    }
-}
-
 /**
- * Closed by default: one `SOURCES · n ▾` row. Open, it lists the cited memories as the same K.01 slots
+ * Closed by default: one `SOURCES MEM·011 012 013 +2 ▾` row. Open, it lists the cited memories as the same K.01 slots
  * Stream and Vault use (falling back to a compact row until the full memory has loaded).
  */
 @Composable
@@ -488,12 +439,25 @@ private fun SourcesDrawer(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = "SOURCES · ${result.citations.size}",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted,
-            fontWeight = FontWeight.Bold
-        )
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (result.citations.size == 1) "SOURCE" else "SOURCES",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = SourceCodes.summary(result.citations.map { it.memoryCode }),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ask,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
         Text(
             text = if (open) "▴" else "▾",
             style = MaterialTheme.typography.labelMedium,
@@ -527,7 +491,17 @@ private fun SourcesDrawer(
     }
 }
 
-private const val MAX_CHIPS = 4
+/** `MEM·011 012 013 +2`: the first code in full, then only the numbers, at most [MAX_CODES]. */
+internal object SourceCodes {
+    const val MAX_CODES = 3
+
+    fun summary(codes: List<String>): String {
+        if (codes.isEmpty()) return ""
+        val shown = codes.take(MAX_CODES).mapIndexed { i, code -> if (i == 0) code else code.substringAfterLast('·') }
+        val more = codes.size - MAX_CODES
+        return shown.joinToString(" ") + if (more > 0) " +$more" else ""
+    }
+}
 
 /**
  * Footer key that keeps an answer as a normal memory (orange: a write). Once pressed it turns into a
