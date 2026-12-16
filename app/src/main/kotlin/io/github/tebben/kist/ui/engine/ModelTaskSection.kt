@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.ModelStatus
+import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 
 /** Renders a task section header followed by every model card assigned to that role. */
@@ -94,8 +95,8 @@ fun ModelTaskHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+            .padding(top = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -143,8 +144,8 @@ fun BuiltInRankingCard(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(top = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -178,8 +179,8 @@ fun BuiltInRankingCard(modifier: Modifier = Modifier) {
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.card)
                 .border(1.dp, colors.border, RoundedCornerShape(10.dp))
-                .padding(11.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
