@@ -22,19 +22,21 @@ data class ImageSignals(
 
 /**
  * Deterministic, offline image-type detection so the user never has to say whether an image is a photo,
- * screenshot, receipt, or document. Rules, in order:
+ * screenshot, ticket, receipt, or document. Rules, in order:
  *
- * 1. **Receipt** when the OCR text carries enough [ReceiptEvidence]. Images that look like screenshots need
+ * 1. **Ticket** when the OCR text carries [TicketEvidence]: an event, travel, or boarding ticket. Checked before
+ *    receipts because e-tickets often list an order number, a total, and VAT, yet are primarily tickets.
+ * 2. **Receipt** when the OCR text carries enough [ReceiptEvidence]. Images that look like screenshots need
  *    stronger evidence (a tax line or receipt word), so a banking app or chat that mentions a total stays a
  *    screenshot while a web-shop order confirmation still counts as a receipt.
- * 2. **Screenshot** when there is no camera EXIF and the image is a PNG with some text, or has a portrait
+ * 3. **Screenshot** when there is no camera EXIF and the image is a PNG with some text, or has a portrait
  *    phone-screen shape (height / width between 1,9 and 2,4).
- * 3. **Document** when the image is text-dense ([DENSE_TEXT_LINES] lines or [DENSE_TEXT_CHARS] characters).
- * 4. Otherwise **photo**.
+ * 4. **Document** when the image is text-dense ([DENSE_TEXT_LINES] lines or [DENSE_TEXT_CHARS] characters).
+ * 5. Otherwise **photo**.
  *
- * Without an OCR model only rules 2 and 4 can fire; receipts and documents then fall back to photo.
+ * Without an OCR model only rules 3 and 5 can fire; tickets, receipts, and documents then fall back to photo.
  *
- * Files (PDF, plain text, Markdown) use [detectFile]: receipt by the same evidence, otherwise document.
+ * Files (PDF, plain text, Markdown) use [detectFile]: ticket or receipt by the same evidence, otherwise document.
  */
 object MediaTypeDetector {
 
@@ -51,6 +53,7 @@ object MediaTypeDetector {
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val screenLike = looksLikeScreenshot(signals, lines.size)
 
+        if (lines.isNotEmpty() && TicketEvidence.from(text).isTicket) return MediaType.TICKET
         if (lines.isNotEmpty() && isReceipt(ReceiptFactExtractor.receiptEvidence(text), screenLike)) {
             return MediaType.RECEIPT
         }
@@ -60,9 +63,13 @@ object MediaTypeDetector {
         return MediaType.PHOTO
     }
 
-    /** Type of a small file from its extracted text: an emailed PDF invoice is a receipt, the rest documents. */
+    /**
+     * Type of a small file from its extracted text: an e-ticket PDF is a ticket, an emailed PDF invoice is a
+     * receipt, the rest documents.
+     */
     fun detectFile(text: String?): MediaType {
         if (text.isNullOrBlank()) return MediaType.DOCUMENT
+        if (TicketEvidence.from(text).isTicket) return MediaType.TICKET
         val evidence = ReceiptFactExtractor.receiptEvidence(text)
         return if (isReceipt(evidence, screenLike = false)) MediaType.RECEIPT else MediaType.DOCUMENT
     }

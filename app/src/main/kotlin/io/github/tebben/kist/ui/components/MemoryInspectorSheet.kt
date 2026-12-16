@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,8 +69,14 @@ fun MemoryInspectorSheet(
     var isEditing by remember(record.raw.id) { mutableStateOf(false) }
     var confirmDelete by remember(record.raw.id) { mutableStateOf(false) }
 
+    // Open fully expanded: with a half-height resting state, an upward drag first moved the sheet and
+    // then handed over to the inner scroll mid-gesture, which made the drawer jump. Now one drag
+    // scrolls the content, and a downward drag at the top of the content closes the sheet.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = colors.canvas,
         contentColor = colors.ink
     ) {

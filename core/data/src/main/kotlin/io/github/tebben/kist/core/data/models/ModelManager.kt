@@ -7,6 +7,7 @@ import io.github.tebben.kist.core.engine.ModelCatalog
 import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.MemoryPressureLevel
 import io.github.tebben.kist.core.model.ModelRole
+import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.ModelTransferFailure
 import io.github.tebben.kist.core.model.ModelTransferResult
 import kotlinx.coroutines.CancellationException
@@ -127,6 +128,20 @@ class ModelManager(
     suspend fun ensureAutoLoaded(modelId: String): Boolean {
         if (modelId in autoLoadSuppressed) return false
         return lifecycleManager.ensureLoaded(modelId)
+    }
+
+    /**
+     * True when [ensureAutoLoaded] is expected to succeed for [modelId]: weights installed, not unloaded
+     * by the user, and no recorded load failure. Cheap and non-loading, safe to call from UI stats.
+     */
+    fun canAutoLoad(modelId: String): Boolean {
+        if (modelId in autoLoadSuppressed) return false
+        val info = models.value.firstOrNull { it.id == modelId } ?: return false
+        return when (info.status) {
+            ModelStatus.ACTIVE -> true
+            ModelStatus.DOWNLOADED -> info.errorMessage == null
+            else -> false
+        }
     }
 
     suspend fun unloadModel(modelId: String) {

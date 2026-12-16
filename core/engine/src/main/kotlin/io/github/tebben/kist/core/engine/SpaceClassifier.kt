@@ -45,7 +45,11 @@ class EmbeddingSpaceClassifier(
         val candidates = availableSpaces.filter { it.id != fallbackSpaceId && it.code != "INBOX" }
         if (candidates.isEmpty() || text.isBlank()) return fallbackSpaceId
 
-        val kindContext = if (mediaType == MediaType.RECEIPT) "$text receipt" else text
+        val kindContext = when (mediaType) {
+            MediaType.RECEIPT -> "$text receipt"
+            MediaType.TICKET -> "$text ticket"
+            else -> text
+        }
         val memoryVec = embeddingEngine.embedDocument(kindContext)
 
         var bestSpaceId = fallbackSpaceId
