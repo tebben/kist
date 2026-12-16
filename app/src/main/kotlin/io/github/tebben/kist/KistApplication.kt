@@ -1,6 +1,7 @@
 package io.github.tebben.kist
 
 import android.app.Application
+import io.github.tebben.kist.core.data.EnrichmentQueue
 import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.data.KistRepositoryProvider
 
@@ -30,4 +31,6 @@ class KistApplication : Application(), KistRepositoryProvider {
     }
 
     override fun provideRepository(): KistRepository = container.repository
+
+    override fun provideEnrichmentQueue(): EnrichmentQueue = container.enrichmentQueue
 }

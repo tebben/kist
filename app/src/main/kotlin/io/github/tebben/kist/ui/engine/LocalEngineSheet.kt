@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.tebben.kist.core.engine.HeavyEnrichmentMode
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.ModelMemoryTier
@@ -61,6 +62,9 @@ fun LocalEngineSheet(
     installedModelsBytes: Long,
     hasHfToken: Boolean,
     isReindexing: Boolean,
+    enrichmentQueue: EnrichmentQueueUiState,
+    onSelectEnrichmentMode: (HeavyEnrichmentMode) -> Unit,
+    onEnrichPending: () -> Unit,
     onDownloadModel: (String) -> Unit,
     onImportModelFiles: (String, List<Uri>) -> Unit,
     onCancelTransfer: (String) -> Unit,
@@ -243,6 +247,19 @@ fun LocalEngineSheet(
                         onToggle = { tokenExpanded = !tokenExpanded },
                         onSave = onSaveHfToken,
                         onClear = onClearHfToken
+                    )
+
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "ENRICHMENT QUEUE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.muted,
+                        fontWeight = FontWeight.Bold
+                    )
+                    EnrichmentQueueCard(
+                        state = enrichmentQueue,
+                        onSelectMode = onSelectEnrichmentMode,
+                        onEnrichPending = onEnrichPending
                     )
 
                     Spacer(Modifier.height(4.dp))

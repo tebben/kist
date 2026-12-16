@@ -31,6 +31,8 @@ import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.VaultStats
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -499,7 +501,11 @@ class KistRepository(
         enrichInPasses(ids)
     }
 
-    suspend fun enrichPendingMemories(): Int = withContext(ioDispatcher) {
+    /**
+     * Fast pass (OCR + embeddings + FTS) over every `PENDING` memory. When [runLlm] is true the heavy LLM
+     * pass follows for the same items. Returns the ids that were fast-indexed.
+     */
+    suspend fun enrichPendingMemories(runLlm: Boolean = true): List<Long> = withContext(ioDispatcher) {
         val pendingIds = mutableListOf<Long>()
         val db = dbHelper.readableDatabase
         db.rawQuery(
@@ -519,8 +525,40 @@ class KistRepository(
                 stillPending && enrichMemoryLocked(id, runOcr = true, runLlm = false)
             }
         }
-        runLlmPass(indexedIds)
-        indexedIds.size
+        if (runLlm) runLlmPass(indexedIds)
+        indexedIds
+    }
+
+    /** Heavy LLM pass over [ids] (already fast-indexed). Returns how many were AI-enriched. */
+    suspend fun enrichWithLlm(ids: List<Long>): Int = withContext(ioDispatcher) { runLlmPass(ids) }
+
+    /**
+     * Heavy LLM pass over the whole backlog: every fast-indexed memory not yet `LLM_INDEXED`. Used by the
+     * charging/idle background job and the manual **Enrich pending** trigger. Returns how many were enriched.
+     */
+    suspend fun enrichPendingLlmMemories(): Int = withContext(ioDispatcher) {
+        if (llmEnricher?.isAvailable != true) return@withContext 0
+        val attempted = mutableSetOf<Long>()
+        var enriched = 0
+        // Re-query so memories captured while this pass runs are swept too; each id is tried once.
+        while (true) {
+            val ids = queryLlmBacklogIds().filterNot { it in attempted }
+            if (ids.isEmpty()) break
+            attempted += ids
+            enriched += runLlmPass(ids)
+        }
+        enriched
+    }
+
+    private fun queryLlmBacklogIds(): List<Long> {
+        val ids = mutableListOf<Long>()
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT memory_id FROM derived_enrichments WHERE status IN (?, ?) ORDER BY memory_id DESC",
+            arrayOf(EnrichmentStatus.INDEXED.name, EnrichmentStatus.OCR_INDEXED.name)
+        ).use { c ->
+            while (c.moveToNext()) ids += c.getLong(0)
+        }
+        return ids
     }
 
     /** Pass 1 (OCR + embeddings) over all [ids], then pass 2 (local LLM/VLM) so heavy weights swap once. */
@@ -532,11 +570,14 @@ class KistRepository(
         return indexedIds.size
     }
 
-    private suspend fun runLlmPass(ids: List<Long>) {
-        if (llmEnricher?.isAvailable != true) return
+    private suspend fun runLlmPass(ids: List<Long>): Int {
+        if (llmEnricher?.isAvailable != true) return 0
+        var enriched = 0
         for (id in ids) {
-            enrichmentMutex.withLock { enrichMemoryLocked(id, runOcr = false, runLlm = true) }
+            currentCoroutineContext().ensureActive()
+            if (enrichmentMutex.withLock { enrichMemoryLocked(id, runOcr = false, runLlm = true) }) enriched++
         }
+        return enriched
     }
 
     suspend fun listSpaces(): List<Space> = withContext(ioDispatcher) {

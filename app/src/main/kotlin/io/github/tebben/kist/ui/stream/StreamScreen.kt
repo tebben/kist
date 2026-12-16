@@ -29,6 +29,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import io.github.tebben.kist.widget.QuickCaptureMode
+import io.github.tebben.kist.widget.QuickCaptureRequest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,13 +77,20 @@ fun StreamScreen(
     onDraftKindChange: (MemoryKind) -> Unit,
     onSubmitCapture: () -> Unit,
     onSelectMemory: (MemoryRecord) -> Unit,
+    onOpenMedia: (MemoryRecord) -> Unit,
     onOpenEngine: () -> Unit,
     resolveMediaFile: (String?) -> File?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    quickCapture: QuickCaptureRequest? = null,
+    onConsumeQuickCapture: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val context = LocalContext.current
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    // Saveable: the camera app may outlive our process while the user frames the shot.
+    var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var pendingCameraKind by rememberSaveable { mutableStateOf(MemoryKind.PHOTO) }
+    val composerFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
 
     val galleryPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -91,7 +105,28 @@ fun StreamScreen(
     ) { captured ->
         val uri = pendingCameraUri
         if (captured && uri != null) {
-            onDraftMediaChange(uri, if (draftKind == MemoryKind.RECEIPT) MemoryKind.RECEIPT else MemoryKind.PHOTO)
+            onDraftMediaChange(uri, pendingCameraKind)
+        }
+    }
+
+    fun launchCamera(kind: MemoryKind) {
+        val uri = createTempCameraUri(context)
+        pendingCameraUri = uri
+        pendingCameraKind = kind
+        cameraLauncher.launch(uri)
+    }
+
+    // Home-screen widget shortcut (roadmap 3.3): jump straight into the composer or the camera.
+    LaunchedEffect(quickCapture?.id) {
+        val request = quickCapture ?: return@LaunchedEffect
+        onConsumeQuickCapture()
+        when (request.mode) {
+            QuickCaptureMode.NOTE -> {
+                composerFocus.requestFocus()
+                keyboard?.show()
+            }
+            QuickCaptureMode.PHOTO -> launchCamera(MemoryKind.PHOTO)
+            QuickCaptureMode.RECEIPT -> launchCamera(MemoryKind.RECEIPT)
         }
     }
 
@@ -163,7 +198,8 @@ fun StreamScreen(
                         record = record,
                         mediaFile = resolveMediaFile(record.raw.mediaRelPath),
                         showTags = false,
-                        onClick = { onSelectMemory(record) }
+                        onClick = { onSelectMemory(record) },
+                        onOpenMedia = { onOpenMedia(record) }
                     )
                 }
             }
@@ -250,7 +286,9 @@ fun StreamScreen(
                             onSend = { if (canSend) onSubmitCapture() }
                         ),
                         maxLines = 4,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(composerFocus)
                     )
                 }
 
@@ -259,9 +297,7 @@ fun StreamScreen(
                         .size(34.dp)
                         .clip(RoundedCornerShape(7.dp))
                         .clickable {
-                            val uri = createTempCameraUri(context)
-                            pendingCameraUri = uri
-                            cameraLauncher.launch(uri)
+                            launchCamera(if (draftKind == MemoryKind.RECEIPT) MemoryKind.RECEIPT else MemoryKind.PHOTO)
                         },
                     contentAlignment = Alignment.Center
                 ) {
