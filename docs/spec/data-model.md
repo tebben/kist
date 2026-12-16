@@ -1,4 +1,4 @@
-# Data Model & SQLite Schema (`kist.db` · v4)
+# Data Model & SQLite Schema (`kist.db` · v7)
 
 Implemented in `core/data/.../KistDatabaseHelper.kt`.
 
@@ -96,6 +96,7 @@ CREATE TABLE memory_vectors (
     vector_blob BLOB NOT NULL       -- little-endian IEEE 754 float32 array
 );
 
+-- v7: docid = memory_id, so one memory's row is updated or deleted by docid lookup instead of a full scan
 CREATE VIRTUAL TABLE memory_fts USING fts4(
     memory_id,
     raw_text,
@@ -107,6 +108,11 @@ CREATE VIRTUAL TABLE memory_fts USING fts4(
     notindexed=memory_id,
     tokenize=unicode61
 );
+
+-- v7: Stream / Vault order and enrichment-queue lookups
+CREATE INDEX idx_raw_memories_captured ON raw_memories(captured_date DESC, captured_time DESC, id DESC);
+CREATE INDEX idx_derived_status ON derived_enrichments(status);
+CREATE INDEX idx_derived_space ON derived_enrichments(space_id);
 
 -- Future-ready per-chat space permissions (used when multi-chat scoping lands)
 CREATE TABLE chat_space_scopes (
@@ -120,7 +126,7 @@ CREATE TABLE chat_space_scopes (
 
 1. `raw_memories` rows and `filesDir/media/*` files are immutable during background enrichment or re-indexing.
 2. Re-indexing clears/updates `derived_enrichments`, `memory_vectors`, and `memory_fts`, then re-runs `EmbeddingEngine` / `OcrEngine` / `LlmEngine` over `raw_memories`.
-3. `memory_fts` is synchronized transactionally whenever a raw memory, user edit, or derived enrichment is inserted or updated.
+3. `memory_fts` rows are keyed `docid = memory_id` (v7). Word search scores every match with `FtsRanker` (BM25-style, from `matchinfo(memory_fts, 'pcnx')`) and keeps the best, since FTS4 has no ranking of its own. `memory_fts` is synchronized transactionally whenever a raw memory, user edit, or derived enrichment is inserted or updated.
 4. **User edits** go to `memory_user_edits`, never into `raw_memories`. Derived rows, vectors and `memory_fts.raw_text` are built from the effective text (`edited_text`, else `raw_text`). Saving the original text again (or blank text) deletes the edit row, reverting to the capture. See [ADR 0008](../decisions/0008-user-edit-overlay-and-deletion.md).
 5. **Deleting a memory** is the only path that removes a `raw_memories` row: it is user-initiated, cascades to `memory_user_edits`, `derived_enrichments` and `memory_vectors`, removes the `memory_fts` row, then deletes the `filesDir/media/` copy. IDs are `AUTOINCREMENT`, so `MEM·XXX` codes are never reused.
 6. **Media types are derived, never captured** (ADR 0009). New images are stored as `kind = 'IMAGE'` and small PDF / text / Markdown files as `kind = 'FILE'` (copied to `filesDir/media/` with their extension). Enrichment detects `media_type` from EXIF, file format, dimensions and the read text (`MediaTypeDetector`) and rewrites it on every re-index; files are `TICKET`, `RECEIPT`, or `DOCUMENT`. The effective type is `MediaType.resolve(kind, media_type)`: legacy `RECEIPT` rows stay receipts, legacy `PHOTO` rows are re-detected like `IMAGE`.

@@ -87,21 +87,8 @@ class KistDatabaseHelper(context: Context) :
         )
 
         // Android AOSP SQLite includes FTS4 natively across API 29-36 without external SQLite AARs.
-        db.execSQL(
-            """
-            CREATE VIRTUAL TABLE memory_fts USING fts4(
-                memory_id,
-                raw_text,
-                ocr_text,
-                summary,
-                structured_facts,
-                tags,
-                exif_location,
-                notindexed=memory_id,
-                tokenize=unicode61
-            )
-            """.trimIndent()
-        )
+        createFtsTable(db, FTS_TABLE)
+        createIndexes(db)
 
         db.execSQL(
             """
@@ -143,10 +130,15 @@ class KistDatabaseHelper(context: Context) :
                 db.execSQL("ALTER TABLE derived_enrichments ADD COLUMN event_dates TEXT")
                 createUserTypesTable(db)
             }
-            // Version 5 is reserved for the database performance change (indexes + FTS docid), merged separately.
+            // Version 5 was reserved for the performance change below; it landed as version 7 so installs
+            // already on version 6 (places) still get it.
             if (oldVersion < 6) {
                 createLocationTables(db)
                 copyLegacyExifLocations(db)
+            }
+            if (oldVersion < 7) {
+                createIndexes(db)
+                rebuildFtsWithMemoryIdDocids(db)
             }
             db.setTransactionSuccessful()
         } finally {
@@ -181,6 +173,29 @@ class KistDatabaseHelper(context: Context) :
                 memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
                 media_type TEXT NOT NULL,
                 set_at_iso TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    /**
+     * `memory_fts` rows use `docid = memory_id`, so updating or deleting one memory's row is a docid lookup instead
+     * of a scan of the whole full-text table (`memory_id` is a `notindexed` column, so `WHERE memory_id = ?`
+     * read every row: about 7 ms per write at 10 000 memories, which made **Re-index vault** quadratic).
+     */
+    private fun createFtsTable(db: SQLiteDatabase, name: String) {
+        db.execSQL(
+            """
+            CREATE VIRTUAL TABLE $name USING fts4(
+                memory_id,
+                raw_text,
+                ocr_text,
+                summary,
+                structured_facts,
+                tags,
+                exif_location,
+                notindexed=memory_id,
+                tokenize=unicode61
             )
             """.trimIndent()
         )
@@ -230,6 +245,42 @@ class KistDatabaseHelper(context: Context) :
         )
     }
 
+    /** Stream / Vault order (newest first) and the enrichment queue's status lookups. */
+    private fun createIndexes(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS idx_raw_memories_captured
+            ON raw_memories(captured_date DESC, captured_time DESC, id DESC)
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_derived_status ON derived_enrichments(status)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_derived_space ON derived_enrichments(space_id)")
+    }
+
+    /** v7: copies the derived FTS rows into a table keyed by `docid = memory_id`, keeping the newest row per memory. */
+    private fun rebuildFtsWithMemoryIdDocids(db: SQLiteDatabase) {
+        val hasFts = db.rawQuery("SELECT 1 FROM sqlite_master WHERE name = ?", arrayOf(FTS_TABLE)).use { it.moveToFirst() }
+        if (!hasFts) {
+            createFtsTable(db, FTS_TABLE)
+            return
+        }
+        val staging = "${FTS_TABLE}_v7"
+        db.execSQL("DROP TABLE IF EXISTS $staging")
+        createFtsTable(db, staging)
+        db.execSQL(
+            """
+            INSERT INTO $staging (docid, memory_id, raw_text, ocr_text, summary, structured_facts, tags, exif_location)
+            SELECT CAST(f.memory_id AS INTEGER), f.memory_id, f.raw_text, f.ocr_text, f.summary, f.structured_facts,
+                   f.tags, f.exif_location
+            FROM $FTS_TABLE f
+            WHERE f.docid IN (SELECT MAX(docid) FROM $FTS_TABLE GROUP BY memory_id)
+              AND CAST(f.memory_id AS INTEGER) IN (SELECT id FROM raw_memories)
+            """.trimIndent()
+        )
+        db.execSQL("DROP TABLE $FTS_TABLE")
+        db.execSQL("ALTER TABLE $staging RENAME TO $FTS_TABLE")
+    }
+
     /** Version 6: EXIF coordinates were only kept as formatted text; parse them into `memory_locations`. */
     private fun copyLegacyExifLocations(db: SQLiteDatabase) {
         db.rawQuery(
@@ -265,7 +316,8 @@ class KistDatabaseHelper(context: Context) :
 
     companion object {
         const val DATABASE_NAME = "kist.db"
-        const val DATABASE_VERSION = 6
+        const val DATABASE_VERSION = 7
+        const val FTS_TABLE = "memory_fts"
         const val PIPELINE_VERSION = 3
 
         /** Version of the place-label rules in `memory_places`; bump to re-resolve every memory. */
