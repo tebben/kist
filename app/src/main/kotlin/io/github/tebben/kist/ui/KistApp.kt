@@ -68,6 +68,10 @@ import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.core.model.VaultSearchResult
 import io.github.tebben.kist.core.model.VaultStats
 import io.github.tebben.kist.ui.ask.AnsweredAsk
+import java.io.File
+import io.github.tebben.kist.ui.ask.AskSession
+import io.github.tebben.kist.ui.ask.AskSessionStore
+import io.github.tebben.kist.core.engine.AskConversation
 import io.github.tebben.kist.ui.ask.AskScreen
 import io.github.tebben.kist.ui.ask.PendingAsk
 import io.github.tebben.kist.ui.components.AiPassState
@@ -106,6 +110,7 @@ import java.time.LocalDate
 private const val CHANGE_REFRESH_GAP_MS = 300L
 private const val VAULT_SEARCH_DEBOUNCE_MS = 180L
 internal const val UI_PREFS = "kist_ui"
+private const val ASK_SESSION_FILE = "ask_session.json"
 internal const val KEY_REINDEX_BANNER_DISMISSED = "reindex_banner_dismissed_v4"
 internal const val KEY_HEADER_STYLE = "header_style"
 
@@ -238,7 +243,18 @@ fun KistApp(
 
     var askScopeSpace by remember { mutableStateOf<Space?>(null) }
     var askQueryText by remember { mutableStateOf("") }
-    var askResults by remember { mutableStateOf<List<AnsweredAsk>>(emptyList()) }
+    // The one active conversation survives leaving the app and process death, and resets after 30 min idle.
+    val askSessionStore = remember { AskSessionStore(File(container.appContext.filesDir, ASK_SESSION_FILE)) }
+    var askSession by remember { mutableStateOf(askSessionStore.load().freshIfIdle(KistClock.millis())) }
+    val askResults = askSession.answers
+    fun updateAskSession(next: AskSession) {
+        askSession = next
+        askSessionStore.save(next)
+    }
+    fun expireIdleAsk() {
+        val fresh = askSession.freshIfIdle(KistClock.millis())
+        if (fresh !== askSession) updateAskSession(fresh)
+    }
     var isQuerying by remember { mutableStateOf(false) }
     var pendingAsk by remember { mutableStateOf<PendingAsk?>(null) }
 
@@ -363,6 +379,7 @@ fun KistApp(
 
     // Captures from the Share Sheet or the background worker land while Kist is in the background.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (pendingAsk == null) expireIdleAsk()
         scope.launch { refreshVaultData() }
     }
 
@@ -625,23 +642,53 @@ fun KistApp(
                         pendingAsk = pendingAsk,
                         onQueryTextChange = { askQueryText = it },
                         onSelectScope = { askScopeSpace = it },
+                        onNewConversation = {
+                                if (!isQuerying) updateAskSession(AskSession())
+                        },
+                        onSaveAnswer = { index ->
+                            val target = askResults.getOrNull(index)
+                            if (target != null && target.savedAs == null) {
+                                scope.launch {
+                                    val text = AskConversation.answerMemoryText(
+                                        target.result.question,
+                                        target.result.answer,
+                                        target.result.citations.map { it.memoryCode to it.title }
+                                    )
+                                    val saved = container.repository.captureQuickMemory(rawText = text, spaceHintId = askScopeSpace?.id)
+                                    if (saved != null) {
+                                        val current = askSession
+                                        updateAskSession(
+                                            current.copy(
+                                                answers = current.answers.mapIndexed { i, a ->
+                                                    if (i == index && a.result == target.result) a.copy(savedAs = saved.raw.code) else a
+                                                }
+                                            )
+                                        )
+                                        refreshVaultData()
+                                    }
+                                }
+                            }
+                        },
                         onSubmitQuery = { question ->
                             val trimmed = question.trim()
                             if (trimmed.isNotEmpty() && !isQuerying) {
+                                expireIdleAsk()
                                 askQueryText = ""
                                 isQuerying = true
                                 pendingAsk = PendingAsk.start(trimmed)
+                                val history = askSession.answers.map { it.toTurn() }
                                 scope.launch {
                                     try {
                                         val res = container.recallPipeline.ask(
                                             question = trimmed,
                                             today = KistClock.today(),
                                             spaceId = askScopeSpace?.id,
+                                            history = history,
                                             onProgress = { stage -> pendingAsk = pendingAsk?.advance(stage) },
                                             onPartialAnswer = { text -> pendingAsk = pendingAsk?.copy(partialAnswer = text) }
                                         )
                                         val answered = pendingAsk?.complete(res) ?: AnsweredAsk(res)
-                                        askResults = askResults + answered
+                                        updateAskSession(AskSession(askSession.answers + answered, KistClock.millis()))
                                     } finally {
                                         pendingAsk = null
                                         isQuerying = false

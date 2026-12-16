@@ -25,3 +25,13 @@ Still out: rounded speech bubbles with tails, avatars, typing dots, and colored 
 - Ask feels conversational while keeping the Field Index look (hairlines, mono labels, orange signal).
 - No engine or data changes; `AnsweredAsk` gains `askedAtMs` (from its first step) for the timestamp.
 - Conversation history is still held in memory only and is lost when the app process ends.
+
+## Update 2026-12-16 — Multi-turn conversation
+
+Ask now remembers the active conversation, and only that one:
+
+- **Follow-ups:** `AskConversation.isFollowUp` (English and Dutch heuristics: short questions, leading "and/en", back-references like "it/that/daar") marks a question that leans on the previous turn. Retrieval then adds the previous question's words and puts the memories the previous answer cited first. No extra model call.
+- **Prompt:** the last 3 turns (answers capped at 360 characters) go into a "Conversation so far" block placed before the hints and the Archive. Facts still come only from the Archive; `NAME_RULE`, `NameSpellingGuard` and answering in the question's language are unchanged.
+- **NEW key:** a slim `CONVERSATION · 02 TURNS` bar over the transcript with a `+ NEW` key clears it.
+- **Persistence:** the active conversation is one small JSON file in app-private storage (`ask_session.json`), so it survives leaving the app and process death. It resets after 30 minutes without a question. There is no conversation archive or history list.
+- **Save:** each answer footer has an orange `+ SAVE` key that captures the question, the answer without `[MEM·XXX]` stamps and a sources line as a normal memory; the key then reads `SAVED · MEM·XXX`.

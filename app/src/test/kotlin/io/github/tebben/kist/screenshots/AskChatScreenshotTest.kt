@@ -99,6 +99,30 @@ class AskChatScreenshotTest {
         )
     }
 
+    /** Multi-turn: a follow-up read against the dentist answer, which was saved as a memory. */
+    @Test
+    fun darkFollowUp() {
+        composeRule.setContent {
+            KistTheme(darkTheme = true) {
+                AskScreen(
+                    answers = FOLLOW_UP,
+                    spaces = listOf(INBOX),
+                    selectedScopeSpace = null,
+                    queryText = "",
+                    isQuerying = false,
+                    pendingAsk = null,
+                    onQueryTextChange = {},
+                    onSelectScope = {},
+                    onSubmitQuery = {},
+                    onClickCitation = {},
+                    resolveMediaFile = { null }
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/ask/dark_follow_up.png")
+    }
+
     private fun render(dark: Boolean, name: String? = null, steps: List<AskStep>? = null) {
         val now = KistClock.millis()
         val pending = PendingAsk(
@@ -143,6 +167,25 @@ class AskChatScreenshotTest {
             kind = MemoryKind.FACT,
             mediaRelPath = null
         )
+
+        val FOLLOW_UP by lazy {
+            listOf(
+                ANSWERS[0].copy(savedAs = "MEM·031"),
+                AnsweredAsk(
+                    AskResult(
+                        question = "And how do I get there?",
+                        answer = "Dr. Kuipers is at Parkweg 8, next to the station [MEM·002].",
+                        citations = listOf(cite(2, "Dentist appointment 2026-12-22 at 09:30, Dr. Kuipers", "2026-12-16")),
+                        usedDateMath = false,
+                        usedModelId = ModelCatalog.GEMMA_4_E2B_ID
+                    ),
+                    steps = listOf(
+                        AskStep(AskProgress.Retrieving, T1, T1 + 310),
+                        AskStep(AskProgress.Generating(ModelCatalog.GEMMA_4_E2B_ID), T1 + 310, T1 + 2_900)
+                    )
+                )
+            )
+        }
 
         val ANSWERS = listOf(
             AnsweredAsk(

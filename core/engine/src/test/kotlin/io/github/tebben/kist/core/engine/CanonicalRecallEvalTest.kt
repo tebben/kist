@@ -49,6 +49,40 @@ class CanonicalRecallEvalTest {
     }
 
     @Test
+    fun `follow-up question keeps the previous memory and sends recent turns to the model`() = runBlocking {
+        val records = canonicalVault()
+        val vectors = records.associate { it.raw.id to embedder.embedDocument(searchableText(it)) }
+        val prompts = mutableListOf<String>()
+        val recording = object : LlmEngine by StubLlmEngine() {
+            override suspend fun generate(prompt: String, maxTokens: Int): String {
+                prompts += prompt
+                return StubLlmEngine().generate(prompt, maxTokens)
+            }
+
+            override suspend fun generateInteractive(prompt: String, maxTokens: Int, onPartial: (String) -> Unit) =
+                generate(prompt, maxTokens).also(onPartial)
+        }
+        val pipeline = HybridRecallPipeline(InMemorySearchSource(records, vectors), embedder, recording)
+
+        val first = pipeline.ask("When did we buy our dishwasher and what type and model is it?", today)
+        assertEquals(11L, first.citations.first().memoryId)
+        assertTrue(GroundedPromptBuilder.CONVERSATION_HEADER !in prompts.last())
+
+        val history = listOf(ConversationTurn(first.question, first.answer, first.citations.map { it.memoryId }))
+        val followUp = pipeline.ask("And where was that?", today, history = history)
+        assertEquals(11L, followUp.citations.first().memoryId)
+        val prompt = prompts.last()
+        assertTrue(prompt.contains(GroundedPromptBuilder.CONVERSATION_HEADER))
+        assertTrue(prompt.contains("User: When did we buy our dishwasher"))
+        assertTrue(prompt.contains(GroundedPromptBuilder.NAME_RULE))
+        assertTrue(prompt.trimEnd().endsWith("Question: And where was that?\nAnswer:"))
+
+        // A new topic in the same conversation is searched on its own words.
+        val vacation = pipeline.ask("Who was talking about Matera to visit on our next vacation?", today, history = history)
+        assertEquals(5L, vacation.citations.first().memoryId)
+    }
+
+    @Test
     fun `receipt ocr structured facts support hybrid recall citation and details`() = runBlocking {
         val rawOcr = """
             COOLBLUE B.V.
