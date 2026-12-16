@@ -151,7 +151,7 @@ class AskChatScreenshotTest {
             }
         }
         composeRule.mainClock.advanceTimeBy(500)
-        composeRule.onNodeWithText("SOURCES · 5").performClick()
+        composeRule.onNodeWithText("MEM·011", substring = true).performClick()
         composeRule.mainClock.advanceTimeBy(1_000)
         composeRule.waitForIdle()
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/ask/dark_sources.png")
