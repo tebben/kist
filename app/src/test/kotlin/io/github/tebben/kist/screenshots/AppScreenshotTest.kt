@@ -1,7 +1,9 @@
 package io.github.tebben.kist.screenshots
 
+import android.animation.ValueAnimator
 import android.content.Intent
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasSetTextAction
@@ -22,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.junit.Before
 
 /**
  * Renders Kist's main screens on the JVM (Robolectric native graphics) so the UI can be reviewed without a
@@ -38,6 +41,12 @@ open class AppScreenshotTest {
 
     @get:Rule
     val composeRule = createEmptyComposeRule()
+
+    /** Platform ripples on tapped keys run on real time; end them instantly so every run renders the same frame. */
+    @Before
+    fun instantPlatformAnimations() {
+        ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 0f)
+    }
 
     private val app: KistApplication get() = ApplicationProvider.getApplicationContext()
 
@@ -106,7 +115,12 @@ open class AppScreenshotTest {
             .putExtra(Intent.EXTRA_PROCESS_TEXT, "Bike lock code is 4-7-1-9, spare key is in the blue drawer.")
             .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
         ActivityScenario.launch<ShareReceiverActivity>(intent).use {
-            composeRule.mainClock.advanceTimeBy(2_000)
+            // The save runs on a background thread; wait for it instead of guessing a delay.
+            repeat(40) {
+                if (composeRule.onAllNodesWithText("LOCAL · INDEXED", substring = true).fetchSemanticsNodes().isNotEmpty()) return@repeat
+                Thread.sleep(100)
+                composeRule.mainClock.advanceTimeBy(250)
+            }
             shot("04_save_to_kist_sheet")
         }
     }
