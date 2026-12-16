@@ -438,7 +438,7 @@ fun KistApp(
                             )
                             else -> TickerLine(
                                 "VAULT",
-                                "%03d memories · %d spaces".format(vaultStats.memoryCount, spaces.size)
+                                "%03d memories · %d %s".format(vaultStats.memoryCount, spaces.size, if (spaces.size == 1) "space" else "spaces")
                             )
                         }
                         KistTab.ASK -> askResults.lastOrNull()?.let { last ->
