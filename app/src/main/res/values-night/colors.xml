@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home screen widget palette: Anodized Graphite (dark). Mirrors ui/theme/Theme.kt tokens. -->
+<!-- Home screen widget palette, dark. Mirrors the K.01 tokens in ui/theme/Theme.kt (ADR 0012). -->
 <resources>
-    <color name="widget_card">#FF1B1D20</color>
-    <color name="widget_recessed">#FF25282D</color>
-    <color name="widget_border">#FF2F333A</color>
-    <color name="widget_ink">#FFF2F0EB</color>
-    <color name="widget_unlit">#FF2A2D33</color>
-    <color name="widget_signal">#FFFF5A2A</color>
+    <color name="widget_canvas">#FF0C0C0D</color>
+    <color name="widget_card">#FF161618</color>
+    <color name="widget_border">#FF2C2C31</color>
+    <color name="widget_ink">#FFEDEBE6</color>
+    <color name="widget_muted">#FF94949B</color>
+    <color name="widget_signal">#FFFF5B1F</color>
+    <color name="widget_display">#FF050506</color>
+    <color name="widget_display_ink">#FFEDEBE6</color>
+    <color name="widget_display_dim">#FF1E1E22</color>
 </resources>

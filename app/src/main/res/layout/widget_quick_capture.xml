@@ -1,20 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Quick-capture widget (roadmap 3.3): mark opens Stream; actions deep-link into composer or camera. -->
+<!--
+  Quick-capture widget (roadmap 3.3) in the K.01 instrument style (ADR 0012): a housing with a black display
+  window (dot-matrix K, opens the Stream) and a row of numbered keycaps that deep-link into the composer or
+  camera. Keys arm orange (capture colour) while pressed.
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
+    android:baselineAligned="false"
     android:gravity="center_vertical"
     android:minHeight="48dp"
     android:orientation="horizontal"
-    android:padding="5dp">
+    android:padding="6dp">
 
     <FrameLayout
         android:id="@+id/widget_open_app"
-        android:layout_width="44dp"
+        android:layout_width="48dp"
         android:layout_height="match_parent"
-        android:background="@drawable/widget_action_background"
+        android:background="@drawable/widget_display_background"
         android:contentDescription="@string/app_name">
 
         <ImageView
@@ -25,97 +31,174 @@
             android:src="@drawable/widget_kist_mark" />
     </FrameLayout>
 
-    <ImageView
-        android:importantForAccessibility="no"
-        android:layout_width="1dp"
-        android:layout_height="22dp"
-        android:background="@color/widget_border" />
-
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/widget_action_note"
         android:layout_width="0dp"
         android:layout_height="match_parent"
+        android:layout_marginStart="6dp"
         android:layout_weight="1"
-        android:background="@drawable/widget_action_background"
-        android:gravity="center"
-        android:orientation="horizontal">
-
-        <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:importantForAccessibility="no"
-            android:src="@drawable/widget_glyph_note" />
+        android:background="@drawable/widget_action_background">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:fontFamily="monospace"
-            android:text="@string/widget_action_note"
-            android:textColor="@color/widget_ink"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-    <ImageView
-        android:importantForAccessibility="no"
-        android:layout_width="1dp"
-        android:layout_height="22dp"
-        android:background="@color/widget_border" />
+            android:layout_gravity="top|start"
+            android:layout_marginStart="7dp"
+            android:layout_marginTop="4dp"
+            android:fontFamily="@font/geist_mono"
+            android:importantForAccessibility="no"
+            android:text="01"
+            android:textColor="@color/widget_muted"
+            android:textSize="8sp"
+            tools:ignore="HardcodedText,SmallSp" />
 
-    <LinearLayout
+        <ImageView
+            android:layout_width="5dp"
+            android:layout_height="5dp"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="7dp"
+            android:layout_marginEnd="7dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_led" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            tools:ignore="UseCompoundDrawables">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_glyph_note" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:fontFamily="@font/geist_mono"
+                android:text="@string/widget_action_note"
+                android:textColor="@color/widget_ink"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <FrameLayout
         android:id="@+id/widget_action_camera"
         android:layout_width="0dp"
         android:layout_height="match_parent"
+        android:layout_marginStart="6dp"
         android:layout_weight="1"
-        android:background="@drawable/widget_action_background"
-        android:gravity="center"
-        android:orientation="horizontal">
-
-        <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:importantForAccessibility="no"
-            android:src="@drawable/widget_glyph_camera" />
+        android:background="@drawable/widget_action_background">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:fontFamily="monospace"
-            android:text="@string/widget_action_camera"
-            android:textColor="@color/widget_ink"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-    <ImageView
-        android:importantForAccessibility="no"
-        android:layout_width="1dp"
-        android:layout_height="22dp"
-        android:background="@color/widget_border" />
+            android:layout_gravity="top|start"
+            android:layout_marginStart="7dp"
+            android:layout_marginTop="4dp"
+            android:fontFamily="@font/geist_mono"
+            android:importantForAccessibility="no"
+            android:text="02"
+            android:textColor="@color/widget_muted"
+            android:textSize="8sp"
+            tools:ignore="HardcodedText,SmallSp" />
 
-    <LinearLayout
+        <ImageView
+            android:layout_width="5dp"
+            android:layout_height="5dp"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="7dp"
+            android:layout_marginEnd="7dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_led" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            tools:ignore="UseCompoundDrawables">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_glyph_camera" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:fontFamily="@font/geist_mono"
+                android:text="@string/widget_action_camera"
+                android:textColor="@color/widget_ink"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <FrameLayout
         android:id="@+id/widget_action_gallery"
         android:layout_width="0dp"
         android:layout_height="match_parent"
+        android:layout_marginStart="6dp"
         android:layout_weight="1"
-        android:background="@drawable/widget_action_background"
-        android:gravity="center"
-        android:orientation="horizontal">
-
-        <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:importantForAccessibility="no"
-            android:src="@drawable/widget_glyph_gallery" />
+        android:background="@drawable/widget_action_background">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:fontFamily="monospace"
-            android:text="@string/widget_action_gallery"
-            android:textColor="@color/widget_ink"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-    </LinearLayout>
+            android:layout_gravity="top|start"
+            android:layout_marginStart="7dp"
+            android:layout_marginTop="4dp"
+            android:fontFamily="@font/geist_mono"
+            android:importantForAccessibility="no"
+            android:text="03"
+            android:textColor="@color/widget_muted"
+            android:textSize="8sp"
+            tools:ignore="HardcodedText,SmallSp" />
+
+        <ImageView
+            android:layout_width="5dp"
+            android:layout_height="5dp"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="7dp"
+            android:layout_marginEnd="7dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_led" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            tools:ignore="UseCompoundDrawables">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_glyph_gallery" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:fontFamily="@font/geist_mono"
+                android:text="@string/widget_action_gallery"
+                android:textColor="@color/widget_ink"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </FrameLayout>
 </LinearLayout>
