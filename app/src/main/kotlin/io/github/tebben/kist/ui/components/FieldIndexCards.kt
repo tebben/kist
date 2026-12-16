@@ -64,6 +64,7 @@ import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.MemoryMarkdown
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.Space
@@ -457,7 +458,7 @@ private fun PhotoContactCard(
         } else null
     ) {
         Text(
-            text = imageCardText(record),
+            text = MemoryMarkdown.preview(imageCardText(record)),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink,
             maxLines = SLOT_TEXT_LINES,
@@ -502,7 +503,7 @@ private fun ReceiptCard(
         val facts = record.derived.structuredFacts
         if (facts != null && record.raw.text.isNotBlank() && !facts.contains(record.raw.text.trim())) {
             Text(
-                text = record.raw.text,
+                text = MemoryMarkdown.preview(record.raw.text),
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.muted
             )
@@ -522,7 +523,8 @@ private fun FactIndexCard(
     // Plain notes carry no type code; a note that reads like a recipe shows COOK.
     MemorySlot(record = record, typeLabel = record.mediaType?.let(::shortType), onClick = onClick, modifier = modifier) {
         Text(
-            text = record.raw.text,
+            // Slots stay plain: markdown symbols dropped, list lines kept (`· melk`), cut at three lines.
+            text = MemoryMarkdown.preview(record.raw.text),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink,
             maxLines = SLOT_TEXT_LINES,
@@ -562,7 +564,7 @@ private fun FileIndexCard(
             )
         }
         Text(
-            text = fileCardText(record),
+            text = MemoryMarkdown.preview(fileCardText(record)),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink,
             maxLines = SLOT_TEXT_LINES - 1,

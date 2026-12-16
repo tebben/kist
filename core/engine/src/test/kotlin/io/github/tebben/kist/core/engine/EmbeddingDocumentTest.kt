@@ -45,4 +45,15 @@ class EmbeddingDocumentTest {
     fun `blank and missing parts are skipped`() {
         assertEquals("Note", EmbeddingDocument.build(EmbeddingDocument.Parts(note = "Note", caption = " ", ocrText = null)))
     }
+
+    @Test
+    fun `markdown symbols are dropped before embedding`() {
+        val text = EmbeddingDocument.build(
+            EmbeddingDocument.Parts(
+                note = "## Boodschappen\n- [x] **melk**\n- [ ] [brood](https://ah.nl)",
+                aiSummary = "A **grocery** list."
+            )
+        )
+        assertEquals("Boodschappen\nmelk\nbrood\nA grocery list.", text)
+    }
 }
