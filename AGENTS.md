@@ -38,6 +38,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 2. **Immutable Raw vs. Re-indexable Derived:** Never overwrite `raw_memories` or user edits during OCR/AI enrichment; derived tables (`derived_enrichments`, `memory_vectors`) carry `pipeline_version` and `model_id` and must stay safely rebuildable.
 3. **Minimal Dependencies:** Do not add Hilt/Dagger, Room/KSP, `material-icons-extended`, AppCompat, or XML Material unless backed by a new ADR in `docs/decisions/`.
 4. **Field Index UI & v1 Scope:** Uniform `1.dp` hairline borders (**no colored left-border stripes**), 3-tab bottom bar (`Stream`, `Vault`, `Ask`) + top-bar hardware pill (`Local Engine` sheet), Spotlight Answer Cards (no chat bubbles), **no voice/microphone buttons**, **no cloud backup/sync UI**, European/metric formats (`YYYY-MM-DD`, `HH:mm`, decimal comma).
+5. **Git Commit & Branch Prefixes:** Use Conventional Commits (`type(scope?): subject` with `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, `ci`, `perf`) and matching lowercase kebab-case branch prefixes (`feat/`, `fix/`, `docs/`, `refactor/`, `test/`, `chore/`). See [docs/rules/git-conventions.md](docs/rules/git-conventions.md).
 
 ---
 
@@ -46,6 +47,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - **Rules (Mandatory):**
   - [docs/rules/architecture-and-code-quality.md](docs/rules/architecture-and-code-quality.md)
   - [docs/rules/foss-and-offline-invariants.md](docs/rules/foss-and-offline-invariants.md)
+  - [docs/rules/git-conventions.md](docs/rules/git-conventions.md)
   - [docs/rules/ui-field-index.md](docs/rules/ui-field-index.md)
 - **Architecture Decisions (ADRs):**
   - [docs/decisions/0001-pure-foss-kotlin-stack.md](docs/decisions/0001-pure-foss-kotlin-stack.md)
@@ -53,6 +55,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   - [docs/decisions/0003-field-index-ux-and-hybrid-rag.md](docs/decisions/0003-field-index-ux-and-hybrid-rag.md)
   - [docs/decisions/0004-model-storage-lifecycle-and-download.md](docs/decisions/0004-model-storage-lifecycle-and-download.md)
   - [docs/decisions/0005-onnx-runtime-and-embeddinggemma.md](docs/decisions/0005-onnx-runtime-and-embeddinggemma.md)
+  - [docs/decisions/0006-paddleocr-mobile-onnx-and-receipt-extraction.md](docs/decisions/0006-paddleocr-mobile-onnx-and-receipt-extraction.md)
 - **Specs & Design:**
   - [docs/spec/roadmap.md](docs/spec/roadmap.md) *(Active Milestones & Next Tasks)*
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)
