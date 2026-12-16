@@ -30,6 +30,6 @@ Give one primary user (Pixel 8 Pro) a zero-friction, 100% local pocket archive f
 ## Explicit v1 Exclusions (Out of Scope)
 
 - Hold-to-talk / voice notes / microphone UI.
-- Cloud backup or 2-way sync (e.g., Proton Drive export waits for post-v1).
+- Cloud backup or 2-way sync. (An encrypted local backup file the user saves anywhere, e.g. Proton Drive, shipped post-v1 as roadmap 4.2 / ADR 0014.)
 - Multi-user accounts or cloud fallback inference.
 - Large multi-hundred-page PDF ingestion workflows.
