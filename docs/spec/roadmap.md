@@ -57,4 +57,4 @@
 ## Milestone 4 — Post-v1 Scope
 
 - [ ] **4.1 Scoped Chats:** Multi-conversation Ask threads wired to `chat_space_scopes` so each thread can restrict retrieval to selected Spaces.
-- [ ] **4.2 One-Way Encrypted Backup Export:** Export `kist.db` + `media/` into a single encrypted archive via Android SAF for one-way backup (e.g., Proton Drive).
+- [x] **4.2 Encrypted Backup Export & Restore (ADR 0014):** Export `kist.db` + `media/` into a single encrypted archive via Android SAF for one-way backup (e.g., Proton Drive). *(Local Engine → **Backup**: one `.kistbackup` file, AES-256-GCM in 1 MiB chunks, PBKDF2-HMAC-SHA256 600k passphrase key. Models, App lock and the HF token stay out; location and photo GPS are kept. Restore decrypts and checks the whole file in a staging folder first, shows what it will replace, swaps with rollback, and restarts Kist. Works between Kist and Kist Dev.)*

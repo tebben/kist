@@ -26,7 +26,7 @@ class SummaryLanguageSetting(context: Context) {
         _language.value = language
     }
 
-    private companion object {
+    companion object {
         const val PREFS_NAME = "kist_ai_language"
         const val KEY_LANGUAGE = "summary_language"
     }
