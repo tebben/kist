@@ -135,10 +135,21 @@ fun AskScreen(
                         replyLabel = "WORKING",
                         working = true
                     ) {
-                        PendingStepTimeline(
-                            pending = pending,
-                            modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV)
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // Streamed answer: words appear as Gemma writes them; citations become links
+                            // once the reply is complete.
+                            if (pending.partialAnswer.isNotBlank()) {
+                                CitedAnswerText(
+                                    answer = pending.partialAnswer,
+                                    citations = emptyList(),
+                                    onClickCitation = {}
+                                )
+                            }
+                            PendingStepTimeline(pending = pending)
+                        }
                     }
                 }
             }
