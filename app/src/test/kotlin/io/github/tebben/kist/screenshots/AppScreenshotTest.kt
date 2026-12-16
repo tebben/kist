@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -85,6 +86,8 @@ open class AppScreenshotTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.onNodeWithText("FALLBACK", substring = true).performClick()
             shot("06_local_engine")
+            composeRule.onNodeWithText("↻ re-index vault").performScrollTo()
+            shot("06b_local_engine_bottom")
         }
     }
 

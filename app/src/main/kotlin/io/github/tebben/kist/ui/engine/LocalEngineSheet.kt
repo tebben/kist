@@ -3,27 +3,24 @@ package io.github.tebben.kist.ui.engine
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -47,9 +46,13 @@ import io.github.tebben.kist.core.model.ModelMemoryTier
 import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.VaultStats
+import io.github.tebben.kist.ui.components.ActivityMeter
 import io.github.tebben.kist.ui.components.CloseGlyph
+import io.github.tebben.kist.ui.components.DotMatrixText
 import io.github.tebben.kist.ui.components.HeaderStyle
 import io.github.tebben.kist.ui.components.KeyCap
+import io.github.tebben.kist.ui.components.Led
+import io.github.tebben.kist.ui.components.SectionHeader
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 
@@ -122,77 +125,44 @@ fun LocalEngineSheet(
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = KistSpacing.screenPad, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Local Engine", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
-                        Text(
-                            text = "OFFLINE · FOSS · PIXEL 8 PRO TARGET",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.muted
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(colors.recessed)
-                            .border(1.dp, colors.border, RoundedCornerShape(7.dp))
-                            .clickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CloseGlyph(color = colors.ink, size = 14.dp)
-                    }
-                }
-                HorizontalDivider(thickness = 1.dp, color = colors.border)
+                EngineDisplay(
+                    models = models,
+                    installedModelsBytes = installedModelsBytes,
+                    onDismiss = onDismiss,
+                    modifier = Modifier.padding(horizontal = KistSpacing.screenPad, vertical = 10.dp)
+                )
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = KistSpacing.screenPad, vertical = 16.dp),
+                        .padding(start = KistSpacing.screenPad, end = KistSpacing.screenPad, top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    SectionHeader(number = "01", title = "DISPLAY", led = colors.signal, tag = "HEADER STYLE")
                     HeaderStyleSwitch(headerStyle, onSelectHeaderStyle)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.card)
-                            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                            .padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Works offline with built-in fallbacks. Download models below to upgrade specific tasks.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.ink
+                            text = "WORKS OFFLINE WITH BUILT-IN FALLBACKS. HEAVY MODELS UNLOAD AFTER 2 MIN IDLE.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted,
+                            modifier = Modifier.weight(1f)
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "HEAVY IDLE UNLOAD: 2 MIN · AUTO-TRIM",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.muted
-                            )
-                            ModelActionButton(
-                                label = "■ FREE HEAVY RAM",
-                                action = ModelAction.RELEASE,
-                                enabled = hasActiveHeavy,
-                                onClick = onUnloadHeavyModels
-                            )
-                        }
+                        ModelActionButton(
+                            label = "■ free ram",
+                            action = ModelAction.RELEASE,
+                            enabled = hasActiveHeavy,
+                            onClick = onUnloadHeavyModels
+                        )
                     }
 
                     ModelTaskGroup(
+                        number = "02",
                         title = "SEMANTIC SEARCH",
                         requirementTag = "RECOMMENDED",
                         fallbackLabel = "BUILT-IN KEYWORD HASH",
@@ -208,6 +178,7 @@ fun LocalEngineSheet(
                     )
 
                     ModelTaskGroup(
+                        number = "03",
                         title = "ASK & IMAGE VISION",
                         requirementTag = "OPTIONAL · PICK ONE",
                         fallbackLabel = "BUILT-IN EXTRACTIVE RECALL",
@@ -223,6 +194,7 @@ fun LocalEngineSheet(
                     )
 
                     ModelTaskGroup(
+                        number = "04",
                         title = "IMAGE OCR",
                         requirementTag = "OPTIONAL",
                         fallbackLabel = "OFF (MANUAL CAPTION ONLY)",
@@ -239,6 +211,12 @@ fun LocalEngineSheet(
 
                     BuiltInRankingCard()
 
+                    SectionHeader(
+                        number = "06",
+                        title = "HUGGING FACE TOKEN",
+                        led = if (hasHfToken) colors.ledGreen else colors.muted,
+                        tag = "GATED REPOS"
+                    )
                     HuggingFaceTokenCard(
                         expanded = tokenExpanded,
                         hasToken = hasHfToken,
@@ -247,12 +225,13 @@ fun LocalEngineSheet(
                         onClear = onClearHfToken
                     )
 
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "ENRICHMENT QUEUE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted,
-                        fontWeight = FontWeight.Bold
+                    val queueBusy = enrichmentQueue.isEnrichingNow ||
+                        enrichmentQueue.queueState == io.github.tebben.kist.core.engine.HeavyQueueState.RUNNING
+                    SectionHeader(
+                        number = "07",
+                        title = "ENRICHMENT QUEUE",
+                        led = if (queueBusy) colors.signal else colors.muted,
+                        tag = "AI PASS"
                     )
                     EnrichmentQueueCard(
                         state = enrichmentQueue,
@@ -260,34 +239,21 @@ fun LocalEngineSheet(
                         onEnrichPending = onEnrichPending
                     )
 
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "ARCHIVE INDEX",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted,
-                        fontWeight = FontWeight.Bold
+                    SectionHeader(
+                        number = "08",
+                        title = "ARCHIVE INDEX",
+                        led = if (isReindexing) colors.signal else colors.ledGreen,
+                        tag = "V${stats.pipelineVersion}"
                     )
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.card)
-                            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
-                            .padding(12.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         MetricRow(label = "MEMORIES", value = "${stats.memoryCount}")
-                        HorizontalDivider(thickness = 1.dp, color = colors.border)
                         MetricRow(label = "VAULT SIZE", value = EuropeanFormat.formatBytes(stats.totalSizeBytes))
-                        HorizontalDivider(thickness = 1.dp, color = colors.border)
                         MetricRow(label = "MODELS ON DISK", value = EuropeanFormat.formatBytes(installedModelsBytes))
-                        HorizontalDivider(thickness = 1.dp, color = colors.border)
                         MetricRow(
                             label = "EMBEDDING",
                             value = stats.activeEmbeddingModelId.ifBlank { "kist-local-hash-256d" }
                         )
                         if (stats.staleVectorCount > 0) {
-                            HorizontalDivider(thickness = 1.dp, color = colors.border)
                             MetricRow(
                                 label = "INDEX SYNC",
                                 value = "${stats.staleVectorCount} / ${stats.memoryCount} NEED RE-INDEX",
@@ -298,7 +264,6 @@ fun LocalEngineSheet(
                             it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE
                         }
                         if (hasInstalledOcr && stats.pendingImageOcrCount > 0) {
-                            HorizontalDivider(thickness = 1.dp, color = colors.border)
                             val plural = if (stats.pendingImageOcrCount == 1) "IMAGE" else "IMAGES"
                             MetricRow(
                                 label = "OCR SYNC",
@@ -310,43 +275,31 @@ fun LocalEngineSheet(
                             it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE
                         }
                         if (hasInstalledLlm && stats.pendingLlmEnrichmentCount > 0) {
-                            HorizontalDivider(thickness = 1.dp, color = colors.border)
                             MetricRow(
                                 label = "AI SYNC",
                                 value = "${stats.pendingLlmEnrichmentCount} / ${stats.memoryCount} NEED AI PASS",
                                 highlight = true
                             )
                         }
-                        HorizontalDivider(thickness = 1.dp, color = colors.border)
                         MetricRow(label = "PIPELINE", value = "V${stats.pipelineVersion} · FTS4 + ${stats.vectorDimensions}D")
+                    }
 
-                        if (isReindexing) {
-                            Spacer(Modifier.height(10.dp))
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = colors.signal,
-                                trackColor = colors.recessed
-                            )
-                        }
-
-                        Spacer(Modifier.height(10.dp))
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = !isReindexing, onClick = onReindexVault),
-                            shape = RoundedCornerShape(8.dp),
-                            color = colors.card,
-                            border = BorderStroke(1.dp, colors.signal)
-                        ) {
-                            Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = if (isReindexing) "RE-INDEXING VAULT..." else "RE-INDEX VAULT",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.signal,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
+                    if (isReindexing) {
+                        ActivityMeter(busy = true, color = colors.signal)
+                    }
+                    KeyCap(
+                        color = colors.signal,
+                        armed = false,
+                        enabled = !isReindexing,
+                        onClick = onReindexVault,
+                        modifier = Modifier.fillMaxWidth().height(42.dp)
+                    ) { _ ->
+                        Text(
+                            text = if (isReindexing) "re-indexing…" else "↻ re-index vault",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isReindexing) colors.muted else colors.signal,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -354,13 +307,89 @@ fun LocalEngineSheet(
     }
 }
 
+/**
+ * K.01 display bar for the engine sheet: dot-matrix ENGINE in the engine LED colour, live readouts
+ * (models in RAM, installed, on disk) and a close key.
+ */
+@Composable
+private fun EngineDisplay(
+    models: List<LocalModelInfo>,
+    installedModelsBytes: Long,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKistColors.current
+    val shape = RoundedCornerShape(8.dp)
+    val inRam = models.count { it.status == ModelStatus.ACTIVE }
+    val installed = models.count { it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE }
+    val busy = models.any { it.status == ModelStatus.DOWNLOADING }
+    val led = when {
+        busy -> colors.signal
+        inRam > 0 -> colors.ledGreen
+        else -> colors.displayMuted
+    }
+    Row(
+        modifier = modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clip(shape)
+                .background(colors.display)
+                .border(1.dp, colors.border, shape)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DotMatrixText(
+                    text = "ENGINE",
+                    lit = if (busy || inRam > 0) led else colors.displayInk,
+                    unlit = colors.displayDim,
+                    pitch = 3.dp
+                )
+                Spacer(Modifier.weight(1f))
+                Led(color = led, blinking = busy)
+                Text(
+                    text = if (busy) "FETCHING" else if (inRam > 0) "READY" else "FALLBACK",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.displayMuted,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Text(
+                text = "RAM $inRam · INST $installed · DISK ${EuropeanFormat.formatBytes(installedModelsBytes)} · OFFLINE",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.displayInk,
+                maxLines = 1
+            )
+        }
+        KeyCap(
+            color = colors.ink,
+            armed = false,
+            onClick = onDismiss,
+            modifier = Modifier.width(52.dp).fillMaxHeight(),
+            showLed = false
+        ) { ink ->
+            CloseGlyph(color = ink, size = 14.dp)
+        }
+    }
+}
+
 @Composable
 private fun MetricRow(label: String, value: String, highlight: Boolean = false) {
     val colors = LocalKistColors.current
+    val border = colors.border
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 7.dp),
+            .drawBehind {
+                drawLine(border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+            }
+            .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -379,12 +408,6 @@ private fun MetricRow(label: String, value: String, highlight: Boolean = false) 
 private fun HeaderStyleSwitch(style: HeaderStyle, onSelect: (HeaderStyle) -> Unit) {
     val colors = LocalKistColors.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "DISPLAY · HEADER STYLE",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted,
-            fontWeight = FontWeight.Bold
-        )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(HeaderStyle.PANEL to "panel", HeaderStyle.STRIP to "strip").forEach { (value, label) ->
                 KeyCap(
