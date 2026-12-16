@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -95,6 +97,24 @@ open class ComponentScreenshotTest {
                 model("Gemma 4 E4B", ModelRole.LLM_VISION, ModelStatus.ACTIVE, selected = true, badge = "MAX QUALITY")
             ).forEach { info ->
                 ModelSpecCard(info, {}, {}, {}, {}, {}, {}, {})
+            }
+        }
+    }
+
+    /** The home-screen widget layout (RemoteViews XML) on a plain wallpaper, at 4×1 cell size. */
+    @Test
+    fun quickCaptureWidget() = render("13_quick_capture_widget") {
+        Column(
+            modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF3A4A5A)).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
+            listOf(64.dp, 80.dp).forEach { h ->
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        android.view.LayoutInflater.from(ctx).inflate(io.github.tebben.kist.R.layout.widget_quick_capture, null)
+                    },
+                    modifier = Modifier.fillMaxWidth().height(h)
+                )
             }
         }
     }
