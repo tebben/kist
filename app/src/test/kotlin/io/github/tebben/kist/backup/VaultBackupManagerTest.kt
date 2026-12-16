@@ -214,13 +214,15 @@ class VaultBackupManagerTest {
         File(dbFile.path + "-wal").let { if (it.exists()) it.renameTo(File(previous, it.name)) }
         assertTrue(mediaDir.renameTo(File(previous, "media")))
         dbFile.writeBytes(ByteArray(10))
-        mediaDir.mkdirs()
+        // A half-placed backup left its own media behind, so media/ exists and is not empty.
+        File(mediaDir.apply { mkdirs() }, "KIST_from_backup.jpg").writeBytes(ByteArray(3))
 
         manager.cleanUpLeftovers()
 
         assertFalse(previous.exists())
         assertEquals(listOf("keep me"), texts())
         assertTrue(File(mediaDir, "KIST_keep.jpg").exists())
+        assertFalse(File(mediaDir, "KIST_from_backup.jpg").exists())
     }
 
     @Test
