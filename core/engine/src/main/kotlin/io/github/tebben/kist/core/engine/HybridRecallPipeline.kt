@@ -80,7 +80,7 @@ class HybridRecallPipeline(
             ""
         }
         val rawAnswer = generated.ifBlank {
-            spending?.let(SpendingAnalyzer::extractiveAnswer) ?: extractiveFallback(candidates.first(), dateHints)
+            spending?.let(SpendingAnalyzer::extractiveAnswer) ?: extractiveFallback(trimmed, candidates.first(), dateHints)
         }
 
         val finalAnswer = candidates.firstOrNull()?.let { ensureCitationPresent(rawAnswer, it) } ?: rawAnswer.trim()
@@ -135,12 +135,13 @@ class HybridRecallPipeline(
         return hints
     }
 
-    private fun extractiveFallback(top: MemoryRecord, dateHints: List<String>): String {
+    private fun extractiveFallback(question: String, top: MemoryRecord, dateHints: List<String>): String {
         if (dateHints.isNotEmpty()) {
             return "${top.raw.text} (${dateHints.first()}) [${top.raw.code}]"
         }
         val detail = top.derived.summary?.takeIf { it.isNotBlank() } ?: top.raw.text
-        return "$detail (${top.raw.capturedDate}) [${top.raw.code}]"
+        val date = if (TimeQuestion.shouldAddCaptureDate(question, detail)) " (${top.raw.capturedDate})" else ""
+        return "$detail$date [${top.raw.code}]"
     }
 
     private fun ensureCitationPresent(answer: String, fallbackTop: MemoryRecord): String =
