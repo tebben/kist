@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widget palette: Anodized Graphite (dark). Mirrors ui/theme/Theme.kt tokens. -->
+<resources>
+    <color name="widget_card">#FF1B1D20</color>
+    <color name="widget_recessed">#FF25282D</color>
+    <color name="widget_border">#FF2F333A</color>
+    <color name="widget_ink">#FFF2F0EB</color>
+    <color name="widget_unlit">#FF2A2D33</color>
+    <color name="widget_signal">#FFFF5A2A</color>
+</resources>

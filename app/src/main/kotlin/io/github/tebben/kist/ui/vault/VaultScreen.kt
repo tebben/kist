@@ -64,6 +64,7 @@ fun VaultScreen(
     onUpdateSpace: (spaceId: Long, name: String, description: String, colorHex: Long) -> Unit,
     onDeleteSpace: (spaceId: Long) -> Unit,
     onSelectMemory: (MemoryRecord) -> Unit,
+    onOpenMedia: (MemoryRecord) -> Unit,
     onOpenEngine: () -> Unit,
     resolveMediaFile: (String?) -> File?,
     modifier: Modifier = Modifier
@@ -252,7 +253,8 @@ fun VaultScreen(
                         record = record,
                         mediaFile = resolveMediaFile(record.raw.mediaRelPath),
                         showTags = true,
-                        onClick = { onSelectMemory(record) }
+                        onClick = { onSelectMemory(record) },
+                        onOpenMedia = { onOpenMedia(record) }
                     )
                 }
             }
