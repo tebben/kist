@@ -1,7 +1,7 @@
 # Kist Implementation Roadmap
 
 **Reference Hardware:** Google Pixel 8 Pro (12 GB RAM, Tensor G3, `arm64-v8a`)  
-**How to use this file in a new session:** Point the agent to `docs/spec/roadmap.md`, pick the next unchecked item, and check off tasks here as milestones ship. Always record an ADR in `docs/decisions/` before adding new external dependencies.
+**How to use this file in a new session:** Point the agent to `docs/spec/roadmap.md`, pick the next unchecked item, and check off tasks here as milestones ship. Always record an ADR in `docs/decisions/` before adding new external dependencies. Unscheduled feature ideas live in [docs/spec/backlog.md](backlog.md).
 
 ---
 
