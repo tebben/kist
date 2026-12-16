@@ -16,6 +16,14 @@ object GroundedPromptBuilder {
     /** Heading of the date-math and spending hint block; [StubLlmEngine] reads hints from below it. */
     const val HINTS_HEADER = "Deterministic Hints (computed by Kist; trust these over your own math):"
 
+    /**
+     * Records mix Dutch and English; small models otherwise anglicise names (Marieke -> Marike)
+     * or translate the question's language away. [NameSpellingGuard] backs this up after generation.
+     */
+    const val NAME_RULE =
+        "Copy names of people, places and things exactly as spelled in the records or the question; " +
+            "never translate or correct them. Answer in the language of the question."
+
     fun buildPrompt(
         question: String,
         today: LocalDate,
@@ -26,6 +34,7 @@ object GroundedPromptBuilder {
         appendLine("Today: $today")
         appendLine("Rules: Answer in 1-2 concise sentences using ONLY the Archive records below.")
         appendLine("Cite supporting record codes verbatim like [MEM·014]. If unknown, say so.")
+        appendLine(NAME_RULE)
         if (dateHints.isNotEmpty()) {
             appendLine()
             appendLine(HINTS_HEADER)

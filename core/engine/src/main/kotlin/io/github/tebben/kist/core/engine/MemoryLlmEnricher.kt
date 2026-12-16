@@ -137,6 +137,13 @@ class MemoryLlmEnricher(
     private val maxTokens: Int = 160
 ) {
 
+    /** Puts back the note's or OCR's spelling of names the model rewrote ([NameSpellingGuard]). */
+    private fun restoreNames(summary: String, input: LlmEnrichmentInput): String =
+        NameSpellingGuard.restore(
+            summary,
+            listOf(input.rawText, input.ocrText, input.structuredFacts, input.fileName, input.exifLocation)
+        )
+
     /** True when a real model is installed and selected, so enrichment should be attempted. */
     val isAvailable: Boolean
         get() = isEngineAvailable()
@@ -158,7 +165,7 @@ class MemoryLlmEnricher(
                 allowedSpaceCodes = spaces.map { it.code }.toSet()
             )
             // Small models still echo the note now and then; a summary that only restates it adds nothing.
-            val summary = parsed.summary?.takeUnless {
+            val summary = parsed.summary?.let { restoreNames(it, input) }?.takeUnless {
                 LlmEnrichmentParser.restatesNote(it, LlmEnrichmentPrompts.userNote(input)) ||
                     LlmEnrichmentParser.restatesNote(it, caption)
             }
