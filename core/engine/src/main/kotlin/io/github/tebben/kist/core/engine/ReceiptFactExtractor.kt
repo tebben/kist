@@ -10,7 +10,11 @@ data class ReceiptFacts(
     val modelOrSerialNumbers: List<String>,
     val isoDate: String?,
     val totalAmount: String?,
-    val warranty: String?
+    val warranty: String?,
+    /** [totalAmount] in minor units (cents), for exact sums; `null` when no total was found. */
+    val totalCents: Long? = null,
+    /** Currency symbol of the total (`€`, `$`, `£`, `CHF`), or `null` when the receipt names none. */
+    val currency: String? = null
 ) {
     /** Formats extracted receipt fields into a compact single-line summary for `structured_facts`. */
     fun toStructuredFactsLine(fallbackDate: String? = null): String? {
@@ -29,6 +33,31 @@ data class ReceiptFacts(
             warranty
         ).joinToString(" · ")
     }
+}
+
+/**
+ * Layout and keyword evidence that OCR text came from a purchase receipt, used by [MediaTypeDetector].
+ * [score] weighs the signals; callers pick a threshold depending on where the image came from.
+ */
+data class ReceiptEvidence(
+    /** A grand-total line (`TOTAAL`, `TOTAL`, `SUMME`, ...) with an amount on it or on the next line. */
+    val hasTotal: Boolean,
+    /** Lines ending in a money amount, optionally followed by a currency or a VAT-rate letter. */
+    val priceLineCount: Int,
+    val hasTaxLine: Boolean,
+    val hasPaymentLine: Boolean,
+    /** Receipt and invoice words such as `KASSABON`, `BONNR`, `RECEIPT`, `FACTUUR`, `BESTELNUMMER`. */
+    val hasReceiptWord: Boolean,
+    val hasDate: Boolean
+) {
+    val score: Int
+        get() = (if (hasTotal) 3 else 0) +
+            (if (priceLineCount >= 2) 2 else 0) +
+            (if (priceLineCount >= 5) 1 else 0) +
+            (if (hasTaxLine) 1 else 0) +
+            (if (hasPaymentLine) 1 else 0) +
+            (if (hasReceiptWord) 2 else 0) +
+            (if (hasDate) 1 else 0)
 }
 
 /**
@@ -109,14 +138,45 @@ object ReceiptFactExtractor {
         """(?i)\b(?:WARRANTY|GARANTIE|GARANZIA)\s*[:\-]?\s*(\d{1,2})\s*(?:Y|YR|YRS|YEAR|YEARS|JAAR|JAREN|JAHR|JAHRE)\b"""
     )
 
+    private val trailingPricePattern = Regex(
+        """(?i)(?:\d{1,3}(?:[.,]\d{3})*|\d+)[.,]\d{2}-?\s*(?:[€$£]|EUR|USD|GBP|CHF)?\s*[A-Z]?$"""
+    )
+    private val paymentPattern = Regex(
+        """(?i)\b(?:PIN|BETAALD|PAID|CARD|IDEAL|MAESTRO|VISA|MASTERCARD|V\s?PAY|CONTACTLOOS|CONTACTLESS|KAART|CONTANT|CASH|WISSELGELD|CHANGE|RÜCKGELD|EC-?KARTE|KARTENZAHLUNG|CARTE|CARTA)\b"""
+    )
+    private val receiptWordPattern = Regex(
+        """(?i)\b(?:KASSABON|BONNR|BON\s*NR|BONNUMMER|KASSA\s*\d|RECEIPT|KASSENBON|KASSENBELEG|QUITTUNG|BELEG-?NR|TICKET\s+DE\s+CAISSE|SCONTRINO|KASSIER|CASHIER|KASSIERER|FACTUUR(?:NUMMER)?|INVOICE|RECHNUNG(?:SNUMMER)?|FACTURE|FATTURA|BESTELNUMMER|ORDERNUMMER|BESTELLNUMMER|ORDER\s+(?:NO|NR|NUMBER)|ORDERBEVESTIGING|ORDER\s+CONFIRMATION)\b"""
+    )
+
+    /** Collects [ReceiptEvidence] from multi-line OCR text without extracting any facts. */
+    fun receiptEvidence(ocrText: String): ReceiptEvidence {
+        val lines = ocrText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val hasTotal = lines.indices.any { i ->
+            val line = lines[i]
+            classifyTotalTier(line) >= 2 &&
+                (amountPattern.containsMatchIn(line) || lines.getOrNull(i + 1)?.let { amountPattern.containsMatchIn(it) } == true)
+        }
+        return ReceiptEvidence(
+            hasTotal = hasTotal,
+            priceLineCount = lines.count { trailingPricePattern.containsMatchIn(it) },
+            hasTaxLine = lines.any { taxLinePattern.containsMatchIn(it) },
+            hasPaymentLine = lines.any { paymentPattern.containsMatchIn(it) },
+            hasReceiptWord = lines.any { receiptWordPattern.containsMatchIn(it) },
+            hasDate = extractIsoDate(lines) != null
+        )
+    }
+
     fun extract(ocrText: String): ReceiptFacts {
         val lines = ocrText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val total = extractTotal(lines, ocrText)
         return ReceiptFacts(
             storeName = extractStoreName(lines),
             modelOrSerialNumbers = extractModelOrSerialNumbers(lines),
             isoDate = extractIsoDate(lines),
-            totalAmount = extractTotalAmount(lines, ocrText),
-            warranty = extractWarranty(ocrText)
+            totalAmount = total?.let { formatCurrencyAmount(it.cents, it.currencySymbol) },
+            warranty = extractWarranty(ocrText),
+            totalCents = total?.cents,
+            currency = total?.currencySymbol
         )
     }
 
@@ -204,7 +264,8 @@ object ReceiptFactExtractor {
         return labeled.firstOrNull() ?: unlabeled.firstOrNull()
     }
 
-    private fun parseDateInLine(line: String): String? {
+    /** First date in [line] as ISO `YYYY-MM-DD` (ISO, D-M-Y, and NL/DE/EN/FR/IT month names), or `null`. */
+    fun parseDateInLine(line: String): String? {
         isoYmdPattern.find(line)?.let { m ->
             safeIsoDate(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt())
                 ?.let { return it }
@@ -257,7 +318,7 @@ object ReceiptFactExtractor {
         val currencySymbol: String?
     )
 
-    private fun extractTotalAmount(lines: List<String>, fullText: String): String? {
+    private fun extractTotal(lines: List<String>, fullText: String): ScoredAmount? {
         val candidates = mutableListOf<ScoredAmount>()
         val fallbackAmounts = mutableListOf<ScoredAmount>()
 
@@ -287,8 +348,7 @@ object ReceiptFactExtractor {
             fallbackAmounts.maxByOrNull { it.cents } ?: return null
         }
 
-        val effectiveCurrency = chosen.currencySymbol ?: detectReceiptCurrency(fullText)
-        return formatCurrencyAmount(chosen.cents, effectiveCurrency)
+        return chosen.copy(currencySymbol = chosen.currencySymbol ?: detectReceiptCurrency(fullText))
     }
 
     private fun classifyTotalTier(line: String): Int {
@@ -338,7 +398,8 @@ object ReceiptFactExtractor {
         else -> null
     }
 
-    private fun formatCurrencyAmount(cents: Long, currencySymbol: String?): String {
+    /** Formats [cents] the European way: `€ 11,67`, `$ 5,00`, or `11,67` without a currency. */
+    fun formatCurrencyAmount(cents: Long, currencySymbol: String?): String {
         if (currencySymbol == "€") {
             return EuropeanFormat.formatEuro(cents)
         }

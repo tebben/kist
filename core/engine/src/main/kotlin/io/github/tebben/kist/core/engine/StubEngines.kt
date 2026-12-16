@@ -58,7 +58,7 @@ class StubLlmEngine(
     override val isReady: Boolean = true
 
     override suspend fun generate(prompt: String, maxTokens: Int): String {
-        val hintsSection = prompt.substringAfter("Deterministic Calendar Hints:", "")
+        val hintsSection = prompt.substringAfter(GroundedPromptBuilder.HINTS_HEADER, "")
             .substringBefore("Archive:")
             .trim()
         val firstRecordBlock = prompt.substringAfter("Archive:", "")

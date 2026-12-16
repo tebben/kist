@@ -12,13 +12,12 @@ Any item promoted to active implementation must preserve Kist's FOSS/offline inv
 - Use the platform `android.hardware.biometrics.BiometricPrompt` (available natively from API 29+, matching `minSdk = 29`) to stay within Kist's dependency diet, or evaluate `androidx.biometric` via an ADR if backward-compat UX helpers are needed.
 - **Default behavior:** Enabled by default in release builds (`!BuildConfig.DEBUG`) and disabled in debug builds so ADB/dev testing stays unobstructed, with a toggle in **Local Engine** (or app settings) to adjust lock timeout / preference.
 
-### Expanded Android Share & Text-Selection Intake
-- *Current baseline:* `MainActivity` already receives single `ACTION_SEND` (`text/plain`, `image/*`) intents and pre-fills the **Stream** composer.
-- Expand OS-wide capture so moving content into Kist from any app takes minimal taps:
-  - Add an `ACTION_PROCESS_TEXT` activity filter so highlighting text anywhere on Android offers a direct **Save to Kist** action in the floating text-selection toolbar.
-  - Support `ACTION_SEND_MULTIPLE` for batch-sharing multiple photos or receipts at once.
-  - Combine `EXTRA_SUBJECT` + `EXTRA_TEXT` cleanly when sharing web links or notes.
-  - Optionally support a lightweight quick-save Share Sheet / dialog flow that writes to `raw_memories` (`< 100 ms`) and returns immediately to the previous app.
+### Text-Selection Intake
+- *Current baseline:* `ShareReceiverActivity` quick-saves single and multiple shares (text, images, PDF, text, Markdown) without opening Kist (roadmap 3.6).
+- Add an `ACTION_PROCESS_TEXT` activity filter so highlighting text anywhere on Android offers a direct **Save to Kist** action in the floating text-selection toolbar, reusing the quick-save sheet.
+
+### Warranty Reminders
+- Combine the receipt purchase date with the extracted warranty term into an end date, list **Expiring soon** in Vault, and optionally post an on-device reminder a month before (WorkManager + local notification, no cloud).
 
 ### On-Device Calendar Sync & Previous-Day Entry Generator
 - Optional read-only integration with the phone's local `CalendarContract` content provider (`READ_CALENDAR` runtime permission, 100% local/offline across any calendar synced on the device).

@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.Space
+import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.core.engine.SpaceTagging
 import io.github.tebben.kist.ui.components.AskGlyph
 import io.github.tebben.kist.ui.components.CloseGlyph
@@ -60,6 +61,8 @@ fun VaultScreen(
     hasActiveEngine: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onSelectSpace: (Long?) -> Unit,
+    selectedFilter: VaultFilter?,
+    onSelectFilter: (VaultFilter?) -> Unit,
     onCreateSpace: (name: String, description: String, colorHex: Long) -> Unit,
     onUpdateSpace: (spaceId: Long, name: String, description: String, colorHex: Long) -> Unit,
     onDeleteSpace: (spaceId: Long) -> Unit,
@@ -216,6 +219,23 @@ fun VaultScreen(
                         fontWeight = FontWeight.Bold,
                         color = colors.signal,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            // Type / Upcoming filter: tapping the active chip clears it.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VaultFilter.entries.forEach { filter ->
+                    SpaceFilterChip(
+                        label = filter.label,
+                        dotColor = null,
+                        selected = selectedFilter == filter,
+                        onClick = { onSelectFilter(if (selectedFilter == filter) null else filter) }
                     )
                 }
             }

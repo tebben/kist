@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Kist" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- Share Sheet quick save: transparent window; Compose draws its own scrim and bottom sheet. -->
+    <style name="Theme.Kist.QuickSave" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

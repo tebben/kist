@@ -210,10 +210,10 @@ fun LocalEngineSheet(
                     )
 
                     ModelTaskGroup(
-                        title = "ASK & PHOTO VISION",
+                        title = "ASK & IMAGE VISION",
                         requirementTag = "OPTIONAL · PICK ONE",
                         fallbackLabel = "BUILT-IN EXTRACTIVE RECALL",
-                        description = "Writes grounded answers in Ask and describes photos; optional — extractive recall works without it.",
+                        description = "Writes grounded answers in Ask and describes photos, screenshots, and documents; optional — extractive recall works without it.",
                         roleModels = visionModels,
                         onDownload = onDownloadModel,
                         onImportFile = { id -> pendingImportModelId = id; safLauncher.launch(arrayOf("*/*")) },
@@ -225,10 +225,10 @@ fun LocalEngineSheet(
                     )
 
                     ModelTaskGroup(
-                        title = "RECEIPT OCR",
+                        title = "IMAGE OCR",
                         requirementTag = "OPTIONAL",
                         fallbackLabel = "OFF (MANUAL CAPTION ONLY)",
-                        description = "Extracts verbatim store names, totals, dates, and serial numbers from receipt photos.",
+                        description = "Reads text in every image and spots receipts, screenshots, and documents; extracts store names, totals, dates, and serial numbers from receipts.",
                         roleModels = ocrModels,
                         onDownload = onDownloadModel,
                         onImportFile = { id -> pendingImportModelId = id; safLauncher.launch(arrayOf("*/*")) },
@@ -299,12 +299,12 @@ fun LocalEngineSheet(
                         val hasInstalledOcr = ocrModels.any {
                             it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE
                         }
-                        if (hasInstalledOcr && stats.pendingReceiptOcrCount > 0) {
+                        if (hasInstalledOcr && stats.pendingImageOcrCount > 0) {
                             HorizontalDivider(thickness = 1.dp, color = colors.border)
-                            val plural = if (stats.pendingReceiptOcrCount == 1) "RECEIPT" else "RECEIPTS"
+                            val plural = if (stats.pendingImageOcrCount == 1) "IMAGE" else "IMAGES"
                             MetricRow(
                                 label = "OCR SYNC",
-                                value = "${stats.pendingReceiptOcrCount} $plural NEED OCR",
+                                value = "${stats.pendingImageOcrCount} $plural NEED OCR",
                                 highlight = true
                             )
                         }

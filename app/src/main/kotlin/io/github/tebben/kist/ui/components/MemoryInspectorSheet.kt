@@ -34,10 +34,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.tebben.kist.core.model.DuplicateMatch
+import io.github.tebben.kist.core.model.EventDate
+import io.github.tebben.kist.core.model.MediaType
+import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import java.io.File
+import java.time.LocalDate
 
 /**
  * Raw vs. Derived inspector. Edits are stored as a separate user overlay ([onEditText]); the original
@@ -53,7 +58,11 @@ fun MemoryInspectorSheet(
     onEditText: (String) -> Unit,
     onDeleteMemory: () -> Unit,
     onOpenMedia: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    duplicates: List<DuplicateMatch> = emptyList(),
+    onSetMediaType: (MediaType?) -> Unit = {},
+    onOpenMemory: (MemoryRecord) -> Unit = {},
+    onAddToCalendar: (EventDate) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     var isEditing by remember(record.raw.id) { mutableStateOf(false) }
@@ -99,7 +108,11 @@ fun MemoryInspectorSheet(
             } else if (record.raw.isEdited) {
                 UserEditCard(record, onRevert = { onEditText(record.raw.rawText) })
             }
+            if (duplicates.isNotEmpty()) DuplicatesCard(duplicates, onOpenMemory)
             DerivedLayerCard(record)
+            if (MediaType.choicesFor(record.raw.kind).isNotEmpty()) MediaTypeCard(record, onSetMediaType)
+            val upcoming = EventDate.upcoming(record.derived.eventDates, LocalDate.now())
+            if (upcoming.isNotEmpty()) UpcomingDatesCard(upcoming, onAddToCalendar)
             AssignSpaceCard(record, spaces, onAssignSpace)
 
             if (!isEditing) {
@@ -114,7 +127,7 @@ fun MemoryInspectorSheet(
     if (confirmDelete) {
         ConfirmDialog(
             title = "Delete ${record.raw.code}?",
-            message = "Removes the note, any attached photo or receipt image, and its search index from this " +
+            message = "Removes the note, any attached image, and its search index from this " +
                 "device. This cannot be undone.",
             confirmLabel = "DELETE",
             onConfirm = {
@@ -154,7 +167,15 @@ private fun RawLayerCard(record: MemoryRecord, mediaFile: File?, onOpenMedia: ()
             text = if (record.raw.isEdited) "RAW LAYER (ORIGINAL CAPTURE)" else "RAW LAYER (IMMUTABLE SOURCE)",
             color = colors.ledGreen
         )
-        if (mediaFile != null) {
+        if (mediaFile != null && record.raw.kind == MemoryKind.FILE) {
+            Text(
+                text = "OPEN ${record.raw.mediaExtension?.uppercase() ?: "FILE"} IN VIEWER APP ↗",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ink,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable(onClick = onOpenMedia)
+            )
+        } else if (mediaFile != null) {
             LocalMemoryThumbnail(
                 file = mediaFile,
                 modifier = Modifier
@@ -181,6 +202,9 @@ private fun RawLayerCard(record: MemoryRecord, mediaFile: File?, onOpenMedia: ()
         )
         record.raw.exifLocation?.let { loc ->
             Text(text = "EXIF: $loc", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+        }
+        record.raw.mediaName?.let { name ->
+            Text(text = "FILE: $name", style = MaterialTheme.typography.labelSmall, color = colors.muted)
         }
         Text(
             text = "ASSET: ${record.raw.mediaRelPath ?: "text-only"}",
@@ -243,6 +267,14 @@ private fun DerivedLayerCard(record: MemoryRecord) {
                 Text(text = "SPACE LOCKED", style = MaterialTheme.typography.labelSmall, color = colors.muted)
             }
         }
+        record.derived.mediaType?.let { type ->
+            Text(
+                text = "DETECTED TYPE: ${type.label}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ink,
+                fontWeight = FontWeight.Bold
+            )
+        }
         record.derived.ocrText?.let { ocr ->
             Text(text = "OCR: $ocr", style = MaterialTheme.typography.labelSmall, color = colors.ink)
         }
@@ -259,6 +291,88 @@ private fun DerivedLayerCard(record: MemoryRecord) {
             text = "PIPELINE v${record.derived.pipelineVersion} · ${record.derived.modelId}",
             style = MaterialTheme.typography.labelSmall,
             color = colors.muted
+        )
+    }
+}
+
+/** Lets the user correct the detected type; the pick lives in an overlay and survives re-indexing. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MediaTypeCard(record: MemoryRecord, onSetMediaType: (MediaType?) -> Unit) {
+    val colors = LocalKistColors.current
+    val userType = record.raw.userMediaType
+    InspectorCard {
+        CardTitle(
+            text = if (userType != null) "TYPE · SET BY YOU" else "TYPE · DETECTED (TAP TO CORRECT)",
+            color = colors.muted
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            InspectorChip(label = "AUTO", selected = userType == null, onClick = { onSetMediaType(null) })
+            MediaType.choicesFor(record.raw.kind).forEach { type ->
+                InspectorChip(
+                    label = type.label,
+                    selected = record.mediaType == type,
+                    onClick = { if (userType != type) onSetMediaType(type) }
+                )
+            }
+        }
+    }
+}
+
+/** Future dates mentioned in the memory, each handed to the calendar app on tap (no calendar permission). */
+@Composable
+private fun UpcomingDatesCard(dates: List<EventDate>, onAddToCalendar: (EventDate) -> Unit) {
+    val colors = LocalKistColors.current
+    InspectorCard {
+        CardTitle(text = "UPCOMING DATES", color = colors.muted)
+        dates.forEach { date ->
+            Text(
+                text = "${date.label} · ADD TO CALENDAR ↗",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ink,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { onAddToCalendar(date) }
+            )
+        }
+    }
+}
+
+/** Hint only: Kist never merges or deletes duplicates by itself. */
+@Composable
+private fun DuplicatesCard(duplicates: List<DuplicateMatch>, onOpenMemory: (MemoryRecord) -> Unit) {
+    val colors = LocalKistColors.current
+    InspectorCard {
+        CardTitle(text = "POSSIBLE DUPLICATE", color = colors.signal)
+        duplicates.forEach { match ->
+            Text(
+                text = "${match.record.raw.code} · ${match.record.raw.capturedDate} · ${match.reason.label} ↗",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ink,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { onOpenMemory(match.record) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun InspectorChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = LocalKistColors.current
+    Surface(
+        modifier = Modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(7.dp),
+        color = if (selected) colors.chipActiveBg else colors.recessed,
+        border = BorderStroke(1.dp, if (selected) colors.chipActiveBg else colors.border)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) colors.chipActiveInk else colors.ink,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
         )
     }
 }

@@ -2,11 +2,22 @@ package io.github.tebben.kist.core.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
+import io.github.tebben.kist.core.model.MemoryKind
 import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+
+/** What an attachment is, decided from its MIME type and file name before it is copied. */
+data class MediaAttachment(
+    val kind: MemoryKind,
+    /** Vault file extension (`jpg`, `png`, `webp`, `pdf`, `txt`, `md`). */
+    val extension: String,
+    /** Original display name, e.g. `factuur-2026-1234.pdf`, when the provider exposes one. */
+    val displayName: String?
+)
 
 /** Manages immutable user media inside app-private `filesDir/media/`. */
 class MediaStoreManager(private val context: Context) {
@@ -15,19 +26,41 @@ class MediaStoreManager(private val context: Context) {
         get() = File(context.filesDir, MEDIA_DIR_NAME).apply { mkdirs() }
 
     /**
+     * Classifies [uri] as an image ([MemoryKind.IMAGE]) or a supported small file ([MemoryKind.FILE]: PDF,
+     * plain text, Markdown), or returns `null` for anything else. Providers often report Markdown as
+     * `text/plain` or `application/octet-stream`, so the file-name extension is checked too.
+     */
+    fun describeAttachment(uri: Uri): MediaAttachment? {
+        val mime = context.contentResolver.getType(uri)?.lowercase()
+        val name = queryDisplayName(uri)
+        val nameExt = name?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        val (kind, ext) = when {
+            mime == "image/png" -> MemoryKind.IMAGE to "png"
+            mime == "image/webp" -> MemoryKind.IMAGE to "webp"
+            mime?.startsWith("image/") == true -> MemoryKind.IMAGE to "jpg"
+            mime == "application/pdf" || nameExt == "pdf" -> MemoryKind.FILE to "pdf"
+            nameExt == "md" || nameExt == "markdown" || mime in MARKDOWN_MIMES -> MemoryKind.FILE to "md"
+            mime == "text/plain" || nameExt == "txt" -> MemoryKind.FILE to "txt"
+            else -> return null
+        }
+        return MediaAttachment(kind, ext, name)
+    }
+
+    private fun queryDisplayName(uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.trim()?.takeIf { it.isNotEmpty() } else null
+        }
+    }.getOrNull()
+
+    /**
      * Copies a user-selected or Share-Sheet [uri] into app-private storage so future
      * OS permission revocations never break Kist memory evidence.
      */
-    fun copyUriToVault(uri: Uri): String? {
+    fun copyUriToVault(uri: Uri, extension: String): String? {
         val resolver = context.contentResolver
         val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
         val suffix = UUID.randomUUID().toString().take(6)
-        val ext = when (resolver.getType(uri)) {
-            "image/png" -> "png"
-            "image/webp" -> "webp"
-            else -> "jpg"
-        }
-        val relPath = "$MEDIA_DIR_NAME/KIST_${stamp}_$suffix.$ext"
+        val relPath = "$MEDIA_DIR_NAME/KIST_${stamp}_$suffix.$extension"
         val destFile = File(context.filesDir, relPath).apply { parentFile?.mkdirs() }
 
         return try {
@@ -71,5 +104,6 @@ class MediaStoreManager(private val context: Context) {
 
     companion object {
         const val MEDIA_DIR_NAME = "media"
+        private val MARKDOWN_MIMES = setOf("text/markdown", "text/x-markdown")
     }
 }

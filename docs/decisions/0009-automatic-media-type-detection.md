@@ -1,0 +1,43 @@
+# ADR 0009 — Automatic Media Type Detection & Small File Intake
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+
+## Context
+
+Capture asked the user to pick **PHOTO** or **RECEIPT** for every image, and that choice decided the whole pipeline: receipts got PaddleOCR + `ReceiptFactExtractor`, photos got only a one-sentence Gemma caption and no OCR. The Share Sheet always picked PHOTO. The result was that screenshots of chats, websites, and apps were stored as photos and none of their text became searchable. Small screen text also suffers in the VLM itself, because `LiteRtLmEngine` downscales images to ≤ 1 024 px before captioning (ADR 0007).
+
+Kist also could not take files at all. Small PDFs (often receipts and invoices received by email), plain-text, and Markdown files had no way in. Worse, a `.txt` shared from a file manager matched the `text/plain` Share filter and was copied into the vault as a `.jpg` that could never be read.
+
+Constraints: offline and FOSS only, no new dependencies, small files only (no chunking: one memory, one vector per file), heavy-tier RAM discipline on the Pixel 8 Pro (PaddleOCR and Gemma are mutually exclusive), `raw_memories` immutable (ADR 0002), and detection logic testable on the JVM.
+
+## Decision
+
+1. **One image capture path.** The composer, Share Sheet, and widget no longer ask what an image is. New images are stored as `raw_memories.kind = 'IMAGE'`. Legacy `PHOTO` / `RECEIPT` rows keep their kind. A legacy `RECEIPT` is still treated as a receipt (an explicit user choice); a legacy `PHOTO` is re-detected, because PHOTO used to be the default.
+2. **Small files are `FILE` memories.** PDF, `.txt`, and `.md` can be attached from the composer's file button (`OpenDocument`) or the Share Sheet (`application/pdf`, `text/markdown`, `text/x-markdown`, and `text/plain` carrying `EXTRA_STREAM`). `MediaStoreManager.describeAttachment` decides image vs. file from the MIME type and the file-name extension; unsupported attachments are dropped. The original file name goes into a new raw column, `raw_memories.media_name`: it is capture metadata written once, never by enrichment. The name is indexed in FTS and the vector, and passed to Gemma and Ask (`File:`), so `factuur coolblue` finds the PDF.
+3. **File text is read with platform APIs only (`MediaTextReader`).** `.txt` / `.md` are read as UTF-8. PDFs use the platform `PdfRenderer`: the text layer (`Page.getTextContents()`) on Android 15+, otherwise (older Android, or scanned PDFs with no text layer) each page is rendered to a white-backed PNG and read by PaddleOCR. Limits: 5 pages and 20 000 characters. The text is stored in `derived_enrichments.ocr_text`, which now holds text read from any media. A detected file type is `RECEIPT` (same receipt evidence as non-screenshot images, with invoice and order words such as `FACTUUR`, `INVOICE`, `BESTELNUMMER`) or `DOCUMENT`.
+4. **The detected type is derived data.** New nullable column `derived_enrichments.media_type` (`PHOTO` | `SCREENSHOT` | `RECEIPT` | `DOCUMENT`), schema v4, `PIPELINE_VERSION` 2. It is recomputed on every enrichment pass and on **Re-index vault**. `MediaType.resolve(kind, media_type)` gives the effective type used by cards, tags, Space routing, and prompts.
+5. **Deterministic detection (`MediaTypeDetector`, `:core:engine`).** It uses cheap signals read without decoding pixels (`ImageSignalReader`: upright size, PNG, camera EXIF tags) plus the OCR text:
+   - Receipt: `ReceiptFactExtractor.receiptEvidence` (total line, trailing-price lines, tax, payment, receipt words, date) passes a score threshold. Screenshot-shaped images need a total plus a tax line or receipt word, so banking apps and chats that mention a total stay screenshots while web-shop order confirmations count as receipts.
+   - Screenshot: no camera EXIF, and either a PNG with text or a portrait phone-screen aspect ratio (1,9–2,4).
+   - Document: text-dense (≥ 8 lines or ≥ 240 characters).
+   - Otherwise photo.
+6. **OCR on every image.** The index pass runs PaddleOCR on all images. Only the real model's output is authoritative: a blank result clears `ocr_text`, while a stub result keeps text from an earlier real pass. The OCR model id is recorded even when no text was found, so **OCR SYNC** counts only images the real model never read (files are left out of that count: most have a text layer).
+7. **A caption prompt per type.** Photo keeps the 25-word scene caption. Screenshot asks which app or site it is and what it is about. Document asks what kind of document it is, who it is from, and the subject. Receipts and files are not captioned (OCR facts and the file text already cover them; Gemma still writes the summary from that text). Screenshot and document prompts include up to 800 characters of OCR text to make up for the VLM's downscaled view.
+
+Rejected alternatives:
+- **Gemma-only classification:** costs a multi-second heavy-tier call for every image and does nothing without the optional VLM.
+- **A separate image classifier model:** adds a dependency and download for a problem that EXIF plus OCR rules already handle.
+- **PdfBox-Android for PDF text:** works below Android 15, but adds a multi-megabyte dependency. On older Android the platform renderer plus the existing OCR covers the same need.
+- **Chunked indexing of long files:** out of scope; Kist takes small files only.
+- **Writing the detected type into `raw_memories.kind`:** violates ADR 0002, and better detection rules could then never re-type old images.
+
+## Consequences
+
+- PaddleOCR now runs for every image. Scene photos are cheap (few detection boxes), but batch re-indexes take longer.
+- Without PaddleOCR installed, only photo vs. screenshot can be detected. Receipts and documents then show as photos until OCR is installed and the vault is re-indexed.
+- Detection can be wrong on edge cases (photo of a monitor → document, EXIF-stripped tall crops → screenshot). A manual type override in the Inspector is a possible follow-up; it would need a user-owned overlay like ADR 0008, not a write to the derived column.
+- Older `PHOTO` memories show their detected type only after **Re-index vault**.
+- Files beyond 5 pages or 20 000 characters are indexed only up to that limit, and semantic search sees only the first ~400 words (EmbeddingGemma's 512-token input).
+- Files open in an on-device viewer app through a per-intent, read-only `FileProvider` grant on `filesDir/media/`.
+- The widget's third button changes from RECEIPT to IMAGE (gallery picker). The `QUICK_PHOTO` / `QUICK_RECEIPT` actions on already-placed widgets map to the camera.

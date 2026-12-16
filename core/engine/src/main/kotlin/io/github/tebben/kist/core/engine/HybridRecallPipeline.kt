@@ -19,12 +19,15 @@ interface MemorySearchSource {
     suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int): List<Long>
     suspend fun scoreAllVectors(queryVector: FloatArray, spaceId: Long?, limit: Int): List<RankedHit>
     suspend fun getRecordsByIds(ids: List<Long>): List<MemoryRecord>
+
+    /** Every memory whose effective type is receipt, for exact spending sums ([SpendingAnalyzer]). */
+    suspend fun listReceipts(spaceId: Long?): List<MemoryRecord> = emptyList()
 }
 
 /**
  * Deterministic hybrid retrieval and answer pipeline:
  * 1. Runs lexical FTS5 + dense vector similarity in parallel -> RRF fusion.
- * 2. Computes deterministic calendar/age hints via [DateMath].
+ * 2. Computes deterministic calendar/age hints via [DateMath] and exact spending sums via [SpendingAnalyzer].
  * 3. Generates grounded reply citing `[MEM·XXX]` via [LlmEngine] (or extractive fallback).
  */
 class HybridRecallPipeline(
@@ -44,8 +47,16 @@ class HybridRecallPipeline(
         require(trimmed.isNotEmpty()) { "Question cannot be empty" }
 
         onProgress(AskProgress.Retrieving)
-        val candidates = retrieveTopCandidates(trimmed, spaceId, topK)
-        if (candidates.isEmpty()) {
+        val retrieved = retrieveTopCandidates(trimmed, spaceId, topK)
+        val spending = SpendingAnalyzer.parse(trimmed, today)?.let { q ->
+            SpendingAnalyzer.summarize(q, searchSource.listReceipts(spaceId).mapNotNull(SpendingAnalyzer::fromRecord))
+        }
+        // Spending answers lead with a few of the summed receipts; the sum itself travels as a hint.
+        val spendRecords = spending?.receipts.orEmpty().map { it.record }
+        val candidates = (spendRecords.take(SPENDING_PROMPT_RECORDS) + retrieved)
+            .distinctBy { it.raw.id }
+            .take(topK)
+        if (candidates.isEmpty() && spending == null) {
             return AskResult(
                 question = trimmed,
                 answer = "No matching memories found in your local archive.",
@@ -55,7 +66,8 @@ class HybridRecallPipeline(
             )
         }
 
-        val dateHints = computeDateHints(trimmed, today, candidates)
+        val dateHints = computeDateHints(trimmed, today, candidates) +
+            spending?.let(SpendingAnalyzer::hintLines).orEmpty()
         val prompt = GroundedPromptBuilder.buildPrompt(trimmed, today, candidates, dateHints)
         if (!llmEngine.isWarm) {
             onProgress(AskProgress.LoadingModel(llmEngine.targetModelId))
@@ -67,10 +79,12 @@ class HybridRecallPipeline(
         } else {
             ""
         }
-        val rawAnswer = generated.ifBlank { extractiveFallback(candidates.first(), dateHints) }
+        val rawAnswer = generated.ifBlank {
+            spending?.let(SpendingAnalyzer::extractiveAnswer) ?: extractiveFallback(candidates.first(), dateHints)
+        }
 
-        val finalAnswer = ensureCitationPresent(rawAnswer, candidates.first())
-        val citations = CitationParser.resolveCitations(finalAnswer, candidates)
+        val finalAnswer = candidates.firstOrNull()?.let { ensureCitationPresent(rawAnswer, it) } ?: rawAnswer.trim()
+        val citations = CitationParser.resolveCitations(finalAnswer, (candidates + spendRecords).distinctBy { it.raw.id })
 
         return AskResult(
             question = trimmed,
@@ -138,5 +152,6 @@ class HybridRecallPipeline(
 
     private companion object {
         const val ANSWER_MAX_TOKENS = 256
+        const val SPENDING_PROMPT_RECORDS = 3
     }
 }

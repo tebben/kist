@@ -13,6 +13,9 @@ object GroundedPromptBuilder {
     /** Per-record OCR budget keeping 5 receipts well inside a 4k-token on-device context window. */
     const val MAX_OCR_CHARS_PER_RECORD = 1_200
 
+    /** Heading of the date-math and spending hint block; [StubLlmEngine] reads hints from below it. */
+    const val HINTS_HEADER = "Deterministic Hints (computed by Kist; trust these over your own math):"
+
     fun buildPrompt(
         question: String,
         today: LocalDate,
@@ -25,7 +28,7 @@ object GroundedPromptBuilder {
         appendLine("Cite supporting record codes verbatim like [MEM·014]. If unknown, say so.")
         if (dateHints.isNotEmpty()) {
             appendLine()
-            appendLine("Deterministic Calendar Hints:")
+            appendLine(HINTS_HEADER)
             dateHints.forEach { appendLine("- $it") }
         }
         appendLine()
@@ -35,6 +38,7 @@ object GroundedPromptBuilder {
             rec.raw.exifLocation?.let { append(" · $it") }
             appendLine(" · ${rec.space.name}):")
             appendLine("Raw: ${rec.raw.text}")
+            rec.raw.mediaName?.let { appendLine("File: $it") }
             rec.derived.ocrText?.takeIf { it.isNotBlank() }?.let { ocr ->
                 appendLine("OCR: ${ocr.replace('\n', ' ').take(MAX_OCR_CHARS_PER_RECORD)}")
             }
