@@ -27,8 +27,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 - `core/model` — Pure Kotlin/JVM domain models, `DateMath`, `HybridRanker` (RRF + cosine), `EuropeanFormat`. **Zero Android SDK imports.**
 - `core/engine` — Pure Kotlin/JVM inference contracts (`LlmEngine`, `EmbeddingEngine`, `OcrEngine`, `ModelLifecycleManager`), `GroundedPromptBuilder`, `CitationParser`, `HybridRecallPipeline`, and deterministic test/fallback stubs. **Zero Android SDK imports.**
-- `core/data` — Android SQLite (`KistDatabaseHelper` + FTS4 + little-endian float BLOB vectors), `ExifContextReader`, `MediaStoreManager`, `KistRepository`, `EnrichmentWorker`.
-- `app` — Jetpack Compose **Field Index** UI, `KistContainer` manual DI, `MainActivity` (including Android Share Sheet `ACTION_SEND` intake).
+- `core/data` — Android SQLite (`KistDatabaseHelper` + FTS4 + little-endian float BLOB vectors), `ExifContextReader`, `MediaStoreManager`, `KistRepository`, `EnrichmentWorker` / `HeavyEnrichmentWorker` + `EnrichmentQueue`, `MediaBitmapDecoder`.
+- `app` — Jetpack Compose **Field Index** UI, `KistContainer` manual DI, `MainActivity` (including Android Share Sheet `ACTION_SEND` intake and quick-capture widget deep links), `widget/QuickCaptureWidgetProvider`.
 
 ---
 
