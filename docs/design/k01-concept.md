@@ -4,9 +4,10 @@ A full-redesign concept that keeps the Teenage Engineering voice but treats the 
 a display on top, a work surface in the middle, a keybed at the bottom.
 
 ## 1. Layout system
-- **Display** (`InstrumentDisplay`): one near-black LCD window heads every screen. 5×7 dot-matrix mode word
-  (`STREAM` / `VAULT` / `ASK`) lit in the tab's function colour, a dot-matrix clock, mono readouts
-  (`01/03 · MEM 005 · 1 SP`), the Local Engine LED + label (tap → Local Engine sheet), and an activity meter.
+- **Display strip** (`InstrumentDisplay`, 40.dp): dot-matrix K mark with its one pixel in the tab's
+  function colour, a **ticker** drawn from the archive (`NEXT Dentist appointment · in 6 d`, `FIND 4 hits`,
+  `Q01 When is the dentist? → MEM·002`, `SAVED MEM·005`) and the engine LED (tap → Local Engine sheet).
+  While anything processes, the ticker swaps for the level meter (`READING`, `AI PASS`, `RECALL`).
 - **Work surface**: memory *slots* instead of index cards. Big Geist Mono slot number (`005`) and type on the
   left, a hairline, then date/time, Space and text. Media slots add an 84.dp thumbnail on the right.
 - **Keybed** (`Keybed` + `KeyCap`): three keycaps replace the tab bar; capture deck keys (`cam`, `img`,
@@ -38,4 +39,10 @@ for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tr
 - The top-bar hardware pill moves into the display (still one tap to the Local Engine sheet).
 - Query slips become filled blue labels (still square-cornered, not rounded bubbles).
 
-Not yet redesigned: Memory Inspector, Local Engine sheet and Save to Kist sheet (they only inherit the palette and type).
+## 6. Memory inspector
+Spec-sheet layout: 40.sp slot number header with type, capture stamp and Space; hero image with a FULL RES tag;
+the memory text at 18.sp; action keys (`edit` orange, `open`, `+ cal` green, `delete` red); then numbered
+sections on hairlines (01 SOURCE · IMMUTABLE, 02 INDEX · RE-INDEXABLE, 03 TYPE, 04 SPACE, 05 DATES) with
+key/value rows instead of boxed cards.
+
+Not yet redesigned: Local Engine sheet and Save to Kist sheet (they only inherit the palette and type).
