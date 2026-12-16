@@ -35,3 +35,9 @@ Ask now remembers the active conversation, and only that one:
 - **NEW key:** a slim `CONVERSATION · 02 TURNS` bar over the transcript with a `+ NEW` key clears it.
 - **Persistence:** the active conversation is one small JSON file in app-private storage (`ask_session.json`), so it survives leaving the app and process death. It resets after 30 minutes without a question. There is no conversation archive or history list.
 - **Save:** each answer footer has an orange `+ SAVE` key that captures the question, the answer without `[MEM·XXX]` stamps and a sources line as a normal memory; the key then reads `SAVED · MEM·XXX`.
+
+## Update 2026-12-16 — Sources drawer
+
+- Answers show as plain text: inline `[MEM·XXX]` stamps are removed for display (the stored answer keeps them).
+- Under the answer, one closed row names the sources (`SOURCE MEM·002`, `SOURCES MEM·011 012 013 +2 ▾`). Tapping it opens the cited memories as the same K.01 slots Stream and Vault use.
+- The turn number (`Q01`) sits at the right end of Kist's label line; the footer keeps the step timings and the SAVE key in the corner.
