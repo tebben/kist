@@ -1,0 +1,26 @@
+# ADR 0011 — Ask as an Instrument Transcript
+
+- **Date:** 2026-12-16
+- **Status:** Accepted (refines ADR 0003, decision 3)
+
+## Context
+
+ADR 0003 replaced soft chat bubbles with Spotlight Answer Cards so Ask would feel like a memory instrument rather than a generic chatbot. In use, a stack of answer cards read as a list of search results: it was hard to tell where one question ended and the next began, there were no timestamps, and the live step timeline (search, model load, answer) floated loosely under a headline. The owner asked for a chat-box interface that still looks like Teenage Engineering hardware.
+
+## Decision
+
+Ask renders a **transcript** of question/reply pairs, newest at the bottom, with the input pinned above the tab bar:
+
+1. **Query slip (you):** right-aligned, `recessed` fill, `1.dp` hairline, `4.dp` corners (a printed label, not a bubble), with a mono `YOU · HH:mm` label above.
+2. **Reply panel (Kist):** full-width hairline card with a mono `KIST · <MODEL>` label and a 6.dp status LED (green = answered, orange blinking = working). Inside: grounded answer with `[MEM·XXX]` stamps, a `SOURCES · n` section of tappable evidence rows (`↗`), and a recessed footer with step timings and a `Q01` counter.
+3. **Inline progress:** while a question runs, the reply panel holds the live step timeline instead of a separate placeholder.
+4. **Composer:** `›` prompt glyph, field up to 4 lines, square orange send key. Still no microphone.
+5. **Empty state:** one panel explaining local recall plus three tappable example questions that fill the composer.
+
+Still out: rounded speech bubbles with tails, avatars, typing dots, and colored left-border stripes.
+
+## Consequences
+
+- Ask feels conversational while keeping the Field Index look (hairlines, mono labels, orange signal).
+- No engine or data changes; `AnsweredAsk` gains `askedAtMs` (from its first step) for the timestamp.
+- Conversation history is still held in memory only and is lost when the app process ends.
