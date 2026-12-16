@@ -9,14 +9,17 @@ import io.github.tebben.kist.core.data.models.MemoryTrimMapper
 import io.github.tebben.kist.core.data.models.ModelFileStore
 import io.github.tebben.kist.core.data.models.ModelManager
 import io.github.tebben.kist.core.data.models.OnnxEmbeddingGemmaEngine
+import io.github.tebben.kist.core.data.models.OnnxPaddleOcrEngine
 import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
 import io.github.tebben.kist.core.engine.DelegatingEmbeddingEngine
+import io.github.tebben.kist.core.engine.DelegatingOcrEngine
 import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.engine.EmbeddingSpaceClassifier
 import io.github.tebben.kist.core.engine.HybridRecallPipeline
 import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
 import io.github.tebben.kist.core.engine.ManagedModelRuntime
 import io.github.tebben.kist.core.engine.ModelCatalog
+import io.github.tebben.kist.core.engine.OcrEngine
 import io.github.tebben.kist.core.engine.StubLlmEngine
 import io.github.tebben.kist.core.engine.StubManagedModelRuntime
 import io.github.tebben.kist.core.engine.StubOcrEngine
@@ -41,7 +44,8 @@ class KistContainer(context: Context) {
 
     val heuristicEmbeddingEngine = LocalHeuristicEmbeddingEngine()
     val onnxEmbeddingEngine = OnnxEmbeddingGemmaEngine()
-    val ocrEngine = StubOcrEngine()
+    val stubOcrEngine = StubOcrEngine()
+    val onnxOcrEngine = OnnxPaddleOcrEngine()
     val llmEngine = StubLlmEngine()
 
     val modelFileStore = ModelFileStore(appContext)
@@ -49,10 +53,10 @@ class KistContainer(context: Context) {
 
     private val managedRuntimes: Map<String, ManagedModelRuntime> =
         ModelCatalog.defaultModels.associate { model ->
-            model.id to if (model.id == ModelCatalog.EMBEDDING_GEMMA_ID) {
-                onnxEmbeddingEngine
-            } else {
-                StubManagedModelRuntime(
+            model.id to when (model.id) {
+                ModelCatalog.EMBEDDING_GEMMA_ID -> onnxEmbeddingEngine
+                ModelCatalog.PADDLE_OCR_ID -> onnxOcrEngine
+                else -> StubManagedModelRuntime(
                     modelId = model.id,
                     role = model.role,
                     memoryTier = model.memoryTier,
@@ -60,7 +64,7 @@ class KistContainer(context: Context) {
                         when (model.role) {
                             ModelRole.LLM_VISION -> llmEngine.unload()
                             ModelRole.EMBEDDING -> heuristicEmbeddingEngine.unload()
-                            ModelRole.OCR -> ocrEngine.unload()
+                            ModelRole.OCR -> stubOcrEngine.unload()
                         }
                     }
                 )
@@ -86,6 +90,13 @@ class KistContainer(context: Context) {
         primary = onnxEmbeddingEngine,
         fallback = heuristicEmbeddingEngine,
         ensurePrimaryLoaded = { modelManager.ensureAutoLoaded(ModelCatalog.EMBEDDING_GEMMA_ID) }
+    )
+
+    val ocrEngine: OcrEngine = DelegatingOcrEngine(
+        primary = onnxOcrEngine,
+        fallback = stubOcrEngine,
+        ensurePrimaryLoaded = { modelManager.ensureAutoLoaded(ModelCatalog.PADDLE_OCR_ID) },
+        onPrimaryUsed = { modelLifecycleManager.touchModel(ModelCatalog.PADDLE_OCR_ID) }
     )
 
     val spaceClassifier = EmbeddingSpaceClassifier(embeddingEngine)

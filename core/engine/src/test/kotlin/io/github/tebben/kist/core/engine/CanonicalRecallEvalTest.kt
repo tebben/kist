@@ -48,6 +48,39 @@ class CanonicalRecallEvalTest {
         assertEquals(5L, vacation.citations.first().memoryId)
     }
 
+    @Test
+    fun `receipt ocr structured facts support hybrid recall citation and details`() = runBlocking {
+        val rawOcr = """
+            COOLBLUE B.V.
+            Weena 664
+            Datum: 14-03-2026
+            AEG SX74HY21CE Dishwasher
+            TOTAAL EUR 649,00
+            2 jaar garantie
+        """.trimIndent()
+        val structured = ReceiptFactExtractor.buildReceiptStructuredFacts(rawOcr, "2026-12-16")
+        val ocrRecord = record(
+            id = 21L,
+            kind = MemoryKind.RECEIPT,
+            space = homeSpace,
+            rawText = "Captured receipt",
+            date = "2026-12-16",
+            time = "10:00",
+            ocr = rawOcr,
+            facts = structured,
+            tags = listOf("#receipt", "#home")
+        )
+        val records = canonicalVault().filter { it.raw.id != 11L } + ocrRecord
+        val vectors = records.associate { it.raw.id to embedder.embedDocument(searchableText(it)) }
+        val pipeline = HybridRecallPipeline(InMemorySearchSource(records, vectors), embedder, StubLlmEngine())
+
+        val result = pipeline.ask("When did we buy our dishwasher and what model is it?", today)
+        assertTrue(result.answer.contains("SX74HY21CE"))
+        assertTrue(result.answer.contains("2026-03-14"))
+        assertTrue(result.answer.contains("€ 649,00") || result.answer.contains("649,00"))
+        assertEquals(21L, result.citations.first().memoryId)
+    }
+
     private fun searchableText(r: MemoryRecord): String = listOfNotNull(
         r.raw.rawText,
         r.derived.ocrText,
