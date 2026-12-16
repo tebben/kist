@@ -577,5 +577,6 @@ private fun statusLabel(status: EnrichmentStatus): String = when (status) {
     EnrichmentStatus.PENDING -> "INDEXING"
     EnrichmentStatus.INDEXED -> "INDEXED"
     EnrichmentStatus.OCR_INDEXED -> "OCR + INDEXED"
+    EnrichmentStatus.LLM_INDEXED -> "AI + INDEXED"
     EnrichmentStatus.FAILED -> "RETRY"
 }

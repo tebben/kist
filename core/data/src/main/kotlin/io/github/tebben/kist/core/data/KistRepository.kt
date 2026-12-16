@@ -7,6 +7,9 @@ import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.engine.InboxDefaultSpaceClassifier
+import io.github.tebben.kist.core.engine.LlmEnrichmentInput
+import io.github.tebben.kist.core.engine.MemoryLlmEnricher
+import io.github.tebben.kist.core.engine.MemoryLlmEnrichment
 import io.github.tebben.kist.core.engine.MemorySearchSource
 import io.github.tebben.kist.core.engine.OcrEngine
 import io.github.tebben.kist.core.engine.ReceiptFactExtractor
@@ -45,6 +48,7 @@ class KistRepository(
     private val embeddingEngine: EmbeddingEngine,
     private val ocrEngine: OcrEngine,
     private val spaceClassifier: SpaceClassifier = InboxDefaultSpaceClassifier(),
+    private val llmEnricher: MemoryLlmEnricher? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : MemorySearchSource {
 
@@ -135,41 +139,87 @@ class KistRepository(
         getRecordsByIds(listOf(memoryId)).first()
     }
 
-    /** Enriches a single memory asynchronously without touching `raw_memories`. */
+    /** Fast pass: OCR + embeddings + FTS for one memory without touching `raw_memories`. */
     suspend fun enrichMemory(memoryId: Long): Boolean = withContext(ioDispatcher) {
         enrichmentMutex.withLock {
-            enrichMemoryLocked(memoryId)
+            enrichMemoryLocked(memoryId, runOcr = true, runLlm = false)
         }
     }
 
-    private suspend fun enrichMemoryLocked(memoryId: Long): Boolean {
+    /**
+     * Slow pass: local LLM/VLM caption, summary, tags, and Space routing for one already-indexed memory.
+     * Returns `false` when no real model is installed/loaded or the model produced nothing usable.
+     */
+    suspend fun enrichMemoryWithLlm(memoryId: Long): Boolean = withContext(ioDispatcher) {
+        if (llmEnricher?.isAvailable != true) return@withContext false
+        enrichmentMutex.withLock {
+            enrichMemoryLocked(memoryId, runOcr = false, runLlm = true)
+        }
+    }
+
+    /**
+     * Rebuilds derived rows for [memoryId]. Batch callers run an OCR pass over every item before an LLM
+     * pass ([runOcr] / [runLlm]) so heavy-tier OCR and multi-gigabyte VLM weights are swapped once per
+     * batch instead of once per receipt. A pass with [runOcr] = false reuses the stored `ocr_text`.
+     */
+    private suspend fun enrichMemoryLocked(memoryId: Long, runOcr: Boolean, runLlm: Boolean): Boolean {
         val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return false
+        val llmOnly = runLlm && !runOcr
+        // Capture UI and EnrichmentWorker may race; never spend multi-second VLM time twice.
+        if (llmOnly && current.derived.status == EnrichmentStatus.LLM_INDEXED) return false
         val raw = current.raw
         val mediaFile = mediaManager.resolveMediaFile(raw.mediaRelPath)
 
-        val freshOcr = if (raw.kind == MemoryKind.RECEIPT && mediaFile != null) {
+        val freshOcr = if (runOcr && raw.kind == MemoryKind.RECEIPT && mediaFile != null) {
             ocrEngine.recognizeText(mediaFile.absolutePath).takeIf { it.isNotBlank() }
         } else {
             null
         }
         val ocrText = freshOcr ?: current.derived.ocrText
-
-        val combinedText = listOfNotNull(raw.rawText, ocrText, raw.exifLocation).joinToString(" ")
-        val spaces = listSpaces()
-        val inboxId = resolveInboxId(spaces)
-        val spaceId = if (current.derived.isSpaceUserLocked) {
-            current.derived.spaceId
-        } else {
-            spaceClassifier.classifySpaceId(combinedText, raw.kind, spaces, inboxId)
+        val ocrModelId = when {
+            freshOcr != null && ocrEngine.modelId != StubOcrEngine.DEFAULT_MODEL_ID -> ocrEngine.modelId
+            !runOcr -> previousOcrModelId(current.derived.modelId)
+            else -> null
         }
-        val assignedSpace = spaces.firstOrNull { it.id == spaceId }
-        val tags = structuralTags(raw.kind, assignedSpace)
+
         val structuredFacts = if (raw.kind == MemoryKind.RECEIPT && !ocrText.isNullOrBlank()) {
             ReceiptFactExtractor.buildReceiptStructuredFacts(ocrText, raw.capturedDate)
         } else {
             buildStructuredFacts(raw.rawText, raw.capturedDate, ocrText)
         }
-        val summary = if (raw.kind == MemoryKind.RECEIPT && !ocrText.isNullOrBlank()) {
+
+        val spaces = listSpaces()
+        val inboxId = resolveInboxId(spaces)
+        val isLocked = current.derived.isSpaceUserLocked
+        val llm = if (runLlm) {
+            llmEnricher?.enrich(
+                LlmEnrichmentInput(
+                    kind = raw.kind,
+                    rawText = raw.rawText,
+                    capturedDate = raw.capturedDate,
+                    ocrText = ocrText,
+                    structuredFacts = structuredFacts.takeIf { raw.kind == MemoryKind.RECEIPT },
+                    exifLocation = raw.exifLocation,
+                    imagePath = mediaFile?.absolutePath?.takeIf { raw.kind == MemoryKind.PHOTO },
+                    candidateSpaces = if (isLocked) emptyList() else spaces.filter { it.id != inboxId }
+                )
+            )
+        } else {
+            null
+        }
+        // An LLM-only pass that produced nothing would just rewrite identical deterministic rows.
+        if (llmOnly && llm == null) return false
+
+        val combinedText = listOfNotNull(raw.rawText, ocrText, llm?.caption, raw.exifLocation).joinToString(" ")
+        val llmSpaceId = llm?.spaceCode?.let { code -> spaces.firstOrNull { it.code == code }?.id }
+        val spaceId = when {
+            isLocked -> current.derived.spaceId
+            llmSpaceId != null -> llmSpaceId
+            else -> spaceClassifier.classifySpaceId(combinedText, raw.kind, spaces, inboxId)
+        }
+        val assignedSpace = spaces.firstOrNull { it.id == spaceId }
+        val tags = (structuralTags(raw.kind, assignedSpace) + llm?.tags.orEmpty()).distinct()
+        val deterministicSummary = if (raw.kind == MemoryKind.RECEIPT && !ocrText.isNullOrBlank()) {
             if (raw.rawText.equals("Captured receipt", ignoreCase = true)) {
                 structuredFacts
             } else {
@@ -178,19 +228,18 @@ class KistRepository(
         } else {
             buildSummary(raw.rawText, ocrText)
         }
-        val status = if (!ocrText.isNullOrBlank()) {
-            EnrichmentStatus.OCR_INDEXED
-        } else {
-            EnrichmentStatus.INDEXED
+        val summary = llm?.let { aiSummary(it) } ?: deterministicSummary
+        val status = when {
+            llm != null -> EnrichmentStatus.LLM_INDEXED
+            !ocrText.isNullOrBlank() -> EnrichmentStatus.OCR_INDEXED
+            else -> EnrichmentStatus.INDEXED
         }
-        val derivedModelId = if (freshOcr != null && ocrEngine.modelId != StubOcrEngine.DEFAULT_MODEL_ID) {
-            "${embeddingEngine.modelId} + ${ocrEngine.modelId}"
-        } else {
-            embeddingEngine.modelId
-        }
+        val derivedModelId = listOfNotNull(embeddingEngine.modelId, ocrModelId, llm?.modelId)
+            .joinToString(MODEL_ID_SEPARATOR)
 
         val vectorInput = listOfNotNull(
             raw.rawText,
+            llm?.caption,
             ocrText,
             summary,
             structuredFacts,
@@ -322,11 +371,7 @@ class KistRepository(
         db.rawQuery("SELECT id FROM raw_memories ORDER BY id ASC", null).use { c ->
             while (c.moveToNext()) ids += c.getLong(0)
         }
-        var count = 0
-        for (id in ids) {
-            if (enrichMemory(id)) count++
-        }
-        count
+        enrichInPasses(ids)
     }
 
     suspend fun enrichPendingMemories(): Int = withContext(ioDispatcher) {
@@ -338,20 +383,35 @@ class KistRepository(
         ).use { c ->
             while (c.moveToNext()) pendingIds += c.getLong(0)
         }
-        var done = 0
-        for (id in pendingIds) {
-            val enriched = enrichmentMutex.withLock {
+        val indexedIds = pendingIds.filter { id ->
+            enrichmentMutex.withLock {
                 val stillPending = db.rawQuery(
                     "SELECT status FROM derived_enrichments WHERE memory_id = ?",
                     arrayOf(id.toString())
                 ).use { c ->
                     c.moveToFirst() && c.getString(0) == EnrichmentStatus.PENDING.name
                 }
-                if (stillPending) enrichMemoryLocked(id) else false
+                stillPending && enrichMemoryLocked(id, runOcr = true, runLlm = false)
             }
-            if (enriched) done++
         }
-        done
+        runLlmPass(indexedIds)
+        indexedIds.size
+    }
+
+    /** Pass 1 (OCR + embeddings) over all [ids], then pass 2 (local LLM/VLM) so heavy weights swap once. */
+    private suspend fun enrichInPasses(ids: List<Long>): Int {
+        val indexedIds = ids.filter { id ->
+            enrichmentMutex.withLock { enrichMemoryLocked(id, runOcr = true, runLlm = false) }
+        }
+        runLlmPass(indexedIds)
+        return indexedIds.size
+    }
+
+    private suspend fun runLlmPass(ids: List<Long>) {
+        if (llmEnricher?.isAvailable != true) return
+        for (id in ids) {
+            enrichmentMutex.withLock { enrichMemoryLocked(id, runOcr = false, runLlm = true) }
+        }
     }
 
     suspend fun listSpaces(): List<Space> = withContext(ioDispatcher) {
@@ -412,6 +472,10 @@ class KistRepository(
             """.trimIndent(),
             null
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        val pendingLlmCount = db.rawQuery(
+            "SELECT COUNT(*) FROM derived_enrichments WHERE status != ?",
+            arrayOf(EnrichmentStatus.LLM_INDEXED.name)
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
         VaultStats(
             memoryCount = count,
             totalSizeBytes = mediaManager.totalVaultBytes(),
@@ -419,7 +483,8 @@ class KistRepository(
             vectorDimensions = embeddingEngine.dimensions,
             activeEmbeddingModelId = activeModelId,
             staleVectorCount = staleCount,
-            pendingReceiptOcrCount = pendingReceiptOcrCount
+            pendingReceiptOcrCount = pendingReceiptOcrCount,
+            pendingLlmEnrichmentCount = pendingLlmCount
         )
     }
 
@@ -614,6 +679,17 @@ class KistRepository(
         }
     }
 
+    /** Photo captions lead; the LLM summary follows when it adds information beyond the caption. */
+    private fun aiSummary(llm: MemoryLlmEnrichment): String? =
+        listOfNotNull(llm.caption, llm.summary)
+            .distinctBy { it.lowercase() }
+            .joinToString(" · ")
+            .ifBlank { null }
+
+    /** Keeps the OCR model ID from an earlier pass when a later LLM-only pass rewrites `model_id`. */
+    private fun previousOcrModelId(modelId: String): String? =
+        modelId.split(MODEL_ID_SEPARATOR).getOrNull(1)?.takeIf { it.startsWith(OCR_MODEL_PREFIX) }
+
     private fun buildSummary(rawText: String, ocrText: String?): String =
         if (!ocrText.isNullOrBlank()) {
             "$rawText · OCR: ${ocrText.take(80)}"
@@ -622,6 +698,8 @@ class KistRepository(
         }
 
     companion object {
+        private const val MODEL_ID_SEPARATOR = " + "
+        private const val OCR_MODEL_PREFIX = "paddleocr"
         private val BASE_RECORD_SELECT = """
             SELECT
                 r.id, r.kind, r.raw_text, r.media_rel_path,

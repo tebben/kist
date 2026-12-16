@@ -21,6 +21,11 @@ User / Share Sheet ──▶ Insert raw_memories + copy media (< 100 ms)
             Upsert derived_enrichments + memory_vectors + memory_fts (FTS4)
 ```
 
+Enrichment runs in two passes (ADR 0007) so the mutually exclusive heavy models swap once per batch:
+
+1. **Index pass:** `OcrEngine` (receipts) → deterministic `ReceiptFactExtractor` facts → embedding `SpaceClassifier` → `EmbeddingEngine` → status `INDEXED` / `OCR_INDEXED`. Results are searchable immediately.
+2. **AI pass (only when a Gemma 4 bundle is installed & selected):** `MemoryLlmEnricher` runs `describeImage` for photos, then one `generate` call returning `SUMMARY / TAGS / SPACE` lines. Summary + caption go to `derived_enrichments.summary`, tags merge into `tags_json`, an LLM-chosen existing Space overrides the embedding route unless the user locked it, and status becomes `LLM_INDEXED`. Raw memories and receipt `structured_facts` are never modified.
+
 ## 2. Query & Grounded Answer Flow (`HybridRecallPipeline`)
 
 1. **Dual Retrieval (scoped by optional `spaceId`):**
@@ -34,6 +39,6 @@ User / Share Sheet ──▶ Insert raw_memories + copy media (< 100 ms)
    - Compute `nextBirthday` and `turningAge` relative to injected `today: LocalDate` so small 2B–4B LLMs never guess calendar arithmetic.
 4. **Grounded Answer Synthesis:**
    - `GroundedPromptBuilder` formats `Today: YYYY-MM-DD`, computed date hints, and `[MEM·XXX]` evidence blocks.
-   - `LlmEngine.generate(...)` writes a 1–3 sentence grounded answer citing `[MEM·XXX]`. If no generative model is loaded, deterministic extractive synthesis returns the exact grounded snippet + citation cleanly.
+   - `LlmEngine.generate(...)` writes a 1–3 sentence grounded answer citing `[MEM·XXX]` (`DelegatingLlmEngine` → `LiteRtLmEngine` running Gemma 4 E2B/E4B, ADR 0007). Output is cleaned by `LlmEnrichmentParser.cleanModelText`; if no generative model is installed or the reply is blank, deterministic extractive synthesis returns the exact grounded snippet + citation cleanly.
 5. **Citation Resolution (`CitationParser`):**
    - Parses `[MEM·XXX]` tokens in order, maps them back to `MemoryRecord`s, and returns `AskResult` with tappable `SourceCitation` Evidence Cards.

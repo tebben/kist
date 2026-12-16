@@ -291,6 +291,17 @@ fun LocalEngineSheet(
                                 highlight = true
                             )
                         }
+                        val hasInstalledLlm = visionModels.any {
+                            it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE
+                        }
+                        if (hasInstalledLlm && stats.pendingLlmEnrichmentCount > 0) {
+                            HorizontalDivider(thickness = 1.dp, color = colors.border)
+                            MetricRow(
+                                label = "AI SYNC",
+                                value = "${stats.pendingLlmEnrichmentCount} / ${stats.memoryCount} NEED AI PASS",
+                                highlight = true
+                            )
+                        }
                         HorizontalDivider(thickness = 1.dp, color = colors.border)
                         MetricRow(label = "PIPELINE", value = "V${stats.pipelineVersion} · FTS4 + ${stats.vectorDimensions}D")
 

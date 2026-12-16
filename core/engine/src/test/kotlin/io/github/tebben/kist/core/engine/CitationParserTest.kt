@@ -51,4 +51,14 @@ class CitationParserTest {
         ),
         space = travelSpace
     )
+
+    @Test
+    fun `finds citation spans with ranges including repeated stamps`() {
+        val text = "Da Michele [MEM·014], vongole [#14] and Lukas [MEM·005]."
+        val spans = CitationParser.findCitationSpans(text)
+        assertEquals(listOf(14L, 14L, 5L), spans.map { it.memoryId })
+        assertEquals("[MEM·014]", text.substring(spans[0].range))
+        assertEquals("[#14]", text.substring(spans[1].range))
+        assertEquals("[MEM·005]", text.substring(spans[2].range))
+    }
 }

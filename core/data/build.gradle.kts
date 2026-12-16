@@ -29,4 +29,10 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.onnxruntime.android)
+    // ADR 0007: LiteRT-LM (Apache 2.0). Its transitive `litert-api` drags in Play AI-pack delivery
+    // (`com.google.android.play:*` -> `com.google.android.gms:*`), which Kist never uses.
+    implementation(libs.litertlm.android) {
+        exclude(group = "com.google.android.play")
+        exclude(group = "com.google.android.gms")
+    }
 }
