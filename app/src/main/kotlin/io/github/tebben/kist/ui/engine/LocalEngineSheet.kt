@@ -1,5 +1,8 @@
 package io.github.tebben.kist.ui.engine
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -26,6 +28,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +42,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.LocalModelInfo
+import io.github.tebben.kist.core.model.ModelMemoryTier
 import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.VaultStats
 import io.github.tebben.kist.ui.components.CloseGlyph
@@ -49,20 +57,51 @@ import io.github.tebben.kist.ui.theme.LocalKistColors
 fun LocalEngineSheet(
     models: List<LocalModelInfo>,
     stats: VaultStats,
+    installedModelsBytes: Long,
+    hasHfToken: Boolean,
     isReindexing: Boolean,
+    onDownloadModel: (String) -> Unit,
+    onImportModelFiles: (String, List<Uri>) -> Unit,
+    onCancelTransfer: (String) -> Unit,
+    onLoadModel: (String) -> Unit,
+    onUnloadModel: (String) -> Unit,
+    onUnloadHeavyModels: () -> Unit,
+    onDeleteModel: (String) -> Unit,
+    onSaveHfToken: (String) -> Unit,
+    onClearHfToken: () -> Unit,
     onReindexVault: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = LocalKistColors.current
+    var pendingImportModelId by remember { mutableStateOf<String?>(null) }
+    var tokenExpanded by remember { mutableStateOf(false) }
+
+    val hasAuthError = models.any {
+        it.status == ModelStatus.ERROR && it.errorMessage?.contains("Hugging Face", ignoreCase = true) == true
+    }
+    LaunchedEffect(hasAuthError) {
+        if (hasAuthError) tokenExpanded = true
+    }
+
+    val safLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        val modelId = pendingImportModelId
+        pendingImportModelId = null
+        if (modelId != null && uris.isNotEmpty()) {
+            onImportModelFiles(modelId, uris)
+        }
+    }
+
+    val hasActiveHeavy = models.any {
+        it.memoryTier == ModelMemoryTier.HEAVY && it.status == ModelStatus.ACTIVE
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = colors.canvas
-        ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -77,11 +116,7 @@ fun LocalEngineSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Local Engine",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = colors.ink
-                        )
+                        Text("Local Engine", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
                         Text(
                             text = "OFFLINE · FOSS · PIXEL 8 PRO TARGET",
                             style = MaterialTheme.typography.labelSmall,
@@ -116,11 +151,61 @@ fun LocalEngineSheet(
                         fontWeight = FontWeight.Bold
                     )
 
-                    models.forEach { model ->
-                        ModelSpecCard(model = model)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.card)
+                            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 11.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "IDLE UNLOAD: 2 MIN · AUTO-TRIM ON",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted
+                        )
+                        Surface(
+                            modifier = Modifier.clickable(enabled = hasActiveHeavy, onClick = onUnloadHeavyModels),
+                            shape = RoundedCornerShape(6.dp),
+                            color = colors.recessed,
+                            border = BorderStroke(1.dp, if (hasActiveHeavy) colors.signal else colors.border)
+                        ) {
+                            Text(
+                                text = "UNLOAD HEAVY",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (hasActiveHeavy) colors.signal else colors.muted,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
 
-                    Spacer(Modifier.height(6.dp))
+                    models.forEach { model ->
+                        ModelSpecCard(
+                            model = model,
+                            onDownload = { onDownloadModel(model.id) },
+                            onImportFile = {
+                                pendingImportModelId = model.id
+                                safLauncher.launch(arrayOf("*/*"))
+                            },
+                            onCancel = { onCancelTransfer(model.id) },
+                            onLoad = { onLoadModel(model.id) },
+                            onUnload = { onUnloadModel(model.id) },
+                            onDelete = { onDeleteModel(model.id) }
+                        )
+                    }
+
+                    HuggingFaceTokenCard(
+                        expanded = tokenExpanded,
+                        hasToken = hasHfToken,
+                        onToggle = { tokenExpanded = !tokenExpanded },
+                        onSave = onSaveHfToken,
+                        onClear = onClearHfToken
+                    )
+
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = "ARCHIVE INDEX",
                         style = MaterialTheme.typography.labelSmall,
@@ -138,15 +223,11 @@ fun LocalEngineSheet(
                     ) {
                         MetricRow(label = "MEMORIES", value = "${stats.memoryCount}")
                         HorizontalDivider(thickness = 1.dp, color = colors.border)
-                        MetricRow(
-                            label = "VAULT SIZE",
-                            value = EuropeanFormat.formatBytes(stats.totalSizeBytes)
-                        )
+                        MetricRow(label = "VAULT SIZE", value = EuropeanFormat.formatBytes(stats.totalSizeBytes))
                         HorizontalDivider(thickness = 1.dp, color = colors.border)
-                        MetricRow(
-                            label = "PIPELINE",
-                            value = "V${stats.pipelineVersion} · FTS4 + ${stats.vectorDimensions}D"
-                        )
+                        MetricRow(label = "MODELS ON DISK", value = EuropeanFormat.formatBytes(installedModelsBytes))
+                        HorizontalDivider(thickness = 1.dp, color = colors.border)
+                        MetricRow(label = "PIPELINE", value = "V${stats.pipelineVersion} · FTS4 + ${stats.vectorDimensions}D")
 
                         if (isReindexing) {
                             Spacer(Modifier.height(10.dp))
@@ -166,10 +247,7 @@ fun LocalEngineSheet(
                             color = colors.card,
                             border = BorderStroke(1.dp, colors.signal)
                         ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
+                            Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                                 Text(
                                     text = if (isReindexing) "RE-INDEXING VAULT..." else "RE-INDEX VAULT",
                                     style = MaterialTheme.typography.labelMedium,
@@ -182,73 +260,6 @@ fun LocalEngineSheet(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ModelSpecCard(model: LocalModelInfo) {
-    val colors = LocalKistColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.card)
-            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
-            .padding(11.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = model.displayName,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.ink
-            )
-            Surface(
-                shape = RoundedCornerShape(5.dp),
-                color = colors.recessed,
-                border = BorderStroke(1.dp, colors.border)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    if (model.status == ModelStatus.ACTIVE) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(colors.ledGreen)
-                        )
-                    }
-                    Text(
-                        text = when (model.status) {
-                            ModelStatus.ACTIVE -> "ACTIVE"
-                            ModelStatus.DOWNLOADED -> "DOWNLOADED"
-                            ModelStatus.NOT_DOWNLOADED -> "OPTIONAL"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (model.status == ModelStatus.ACTIVE) colors.ink else colors.muted,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-
-        Text(
-            text = "${model.details} · ${model.runtimeLabel}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted
-        )
-        Text(
-            text = "${EuropeanFormat.formatBytes(model.sizeBytes)} · ${model.license.uppercase()}",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted
-        )
     }
 }
 

@@ -31,11 +31,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tebben.kist.KistContainer
 import io.github.tebben.kist.SharedIntakePayload
+import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
 import io.github.tebben.kist.core.model.AskResult
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.VaultStats
 import io.github.tebben.kist.ui.ask.AskScreen
@@ -86,6 +89,13 @@ fun KistApp(
     var showEngineSheet by remember { mutableStateOf(false) }
     var isReindexing by remember { mutableStateOf(false) }
     var inspectedMemory by remember { mutableStateOf<MemoryRecord?>(null) }
+
+    val models by container.modelManager.models.collectAsStateWithLifecycle()
+    val installedModelsBytes by container.modelManager.installedModelsBytes.collectAsStateWithLifecycle()
+    val hasHfToken by container.modelManager.hasHfToken.collectAsStateWithLifecycle()
+    val enginePillLabel = remember(models) { DefaultModelLifecycleManager.computeStatusPillLabel(models) }
+    val isEngineDownloading = models.any { it.status == ModelStatus.DOWNLOADING }
+    val hasActiveEngine = models.any { it.status == ModelStatus.ACTIVE }
 
     suspend fun refreshVaultData() {
         spaces = container.repository.listSpaces()
@@ -178,6 +188,9 @@ fun KistApp(
                     draftText = draftText,
                     draftMediaUri = draftMediaUri,
                     draftKind = draftKind,
+                    enginePillLabel = enginePillLabel,
+                    isEngineDownloading = isEngineDownloading,
+                    hasActiveEngine = hasActiveEngine,
                     onDraftTextChange = { draftText = it },
                     onDraftMediaChange = { uri, kind ->
                         draftMediaUri = uri
@@ -213,6 +226,9 @@ fun KistApp(
                     spaces = spaces,
                     searchQuery = vaultSearchQuery,
                     selectedSpaceId = vaultSelectedSpaceId,
+                    enginePillLabel = enginePillLabel,
+                    isEngineDownloading = isEngineDownloading,
+                    hasActiveEngine = hasActiveEngine,
                     onSearchQueryChange = { vaultSearchQuery = it },
                     onSelectSpace = { vaultSelectedSpaceId = it },
                     onCreateSpace = { name, description, colorHex ->
@@ -264,9 +280,20 @@ fun KistApp(
 
     if (showEngineSheet) {
         LocalEngineSheet(
-            models = container.modelCatalog,
+            models = models,
             stats = vaultStats,
+            installedModelsBytes = installedModelsBytes,
+            hasHfToken = hasHfToken,
             isReindexing = isReindexing,
+            onDownloadModel = { modelId -> container.modelManager.startDownload(modelId) },
+            onImportModelFiles = { modelId, uris -> container.modelManager.startSafImport(modelId, uris) },
+            onCancelTransfer = { modelId -> container.modelManager.cancelTransfer(modelId) },
+            onLoadModel = { modelId -> scope.launch { container.modelManager.loadModel(modelId) } },
+            onUnloadModel = { modelId -> scope.launch { container.modelManager.unloadModel(modelId) } },
+            onUnloadHeavyModels = { scope.launch { container.modelManager.unloadHeavyModels() } },
+            onDeleteModel = { modelId -> scope.launch { container.modelManager.deleteModel(modelId) } },
+            onSaveHfToken = { token -> container.modelManager.saveHfToken(token) },
+            onClearHfToken = { container.modelManager.clearHfToken() },
             onReindexVault = {
                 if (!isReindexing) {
                     isReindexing = true

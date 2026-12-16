@@ -81,32 +81,6 @@ data class AskResult(
     val usedModelId: String
 )
 
-/** Runtime role for on-device FOSS models managed in the Local Engine sheet. */
-enum class ModelRole {
-    LLM_VISION,
-    EMBEDDING,
-    OCR
-}
-
-/** Runtime lifecycle state of an on-device model. */
-enum class ModelStatus {
-    NOT_DOWNLOADED,
-    DOWNLOADED,
-    ACTIVE
-}
-
-/** Metadata describing a local FOSS model entry in the Local Engine hardware sheet. */
-data class LocalModelInfo(
-    val id: String,
-    val displayName: String,
-    val role: ModelRole,
-    val runtimeLabel: String,
-    val sizeBytes: Long,
-    val license: String,
-    val details: String,
-    val status: ModelStatus
-)
-
 /** Aggregated vault footprint shown in Local Engine and Vault headers. */
 data class VaultStats(
     val memoryCount: Int,

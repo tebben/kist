@@ -11,8 +11,8 @@ Kist must remain 100% functional offline and clean enough for F-Droid and de-Goo
    - Never send user notes, photos, receipts, OCR text, or queries over the network.
    - No analytics, crash-reporting SDKs, or silent background pings.
 3. **Explicit User Consent for Model Downloads:**
-   - Model weight files (`*.litertlm`, `*.onnx`) are large (`30 MB – 3 GB`), never bundled in the APK, and only fetched or imported via user action (sideload/picker or explicit download button in **Local Engine** once Milestone 2 enables it).
-   - Until explicit model download UI is implemented, keep `android.permission.INTERNET` omitted from `AndroidManifest.xml`.
+   - Model weight files (`*.litertlm`, `*.onnx`) are large (`21 MB – 3,7 GB`), never bundled in the APK, and only fetched or imported via explicit user action (SAF sideload picker or user-triggered Hugging Face download in **Local Engine**).
+   - `android.permission.INTERNET` is enabled strictly for explicit user-triggered Hugging Face model downloads in **Local Engine** with HTTPS-only (`android:usesCleartextTraffic="false"`) and `SHA-256` verification; never trigger background network requests, telemetry, or cloud inference.
 
 ## Mobile RAM & Thermal Discipline (Pixel 8 Pro · 12 GB RAM)
 

@@ -1,8 +1,13 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.InstalledModelRecord
 import io.github.tebben.kist.core.model.LocalModelInfo
+import io.github.tebben.kist.core.model.MemoryPressureLevel
+import io.github.tebben.kist.core.model.ModelArtifactSpec
+import io.github.tebben.kist.core.model.ModelMemoryTier
 import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
+import kotlinx.coroutines.flow.StateFlow
 
 /** On-device generative & vision-language engine (e.g. Gemma 4 via LiteRT-LM). */
 interface LlmEngine {
@@ -22,6 +27,7 @@ interface EmbeddingEngine {
 
     suspend fun embedDocument(text: String): FloatArray
     suspend fun embedQuery(query: String): FloatArray
+    suspend fun unload() = Unit
 }
 
 /** On-device receipt & text OCR engine (e.g. PaddleOCR Mobile via ONNX/NCNN). */
@@ -30,13 +36,43 @@ interface OcrEngine {
     val isReady: Boolean
 
     suspend fun recognizeText(imagePath: String): String
+    suspend fun unload() = Unit
+}
+
+/** Runtime lifecycle handle allowing [ModelLifecycleManager] to load/unload a concrete model. */
+interface ManagedModelRuntime {
+    val modelId: String
+    val role: ModelRole
+    val memoryTier: ModelMemoryTier
+    val isLoaded: Boolean
+
+    suspend fun load(modelDirPath: String): Boolean
+    suspend fun unload()
+}
+
+/** Storage backend inspecting verified model directories on disk without Android dependencies. */
+interface ModelStorageBackend {
+    fun getInstalledRecord(modelId: String): InstalledModelRecord?
+    fun listInstalledRecords(): Map<String, InstalledModelRecord>
+    fun listPartialArtifacts(modelId: String): List<String>
+    fun resolveModelDirPath(modelId: String): String?
+    fun deleteModel(modelId: String): Boolean
+    fun totalInstalledModelBytes(): Long
 }
 
 /** Coordinates RAM footprint across models so Android LMK does not evict Kist. */
 interface ModelLifecycleManager {
+    val models: StateFlow<List<LocalModelInfo>>
+
     suspend fun listModels(): List<LocalModelInfo>
     suspend fun ensureLoaded(modelId: String): Boolean
+    suspend fun unloadModel(modelId: String)
     suspend fun unloadHeavyModels()
+    suspend fun unloadAllModels()
+    suspend fun onMemoryPressure(level: MemoryPressureLevel)
+    suspend fun touchModel(modelId: String)
+    suspend fun refreshCatalog()
+    fun statusPillLabel(): String
 }
 
 /** Reference FOSS model catalog targeted for Google Pixel 8 Pro (12 GB RAM, Tensor G3). */
@@ -47,40 +83,107 @@ object ModelCatalog {
             displayName = "Gemma 4 E2B",
             role = ModelRole.LLM_VISION,
             runtimeLabel = "LiteRT-LM",
-            sizeBytes = 1_600_000_000L,
+            sizeBytes = 2_590_000_000L,
             license = "Apache 2.0",
             details = "Chat, enrichment & photo vision · GPU/CPU",
-            status = ModelStatus.ACTIVE
+            status = ModelStatus.NOT_DOWNLOADED,
+            memoryTier = ModelMemoryTier.HEAVY,
+            requiresHfToken = true,
+            artifacts = listOf(
+                ModelArtifactSpec(
+                    localFileName = "gemma-4-E2B-it.litertlm",
+                    downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+                    expectedBytes = 2_590_000_000L,
+                    allowedExtensions = setOf("litertlm")
+                )
+            )
         ),
         LocalModelInfo(
             id = "gemma-4-e4b-litertlm",
             displayName = "Gemma 4 E4B",
             role = ModelRole.LLM_VISION,
             runtimeLabel = "LiteRT-LM",
-            sizeBytes = 2_800_000_000L,
+            sizeBytes = 3_660_000_000L,
             license = "Apache 2.0",
             details = "Higher-accuracy Pixel 8 Pro vision & recall",
-            status = ModelStatus.NOT_DOWNLOADED
+            status = ModelStatus.NOT_DOWNLOADED,
+            memoryTier = ModelMemoryTier.HEAVY,
+            requiresHfToken = true,
+            artifacts = listOf(
+                ModelArtifactSpec(
+                    localFileName = "gemma-4-E4B-it.litertlm",
+                    downloadUrl = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
+                    expectedBytes = 3_660_000_000L,
+                    allowedExtensions = setOf("litertlm")
+                )
+            )
         ),
         LocalModelInfo(
             id = "embeddinggemma-300m-q4",
             displayName = "EmbeddingGemma 300M",
             role = ModelRole.EMBEDDING,
-            runtimeLabel = "LiteRT · 256-dim",
-            sizeBytes = 195_000_000L,
+            runtimeLabel = "ONNX · 256-dim",
+            sizeBytes = 216_000_000L,
             license = "Open Weights",
             details = "Multilingual RAG vectors · Matryoshka 256d",
-            status = ModelStatus.DOWNLOADED
+            status = ModelStatus.NOT_DOWNLOADED,
+            memoryTier = ModelMemoryTier.WARM,
+            requiresHfToken = false,
+            artifacts = listOf(
+                ModelArtifactSpec(
+                    localFileName = "model_q4.onnx",
+                    downloadUrl = "https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX/resolve/main/onnx/model_q4.onnx",
+                    expectedBytes = 1_200_000L,
+                    allowedExtensions = setOf("onnx")
+                ),
+                ModelArtifactSpec(
+                    localFileName = "model_q4.onnx_data",
+                    downloadUrl = "https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX/resolve/main/onnx/model_q4.onnx_data",
+                    expectedBytes = 197_000_000L,
+                    allowedExtensions = setOf("onnx_data")
+                ),
+                ModelArtifactSpec(
+                    localFileName = "tokenizer.json",
+                    downloadUrl = "https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX/resolve/main/tokenizer.json",
+                    expectedBytes = 18_000_000L,
+                    allowedExtensions = setOf("json")
+                )
+            )
         ),
         LocalModelInfo(
             id = "paddleocr-v5-mobile",
             displayName = "PaddleOCR Mobile",
             role = ModelRole.OCR,
-            runtimeLabel = "ONNX / NCNN",
-            sizeBytes = 28_000_000L,
+            runtimeLabel = "ONNX Runtime",
+            sizeBytes = 21_400_000L,
             license = "Apache 2.0",
             details = "Verbatim receipt, serial & price OCR",
-            status = ModelStatus.ACTIVE
+            status = ModelStatus.NOT_DOWNLOADED,
+            memoryTier = ModelMemoryTier.HEAVY,
+            requiresHfToken = false,
+            artifacts = listOf(
+                ModelArtifactSpec(
+                    localFileName = "det.onnx",
+                    downloadUrl = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx",
+                    expectedBytes = 4_800_000L,
+                    allowedExtensions = setOf("onnx")
+                ),
+                ModelArtifactSpec(
+                    localFileName = "rec.onnx",
+                    downloadUrl = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx",
+                    expectedBytes = 16_500_000L,
+                    allowedExtensions = setOf("onnx")
+                ),
+                ModelArtifactSpec(
+                    localFileName = "rec_config.yml",
+                    downloadUrl = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml",
+                    expectedBytes = 50_000L,
+                    allowedExtensions = setOf("yml", "yaml", "txt")
+                )
+            )
         )
     )
+
+    fun findById(modelId: String): LocalModelInfo? =
+        defaultModels.firstOrNull { it.id == modelId }
 }

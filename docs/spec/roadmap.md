@@ -24,7 +24,7 @@
 
 ## Milestone 2 — Real On-Device FOSS Inference (Pixel 8 Pro)
 
-- [ ] **2.1 Model Storage & Lifecycle Manager (`Local Engine`)**
+- [x] **2.1 Model Storage & Lifecycle Manager (`Local Engine`)**
   - Implement `ModelLifecycleManager` with explicit `unload()` on idle timeout and Android `onTrimMemory` so heavy VLMs and OCR weights do not trigger LMK kills.
   - Add SAF file import/sideloading (`.litertlm`, `.onnx`) in **Local Engine** plus explicit user-triggered download from Hugging Face with SHA-256 verification and `INTERNET` permission added only when download UI lands.
 - [ ] **2.2 Real Embeddings (`EmbeddingGemma 300M`)**
