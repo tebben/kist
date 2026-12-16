@@ -141,7 +141,8 @@ class MemoryLlmEnricherTest {
     @Test
     fun `photo caption prompt never carries OCR text`() {
         assertEquals(
-            LlmEnrichmentPrompts.PHOTO_CAPTION_PROMPT + " " + WritingLanguage.ENGLISH.instruction,
+            LlmEnrichmentPrompts.PHOTO_CAPTION_PROMPT + " " +
+                SummaryLanguagePrompts.captionInstruction(SummaryLanguage.DEFAULT, null),
             LlmEnrichmentPrompts.captionPrompt(MediaType.PHOTO, "Kalverstraat")
         )
         assertNull(LlmEnrichmentPrompts.captionPrompt(MediaType.RECEIPT, "TOTAAL 11,67"))

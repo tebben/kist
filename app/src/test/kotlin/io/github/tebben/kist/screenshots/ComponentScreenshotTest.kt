@@ -197,7 +197,11 @@ open class ComponentScreenshotTest {
             modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SummaryLanguage.entries.forEach { language ->
+            listOf(
+                SummaryLanguage.DEFAULT,
+                SummaryLanguage.Auto,
+                SummaryLanguage.fromStored("nl")
+            ).forEach { language ->
                 SummaryLanguageCard(language = language, onSelect = {})
             }
         }
