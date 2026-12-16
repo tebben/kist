@@ -7,6 +7,13 @@ import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.RankedHit
 import java.time.LocalDate
 
+/** Observable stages of one Ask request, surfaced live in the Ask UI. */
+sealed interface AskProgress {
+    data object Retrieving : AskProgress
+    data class LoadingModel(val modelId: String) : AskProgress
+    data class Generating(val modelId: String) : AskProgress
+}
+
 /** Read-only retrieval contract implemented by `:core:data` and test doubles. */
 interface MemorySearchSource {
     suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int): List<Long>
@@ -30,11 +37,13 @@ class HybridRecallPipeline(
         question: String,
         today: LocalDate,
         spaceId: Long? = null,
-        topK: Int = 5
+        topK: Int = 5,
+        onProgress: (AskProgress) -> Unit = {}
     ): AskResult {
         val trimmed = question.trim()
         require(trimmed.isNotEmpty()) { "Question cannot be empty" }
 
+        onProgress(AskProgress.Retrieving)
         val candidates = retrieveTopCandidates(trimmed, spaceId, topK)
         if (candidates.isEmpty()) {
             return AskResult(
@@ -48,11 +57,17 @@ class HybridRecallPipeline(
 
         val dateHints = computeDateHints(trimmed, today, candidates)
         val prompt = GroundedPromptBuilder.buildPrompt(trimmed, today, candidates, dateHints)
-        val rawAnswer = if (llmEngine.isReady) {
-            llmEngine.generate(prompt)
-        } else {
-            extractiveFallback(candidates.first(), dateHints)
+        if (!llmEngine.isWarm) {
+            onProgress(AskProgress.LoadingModel(llmEngine.targetModelId))
+            llmEngine.warmUp()
         }
+        onProgress(AskProgress.Generating(llmEngine.modelId))
+        val generated = if (llmEngine.isReady) {
+            LlmEnrichmentParser.cleanModelText(llmEngine.generate(prompt, maxTokens = ANSWER_MAX_TOKENS))
+        } else {
+            ""
+        }
+        val rawAnswer = generated.ifBlank { extractiveFallback(candidates.first(), dateHints) }
 
         val finalAnswer = ensureCitationPresent(rawAnswer, candidates.first())
         val citations = CitationParser.resolveCitations(finalAnswer, candidates)
@@ -120,4 +135,8 @@ class HybridRecallPipeline(
         } else {
             "${answer.trim()} [${fallbackTop.raw.code}]"
         }
+
+    private companion object {
+        const val ANSWER_MAX_TOKENS = 256
+    }
 }

@@ -12,6 +12,8 @@ enum class EnrichmentStatus {
     PENDING,
     INDEXED,
     OCR_INDEXED,
+    /** Enriched by the local LLM/VLM (caption, summary, tags) on top of OCR/embedding indexing. */
+    LLM_INDEXED,
     FAILED
 }
 
@@ -89,7 +91,8 @@ data class VaultStats(
     val vectorDimensions: Int,
     val activeEmbeddingModelId: String = "",
     val staleVectorCount: Int = 0,
-    val pendingReceiptOcrCount: Int = 0
+    val pendingReceiptOcrCount: Int = 0,
+    val pendingLlmEnrichmentCount: Int = 0
 )
 
 /** Built-in Inbox fallback Space; users define all custom Spaces themselves. */

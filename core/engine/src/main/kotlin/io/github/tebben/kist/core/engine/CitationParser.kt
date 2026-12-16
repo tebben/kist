@@ -14,6 +14,15 @@ object CitationParser {
             .distinct()
             .toList()
 
+    /** Location of one citation stamp inside an answer, used to render it as an inline chip. */
+    data class CitationSpan(val range: IntRange, val memoryId: Long)
+
+    /** Returns every citation stamp in [text] with its character range, in reading order (duplicates kept). */
+    fun findCitationSpans(text: String): List<CitationSpan> =
+        citationPattern.findAll(text)
+            .mapNotNull { m -> m.groupValues[1].toLongOrNull()?.let { CitationSpan(m.range, it) } }
+            .toList()
+
     /** Maps cited IDs in [answer] against [candidates], preserving answer citation order. */
     fun resolveCitations(answer: String, candidates: List<MemoryRecord>): List<SourceCitation> {
         val byId = candidates.associateBy { it.raw.id }
