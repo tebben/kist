@@ -15,7 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** Schema v5 (indexes, `docid = memory_id` full-text rows), ranked word search, and the change signal. */
+/** Schema v7 (indexes, `docid = memory_id` full-text rows), ranked word search, and the change signal. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], application = ScreenshotKistApplication::class)
 class KistRepositoryPerfTest {

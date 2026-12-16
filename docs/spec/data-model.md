@@ -1,4 +1,4 @@
-# Data Model & SQLite Schema (`kist.db` · v5)
+# Data Model & SQLite Schema (`kist.db` · v7)
 
 Implemented in `core/data/.../KistDatabaseHelper.kt`.
 
@@ -40,6 +40,38 @@ CREATE TABLE memory_user_types (
     set_at_iso TEXT NOT NULL
 );
 
+-- v6 (ADR 0013): coordinates recorded at capture, written once like raw_memories. EXIF GPS from the file,
+-- or the phone's own location for in-app notes / camera shots (opt-in). An existing row is never replaced.
+CREATE TABLE memory_locations (
+    memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    accuracy_m REAL,                -- device fixes only
+    source TEXT NOT NULL,           -- 'EXIF' | 'DEVICE'
+    recorded_at_iso TEXT NOT NULL
+);
+
+-- v6: user-named zones (Home, Work, custom) with a radius; written only from Local Engine > Places
+CREATE TABLE known_places (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    radius_m INTEGER NOT NULL,      -- 50..2000
+    created_at_iso TEXT NOT NULL
+);
+
+-- v6: derived, rebuildable place labels
+CREATE TABLE memory_places (
+    memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+    known_place_id INTEGER REFERENCES known_places(id) ON DELETE SET NULL,
+    offline_label TEXT,             -- bundled GeoNames town, e.g. 'Gent, BE'
+    geocoder_label TEXT,            -- opt-in Android Geocoder, e.g. 'Korenmarkt, Gent, BE'
+    geocoded_at_iso TEXT,           -- set once asked (also when nothing was found), so it is never asked twice
+    pipeline_version INTEGER NOT NULL,
+    resolved_at_iso TEXT NOT NULL
+);
+
 CREATE TABLE derived_enrichments (
     memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
     space_id INTEGER NOT NULL REFERENCES spaces(id),
@@ -64,7 +96,7 @@ CREATE TABLE memory_vectors (
     vector_blob BLOB NOT NULL       -- little-endian IEEE 754 float32 array
 );
 
--- v5: docid = memory_id, so one memory's row is updated or deleted by docid lookup instead of a full scan
+-- v7: docid = memory_id, so one memory's row is updated or deleted by docid lookup instead of a full scan
 CREATE VIRTUAL TABLE memory_fts USING fts4(
     memory_id,
     raw_text,
@@ -72,12 +104,12 @@ CREATE VIRTUAL TABLE memory_fts USING fts4(
     summary,
     structured_facts,
     tags,
-    exif_location,
+    exif_location,                  -- v6: searchable place name (PlaceLabels.searchable); empty inside known places
     notindexed=memory_id,
     tokenize=unicode61
 );
 
--- v5: Stream / Vault order and enrichment-queue lookups
+-- v7: Stream / Vault order and enrichment-queue lookups
 CREATE INDEX idx_raw_memories_captured ON raw_memories(captured_date DESC, captured_time DESC, id DESC);
 CREATE INDEX idx_derived_status ON derived_enrichments(status);
 CREATE INDEX idx_derived_space ON derived_enrichments(space_id);
@@ -94,10 +126,12 @@ CREATE TABLE chat_space_scopes (
 
 1. `raw_memories` rows and `filesDir/media/*` files are immutable during background enrichment or re-indexing.
 2. Re-indexing clears/updates `derived_enrichments`, `memory_vectors`, and `memory_fts`, then re-runs `EmbeddingEngine` / `OcrEngine` / `LlmEngine` over `raw_memories`.
-3. `memory_fts` rows are keyed `docid = memory_id` (v5). Word search scores every match with `FtsRanker` (BM25-style, from `matchinfo(memory_fts, 'pcnx')`) and keeps the best, since FTS4 has no ranking of its own. `memory_fts` is synchronized transactionally whenever a raw memory, user edit, or derived enrichment is inserted or updated.
+3. `memory_fts` rows are keyed `docid = memory_id` (v7). Word search scores every match with `FtsRanker` (BM25-style, from `matchinfo(memory_fts, 'pcnx')`) and keeps the best, since FTS4 has no ranking of its own. `memory_fts` is synchronized transactionally whenever a raw memory, user edit, or derived enrichment is inserted or updated.
 4. **User edits** go to `memory_user_edits`, never into `raw_memories`. Derived rows, vectors and `memory_fts.raw_text` are built from the effective text (`edited_text`, else `raw_text`). Saving the original text again (or blank text) deletes the edit row, reverting to the capture. See [ADR 0008](../decisions/0008-user-edit-overlay-and-deletion.md).
 5. **Deleting a memory** is the only path that removes a `raw_memories` row: it is user-initiated, cascades to `memory_user_edits`, `derived_enrichments` and `memory_vectors`, removes the `memory_fts` row, then deletes the `filesDir/media/` copy. IDs are `AUTOINCREMENT`, so `MEM·XXX` codes are never reused.
 6. **Media types are derived, never captured** (ADR 0009). New images are stored as `kind = 'IMAGE'` and small PDF / text / Markdown files as `kind = 'FILE'` (copied to `filesDir/media/` with their extension). Enrichment detects `media_type` from EXIF, file format, dimensions and the read text (`MediaTypeDetector`) and rewrites it on every re-index; files are `TICKET`, `RECEIPT`, or `DOCUMENT`. The effective type is `MediaType.resolve(kind, media_type)`: legacy `RECEIPT` rows stay receipts, legacy `PHOTO` rows are re-detected like `IMAGE`.
 7. **Type corrections** live in `memory_user_types` and win over detection (`MemoryRecord.mediaType`). Choosing **AUTO** in the Inspector deletes the row. Like text edits, they survive **Re-index vault** (ADR 0010).
 8. **Duplicates are hints only.** `media_sha256` (same file) and `ReceiptIdentity` (same date, total, and compatible store) feed the Inspector and the Share sheet; Kist never merges or deletes anything by itself.
 9. **Editing a Space** changes `name`, `description` and `color_hex` only; `code` (and its `#tag`) is stable. **Deleting a Space** (never `INBOX`) moves its memories to Inbox with `space_user_locked = 0` and the Space tag removed (other tags kept), then deletes the row; `chat_space_scopes` cascade.
+10. **Location** (ADR 0013): `memory_locations` is capture data and never rewritten. `memory_places` is derived and rebuilt by `KistRepository.resolvePlaces` (known place + offline town) and the opt-in `GeocodeWorker` (street names; only coordinates are sent). Inside a known place the place text is left out of the FTS row, the vector and model prompts. Migration to v6 parses the legacy `exif_location` text into `memory_locations`. Backups include all three tables like any other memory data.
+11. `memory_fts.memory_id` holds an integer in a column without type affinity, so deletes must bind it as a number (`deleteFtsRows`); a text-bound delete never matched.

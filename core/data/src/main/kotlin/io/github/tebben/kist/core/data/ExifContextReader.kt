@@ -4,13 +4,15 @@ import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import kotlin.math.abs
+import io.github.tebben.kist.core.model.GeoMath
 
 /** Extracted photo capture metadata formatted in ISO 8601 and metric coordinates. */
 data class ExifContext(
     val capturedDate: String?,
     val capturedTime: String?,
-    val locationLabel: String?
+    val locationLabel: String?,
+    val latitude: Double? = null,
+    val longitude: Double? = null
 )
 
 /** Reads local EXIF timestamp and GPS coordinates completely offline. */
@@ -29,29 +31,16 @@ object ExifContextReader {
                 runCatching { LocalDateTime.parse(it, exifTimestampParser) }.getOrNull()
             }
 
-            val latLong = exif.latLong
-            val location = latLong?.let { coords ->
-                formatCoordinates(coords[0], coords[1])
-            }
+            val latLong = exif.latLong?.takeIf { GeoMath.isValid(it[0], it[1]) }
+            val location = latLong?.let { coords -> GeoMath.formatCoordinates(coords[0], coords[1]) }
 
             ExifContext(
                 capturedDate = parsedDateTime?.format(isoDateFormatter),
                 capturedTime = parsedDateTime?.format(timeFormatter),
-                locationLabel = location
+                locationLabel = location,
+                latitude = latLong?.get(0),
+                longitude = latLong?.get(1)
             )
         }.getOrDefault(ExifContext(null, null, null))
-    }
-
-    private fun formatCoordinates(lat: Double, lon: Double): String {
-        val latHem = if (lat >= 0) "N" else "S"
-        val lonHem = if (lon >= 0) "E" else "W"
-        return "${formatFourDecimalsComma(abs(lat))}° $latHem, ${formatFourDecimalsComma(abs(lon))}° $lonHem"
-    }
-
-    private fun formatFourDecimalsComma(value: Double): String {
-        val scaled = kotlin.math.round(value * 10_000.0).toLong()
-        val whole = scaled / 10_000
-        val frac = (scaled % 10_000).toString().padStart(4, '0')
-        return "$whole,$frac"
     }
 }
