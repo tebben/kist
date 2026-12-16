@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Location switches (ADR 0013). Both are off until the user turns them on. Only booleans live here; coordinates
- * of known places are in the database so backups can strip them with the other location tables.
+ * of known places are in the database next to the memories they label.
  */
 class LocationSettings(context: Context) {
 

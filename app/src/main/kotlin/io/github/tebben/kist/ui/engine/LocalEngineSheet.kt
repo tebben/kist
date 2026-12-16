@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.tebben.kist.core.engine.HeavyEnrichmentMode
+import io.github.tebben.kist.core.engine.SummaryLanguage
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.ModelMemoryTier
@@ -86,7 +87,9 @@ fun LocalEngineSheet(
     onSelectHeaderStyle: (HeaderStyle) -> Unit = {},
     securitySection: (@Composable () -> Unit)? = null,
     /** Places (ADR 0013); like [securitySection] the caller draws its own numbered header. */
-    placesSection: (@Composable () -> Unit)? = null
+    placesSection: (@Composable () -> Unit)? = null,
+    summaryLanguage: SummaryLanguage = SummaryLanguage.DEFAULT,
+    onSelectSummaryLanguage: (SummaryLanguage) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     var pendingImportModelId by remember { mutableStateOf<String?>(null) }
@@ -241,6 +244,7 @@ fun LocalEngineSheet(
                         onSelectMode = onSelectEnrichmentMode,
                         onEnrichPending = onEnrichPending
                     )
+                    SummaryLanguageCard(language = summaryLanguage, onSelect = onSelectSummaryLanguage)
 
                     // 08 SECURITY: the caller draws its own section header so the LED can follow the lock state.
                     securitySection?.invoke()

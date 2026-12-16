@@ -1,0 +1,22 @@
+// CI only: Maven Central sometimes answers 429 Too Many Requests to shared runners. Google's official
+// Maven Central mirror serves the same artifacts, so point every Maven Central repository there.
+def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def useMirror = { RepositoryHandler repos ->
+    repos.withType(MavenArtifactRepository).configureEach { repo ->
+        def url = repo.url.toString()
+        if (url.contains('repo.maven.apache.org') || url.contains('repo1.maven.org')) {
+            repo.url = MIRROR
+        }
+    }
+}
+
+settingsEvaluated { settings ->
+    useMirror(settings.pluginManagement.repositories)
+    useMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+allprojects {
+    useMirror(repositories)
+    buildscript { useMirror(repositories) }
+}

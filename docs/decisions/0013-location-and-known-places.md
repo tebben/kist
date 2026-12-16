@@ -15,7 +15,7 @@ The owner wants to ask things like "where did I park" or "that restaurant in Ghe
 4. **Slow backfill.** "N can be geocoded" starts `GeocodeWorker`: at most one request per 1,5 s, 5 s → 5 min doubling pauses on errors, WorkManager backoff after six failures in a row, network constraint, resumable (every answer is stored as it arrives), cancelable, with progress. New captures are named by the same worker when the opt-in is on.
 5. **Known places.** Home, Work or any named zone with a 50 m–2 km radius, set where the user stands or from a suggested cluster ("6 memories near Ledeberg"). Inside one, a memory shows the place name, is not geocoded, and its place text stays out of the FTS row, the embedding and model prompts, so Home never dominates results. The note itself stays searchable, and Vault offers an `@HOME` style filter chip per place.
 6. **Search.** Only place names are indexed (`PlaceLabels.searchable`), never bare coordinates. When a place name changes, only that memory is re-embedded and its FTS row rewritten (`refreshPlaceIndexLocked`); OCR, AI summary and Space stay untouched, so no full re-index is needed.
-7. **Backups** strip `memory_locations`, `memory_places`, `known_places`, `exif_location` and EXIF GPS unless the user includes location (backup PR, `VaultBackupManager.LOCATION_TABLES`).
+7. **Backups include location.** Coordinates, place names and known places are part of the memory, so a backup carries them like any other enrichment (owner's decision).
 
 ## Consequences
 
