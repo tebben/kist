@@ -42,6 +42,8 @@ data class KistColorTokens(
     val find: Color = Color(0xFFFFC21A),
     val ask: Color = Color(0xFF4A8CFF),
     val onKey: Color = Color(0xFF0C0C0D),
+    /** Destructive actions only (delete). */
+    val danger: Color = Color(0xFFFF4A5C),
     /** The instrument display window: near-black in both themes, like the launcher tile. */
     val display: Color = Color(0xFF050506),
     val displayInk: Color = Color(0xFFEDEBE6),

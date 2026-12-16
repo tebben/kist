@@ -83,7 +83,7 @@ open class AppScreenshotTest {
             shot("05_memory_inspector")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
-            composeRule.onNodeWithText("LOCAL", substring = true).performClick()
+            composeRule.onNodeWithText("FALLBACK", substring = true).performClick()
             shot("06_local_engine")
         }
     }
