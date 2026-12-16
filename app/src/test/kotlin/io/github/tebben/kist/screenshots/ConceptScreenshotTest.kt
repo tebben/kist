@@ -70,7 +70,18 @@ class ConceptScreenshotTest {
         image("IMG_20261214_1702.png", "Sunset from the pier at Scheveningen", MediaType.PHOTO, photoBitmap())
         note("Book tip from Sanne: Piranesi by Susanna Clarke")
         image("Screenshot_20261215_0911.png", "Boarding pass KL 1234 to Lisbon, gate D7", MediaType.SCREENSHOT, screenshotBitmap())
+        // Jump the id sequence so the newest slots show 4-digit numbers (MEM·1021 and up).
+        app.container.dbHelper.writableDatabase.execSQL(
+            "UPDATE sqlite_sequence SET seq = 1020 WHERE name = 'raw_memories'"
+        )
         note("Dentist appointment 2026-12-22 at 09:30, Dr. van Dijk, Stationsstraat 12")
+        val pdf = File(app.cacheDir, "Huurcontract_Utrecht_2026.pdf")
+        pdf.writeText(MINIMAL_PDF)
+        repo.captureQuickMemory(
+            rawText = "Rental contract for the Utrecht flat, notice period 2 months",
+            mediaUri = Uri.parse("content://${TestAttachmentProvider.AUTHORITY}/${pdf.name}"),
+            scheduleAsyncEnrichment = false
+        )?.let { repo.enrichMemory(it.raw.id) }
         image("IMG_20261216_1830.png", "Albert Heijn groceries € 23,47", MediaType.RECEIPT, receiptBitmap())
     }
 
@@ -92,6 +103,17 @@ class ConceptScreenshotTest {
             shot("07_inspector_fact")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.onNodeWithText("Rental contract", substring = true).performClick()
+            shot("08_inspector_pdf")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.onNodeWithText("FALLBACK", substring = true).performClick()
+            composeRule.onNodeWithText("panel").performClick()
+            composeRule.onNodeWithText("FALLBACK", substring = true).performClick()
+            shot("09_engine_header_switch")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            shot("10_stream_panel_header")
             composeRule.onNodeWithText("Vault").performClick()
             shot("02_vault")
             composeRule.onNode(hasSetTextAction()).performTextInput("boarding")
@@ -100,7 +122,21 @@ class ConceptScreenshotTest {
                 composeRule.mainClock.advanceTimeBy(400)
             }
             shot("03_vault_search")
+            composeRule.onNodeWithText("MIX").performClick()
+            repeat(4) {
+                Thread.sleep(200)
+                composeRule.mainClock.advanceTimeBy(400)
+            }
+            shot("04_vault_search_fts")
         }
+    }
+
+    private companion object {
+        /** Smallest well-formed one-page PDF, enough for the file intake path. */
+        const val MINIMAL_PDF = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n" +
+            "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+            "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\n" +
+            "trailer<</Root 1 0 R>>\n%%EOF\n"
     }
 
     private fun photoBitmap(): Bitmap {

@@ -35,6 +35,7 @@ import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.QueryTokenizer
 import io.github.tebben.kist.core.model.RankedHit
 import io.github.tebben.kist.core.model.RawMemory
+import io.github.tebben.kist.core.model.SearchMode
 import io.github.tebben.kist.core.model.SearchRank
 import io.github.tebben.kist.core.model.SearchRanking
 import io.github.tebben.kist.core.model.Space
@@ -745,7 +746,8 @@ class KistRepository(
         spaceId: Long? = null,
         filter: VaultFilter? = null,
         limit: Int? = null,
-        today: LocalDate = LocalDate.now()
+        today: LocalDate = LocalDate.now(),
+        mode: SearchMode = SearchMode.MIX
     ): VaultSearchResult = withContext(ioDispatcher) {
         val window = limit?.coerceAtLeast(1)
         if (query.isBlank()) {
@@ -756,7 +758,7 @@ class KistRepository(
             return@withContext VaultSearchResult(if (window != null) filtered.take(window) else filtered)
         }
 
-        val (records, ranks) = rankedSearch(query, spaceId)
+        val (records, ranks) = rankedSearch(query, spaceId, mode)
         if (filter == null) return@withContext VaultSearchResult(records, ranks, rankedByRelevance = ranks.isNotEmpty())
         VaultSearchResult(
             records = applyVaultFilter(records, filter, today),
@@ -777,13 +779,17 @@ class KistRepository(
 
     private suspend fun rankedSearch(
         query: String,
-        spaceId: Long?
+        spaceId: Long?,
+        mode: SearchMode = SearchMode.MIX
     ): Pair<List<MemoryRecord>, Map<Long, SearchRank>> =
         withContext(ioDispatcher) {
             val trimmed = query.trim()
-            val queryVec = embeddingEngine.embedQuery(trimmed)
-            val ftsIds = searchFtsIds(trimmed, spaceId, limit = 30)
-            val vecHits = scoreAllVectors(queryVec, spaceId, limit = 30)
+            val ftsIds = if (mode == SearchMode.MEANING) emptyList() else searchFtsIds(trimmed, spaceId, limit = 30)
+            val vecHits = if (mode == SearchMode.WORDS) {
+                emptyList()
+            } else {
+                scoreAllVectors(embeddingEngine.embedQuery(trimmed), spaceId, limit = 30)
+            }
             val ranked = SearchRanking.rank(ftsIds, vecHits)
             if (ranked.isEmpty()) return@withContext emptyList<MemoryRecord>() to emptyMap()
 

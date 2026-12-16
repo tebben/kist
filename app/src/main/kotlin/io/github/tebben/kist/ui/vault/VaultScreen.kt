@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.engine.SpaceTagging
 import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.SearchMode
 import io.github.tebben.kist.core.model.SearchRank
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.StreamPaging
@@ -87,7 +90,9 @@ fun VaultScreen(
     loadedLimit: Int = Int.MAX_VALUE,
     onLoadMore: () -> Unit = {},
     /** Memories in the whole vault, shown in the header while browsing everything. */
-    totalMemoryCount: Int? = null
+    totalMemoryCount: Int? = null,
+    searchMode: SearchMode = SearchMode.MIX,
+    onSearchModeChange: (SearchMode) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     var showCreateSpaceDialog by remember { mutableStateOf(false) }
@@ -231,11 +236,17 @@ fun VaultScreen(
                 }
             }
 
-            VaultSearchField(
-                query = searchQuery,
-                onQueryChange = onSearchQueryChange,
-                modifier = Modifier.padding(horizontal = KistSpacing.screenPad)
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = KistSpacing.screenPad),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VaultSearchField(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    modifier = Modifier.weight(1f)
+                )
+                SearchModeKey(mode = searchMode, onClick = { onSearchModeChange(searchMode.next()) })
+            }
         }
     }
 
@@ -323,7 +334,8 @@ private fun VaultSearchField(
             .clip(RoundedCornerShape(8.dp))
             .background(colors.recessed)
             .border(1.dp, if (query.isNotEmpty()) colors.find else colors.border, RoundedCornerShape(8.dp))
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .heightIn(min = 46.dp)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -357,18 +369,42 @@ private fun VaultSearchField(
                 CloseGlyph(color = colors.muted, size = 12.dp)
             }
         }
-        Surface(
-            shape = RoundedCornerShape(5.dp),
-            color = colors.card,
-            border = BorderStroke(1.dp, colors.border)
-        ) {
-            Text(
-                text = "FTS + VEC",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.muted,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-            )
+    }
+}
+
+/**
+ * One key that cycles the search index like a mode button on a sampler: MIX (words + meaning fused),
+ * FTS (exact words) and VEC (meaning only). Three LEDs show the position; yellow because it is a find control.
+ */
+@Composable
+private fun SearchModeKey(mode: SearchMode, onClick: () -> Unit) {
+    val colors = LocalKistColors.current
+    Column(
+        modifier = Modifier
+            .width(64.dp)
+            .height(46.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.card)
+            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
+    ) {
+        Text(
+            text = mode.label,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.ink,
+            fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            SearchMode.entries.forEach { m ->
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(if (m == mode) colors.find else colors.border)
+                )
+            }
         }
     }
 }

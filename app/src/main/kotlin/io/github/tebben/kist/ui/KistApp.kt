@@ -51,6 +51,7 @@ import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
+import io.github.tebben.kist.core.model.SearchMode
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.StreamPaging
 import io.github.tebben.kist.core.model.VaultFilter
@@ -63,7 +64,9 @@ import io.github.tebben.kist.ui.components.AiPassState
 import io.github.tebben.kist.ui.components.AskGlyph
 import io.github.tebben.kist.ui.components.EngineLed
 import io.github.tebben.kist.ui.components.FullScreenMediaViewer
+import io.github.tebben.kist.ui.components.HeaderStyle
 import io.github.tebben.kist.ui.components.InstrumentDisplay
+import io.github.tebben.kist.ui.components.InstrumentPanel
 import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.components.TickerLine
 import io.github.tebben.kist.core.model.EventDate
@@ -85,6 +88,7 @@ private const val PENDING_POLL_MS = 1_500L
 private const val VAULT_SEARCH_DEBOUNCE_MS = 180L
 private const val UI_PREFS = "kist_ui"
 private const val KEY_REINDEX_BANNER_DISMISSED = "reindex_banner_dismissed_v4"
+private const val KEY_HEADER_STYLE = "header_style"
 
 enum class KistTab(val label: String) {
     STREAM("Stream"),
@@ -196,7 +200,13 @@ fun KistApp(
     var vaultSearchQuery by remember { mutableStateOf("") }
     var vaultSelectedSpaceId by remember { mutableStateOf<Long?>(null) }
     var vaultFilter by remember { mutableStateOf<VaultFilter?>(null) }
+    var vaultSearchMode by remember { mutableStateOf(SearchMode.MIX) }
     val uiPrefs = remember { container.appContext.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
+    var headerStyle by remember {
+        mutableStateOf(
+            runCatching { HeaderStyle.valueOf(uiPrefs.getString(KEY_HEADER_STYLE, null) ?: "") }.getOrDefault(HeaderStyle.STRIP)
+        )
+    }
     var reindexBannerDismissed by remember { mutableStateOf(uiPrefs.getBoolean(KEY_REINDEX_BANNER_DISMISSED, false)) }
     var inspectedDuplicates by remember { mutableStateOf<List<DuplicateMatch>>(emptyList()) }
     // Memories whose inline AI pass is running right now, for the cards' progress line.
@@ -240,7 +250,8 @@ fun KistApp(
             query = vaultSearchQuery,
             spaceId = vaultSelectedSpaceId,
             filter = vaultFilter,
-            limit = vaultLimit
+            limit = vaultLimit,
+            mode = vaultSearchMode
         )
     }
 
@@ -296,12 +307,12 @@ fun KistApp(
         }
     }
 
-    LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter) {
+    LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter, vaultSearchMode) {
         // Let typing settle before embedding the query; a new keystroke cancels this effect.
         if (vaultSearchQuery.isNotBlank()) delay(VAULT_SEARCH_DEBOUNCE_MS)
         // New search terms start at rank 1 with a fresh window; plain refreshes (polling, edits, resume)
         // keep the scroll position and the pages already loaded.
-        val searchKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter"
+        val searchKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter|$vaultSearchMode"
         val isNewSearch = vaultLastSearchKey != null && vaultLastSearchKey != searchKey
         if (isNewSearch) vaultLimit = StreamPaging.PAGE_SIZE
         loadVault()
@@ -380,6 +391,42 @@ fun KistApp(
                     isEngineDownloading -> "DOWNLOAD"
                     else -> null
                 }
+                val engineLed = when {
+                    isEngineDownloading -> EngineLed.BUSY
+                    hasActiveEngine -> EngineLed.READY
+                    else -> EngineLed.IDLE
+                }
+                val headerModifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+                val toggleHeader = {
+                    headerStyle = if (headerStyle == HeaderStyle.STRIP) HeaderStyle.PANEL else HeaderStyle.STRIP
+                    uiPrefs.edit().putString(KEY_HEADER_STYLE, headerStyle.name).apply()
+                }
+                if (headerStyle == HeaderStyle.PANEL) {
+                    InstrumentPanel(
+                        mode = activeTab.label,
+                        modeColor = activeTab.color(),
+                        index = activeTab.ordinal + 1,
+                        readouts = when (activeTab) {
+                            KistTab.STREAM -> listOf("MEM %03d".format(vaultStats.memoryCount), "${spaces.size} SP")
+                            KistTab.VAULT -> listOf(
+                                if (vaultSearchQuery.isBlank()) "%03d SHOWN".format(vaultResult.records.size)
+                                else "%02d HITS".format(vaultResult.records.size),
+                                spaces.firstOrNull { it.id == vaultSelectedSpaceId }?.code ?: "ALL"
+                            )
+                            KistTab.ASK -> listOf("Q%02d".format(askResults.size), askScopeSpace?.code ?: "ALL")
+                        },
+                        clock = remember(activeTab, askResults.size, streamMemories.size) {
+                            java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                        },
+                        engineLabel = enginePillLabel,
+                        engineLed = engineLed,
+                        busy = busyLabel != null,
+                        busyLabel = busyLabel,
+                        onOpenEngine = { showEngineSheet = true },
+                        onToggleStyle = toggleHeader,
+                        modifier = headerModifier
+                    )
+                } else {
                 InstrumentDisplay(
                     modeColor = activeTab.color(),
                     ticker = when (activeTab) {
@@ -387,7 +434,7 @@ fun KistApp(
                         KistTab.VAULT -> when {
                             vaultSearchQuery.isNotBlank() -> TickerLine(
                                 "FIND",
-                                "${vaultResult.records.size} hits for \u201c${vaultSearchQuery.trim()}\u201d"
+                                "${vaultResult.records.size} hits for \u201c${vaultSearchQuery.trim()}\u201d · ${vaultSearchMode.label}"
                             )
                             else -> TickerLine(
                                 "VAULT",
@@ -402,16 +449,14 @@ fun KistApp(
                         } ?: TickerLine("ASK", "Scope ${askScopeSpace?.name ?: "all spaces"} · answers cite sources")
                     },
                     engineLabel = enginePillLabel,
-                    engineLed = when {
-                        isEngineDownloading -> EngineLed.BUSY
-                        hasActiveEngine -> EngineLed.READY
-                        else -> EngineLed.IDLE
-                    },
+                    engineLed = engineLed,
+                    onToggleStyle = toggleHeader,
                     busy = busyLabel != null,
                     busyLabel = busyLabel,
                     onOpenEngine = { showEngineSheet = true },
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+                    modifier = headerModifier
                 )
+                }
               Box(Modifier.weight(1f)) {
                 when (activeTab) {
                     KistTab.STREAM -> StreamScreen(
@@ -481,6 +526,8 @@ fun KistApp(
                         onSearchQueryChange = { vaultSearchQuery = it },
                         onSelectSpace = { vaultSelectedSpaceId = it },
                         selectedFilter = vaultFilter,
+                        searchMode = vaultSearchMode,
+                        onSearchModeChange = { vaultSearchMode = it },
                         onSelectFilter = { vaultFilter = it },
                         onCreateSpace = { name, description, colorHex ->
                             scope.launch {
@@ -603,6 +650,11 @@ fun KistApp(
             onSaveHfToken = { token -> container.modelManager.saveHfToken(token) },
             onClearHfToken = { container.modelManager.clearHfToken() },
             onReindexVault = ::startReindex,
+            headerStyle = headerStyle,
+            onSelectHeaderStyle = { style ->
+                headerStyle = style
+                uiPrefs.edit().putString(KEY_HEADER_STYLE, style.name).apply()
+            },
             onDismiss = { showEngineSheet = false }
         )
     }
