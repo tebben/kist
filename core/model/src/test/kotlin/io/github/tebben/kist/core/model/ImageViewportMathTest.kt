@@ -26,10 +26,18 @@ class ImageViewportMathTest {
     }
 
     @Test
-    fun `pan at fit scale is locked to centre`() {
+    fun `pan at fit scale moves freely and settles back to centre`() {
         val panned = ImageViewportMath.transform(ImageViewport(), 1f, 0f, 0f, 300f, -400f, bounds)
-        assertEquals(0f, panned.offsetX, 0.001f)
-        assertEquals(0f, panned.offsetY, 0.001f)
+        assertEquals(300f, panned.offsetX, 0.001f)
+        assertEquals(-400f, panned.offsetY, 0.001f)
+
+        assertEquals(ImageViewport(), ImageViewportMath.settle(panned))
+    }
+
+    @Test
+    fun `zoomed viewport stays where the user left it`() {
+        val zoomed = ImageViewport(scale = 2f, offsetX = 900f, offsetY = -300f)
+        assertEquals(zoomed, ImageViewportMath.settle(zoomed))
     }
 
     @Test
@@ -38,16 +46,22 @@ class ImageViewportMathTest {
         assertEquals(2f, result.scale, 0.001f)
         // Point 200 px right of centre maps to content x = 200; after 2x it must still sit at 200 px.
         assertEquals(-200f, result.offsetX, 0.001f)
-        // Fitted height 750 * 2 = 1500 < 2000 container, so vertical offset stays clamped at 0.
-        assertEquals(0f, result.offsetY, 0.001f)
+        // Point 100 px below centre stays put too: no edge clamping pulls the image back.
+        assertEquals(-100f, result.offsetY, 0.001f)
     }
 
     @Test
-    fun `pan is clamped to image edges when zoomed`() {
+    fun `pan goes past the image edges but keeps a quarter on screen`() {
         val zoomed = ImageViewport(scale = 2f)
-        val result = ImageViewportMath.transform(zoomed, 1f, 0f, 0f, 5000f, 0f, bounds)
-        // (1000 * 2 - 1000) / 2 = 500 px of slack on each side.
-        assertEquals(500f, result.offsetX, 0.001f)
+        val past = ImageViewportMath.transform(zoomed, 1f, 0f, 0f, 800f, 0f, bounds)
+        // The old edge lock stopped at (2000 - 1000) / 2 = 500 px; free panning keeps going.
+        assertEquals(800f, past.offsetX, 0.001f)
+
+        val far = ImageViewportMath.transform(zoomed, 1f, 0f, 0f, 5000f, -5000f, bounds)
+        // Horizontal: (2000 + 1000) / 2 - 1000 * 0.25 = 1250 px, so 250 px of image stays visible.
+        assertEquals(1250f, far.offsetX, 0.001f)
+        // Vertical: image is 1500 tall in a 2000 container: (1500 + 2000) / 2 - 1500 * 0.25 = 1375 px.
+        assertEquals(-1375f, far.offsetY, 0.001f)
     }
 
     @Test
