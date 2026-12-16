@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.engine.AskProgress
+import io.github.tebben.kist.core.engine.ConversationTurn
 import io.github.tebben.kist.core.engine.ModelCatalog
 import io.github.tebben.kist.core.model.AskResult
 import io.github.tebben.kist.core.model.EuropeanFormat
@@ -65,8 +66,13 @@ data class PendingAsk(
 /** Finished Ask answer plus its step timings, shown as a compact footer on the answer card. */
 data class AnsweredAsk(
     val result: AskResult,
-    val steps: List<AskStep> = emptyList()
+    val steps: List<AskStep> = emptyList(),
+    /** Code of the memory this answer was saved as (`MEM·042`), once the person pressed SAVE. */
+    val savedAs: String? = null
 ) {
+    /** This answer as a turn the pipeline can read the next follow-up against. */
+    fun toTurn(): ConversationTurn = ConversationTurn(result.question, result.answer, result.citations.map { it.memoryId })
+
     /** When the question was sent, or `null` for answers without a recorded timeline. */
     val askedAtMs: Long? get() = steps.firstOrNull()?.startedAtMs
 }

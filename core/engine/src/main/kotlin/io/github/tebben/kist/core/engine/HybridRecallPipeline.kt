@@ -42,6 +42,8 @@ class HybridRecallPipeline(
         today: LocalDate,
         spaceId: Long? = null,
         topK: Int = 5,
+        /** Earlier turns of the active conversation, oldest first; empty for a fresh conversation. */
+        history: List<ConversationTurn> = emptyList(),
         onProgress: (AskProgress) -> Unit = {},
         onPartialAnswer: (String) -> Unit = {}
     ): AskResult {
@@ -49,7 +51,12 @@ class HybridRecallPipeline(
         require(trimmed.isNotEmpty()) { "Question cannot be empty" }
 
         onProgress(AskProgress.Retrieving)
-        val retrieved = retrieveTopCandidates(trimmed, spaceId, topK)
+        // A follow-up searches with the previous question's words too and keeps the memories it cited.
+        val carriedIds = AskConversation.carriedMemoryIds(trimmed, history)
+        val carried = if (carriedIds.isEmpty()) emptyList() else searchSource.getRecordsByIds(carriedIds)
+            .filter { spaceId == null || it.space.id == spaceId }
+        val retrieved = (carried + retrieveTopCandidates(AskConversation.retrievalQuery(trimmed, history), spaceId, topK))
+            .distinctBy { it.raw.id }
         val spending = SpendingAnalyzer.parse(trimmed, today)?.let { q ->
             SpendingAnalyzer.summarize(q, searchSource.listReceipts(spaceId).mapNotNull(SpendingAnalyzer::fromRecord))
         }
@@ -70,7 +77,7 @@ class HybridRecallPipeline(
 
         val dateHints = computeDateHints(trimmed, today, candidates) +
             spending?.let(SpendingAnalyzer::hintLines).orEmpty()
-        val prompt = GroundedPromptBuilder.buildPrompt(trimmed, today, candidates, dateHints)
+        val prompt = GroundedPromptBuilder.buildPrompt(trimmed, today, candidates, dateHints, history)
         if (!llmEngine.isWarm) {
             onProgress(AskProgress.LoadingModel(llmEngine.targetModelId))
             llmEngine.warmUp()
