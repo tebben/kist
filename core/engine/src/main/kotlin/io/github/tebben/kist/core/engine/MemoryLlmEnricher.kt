@@ -52,6 +52,11 @@ object LlmEnrichmentPrompts {
             "for, with the date, time, venue or route, seat, and booking code verbatim. Do not guess anything that is " +
             "not visible."
 
+    const val RECIPE_CAPTION_PROMPT =
+        "This is a recipe. In one or two factual sentences (max 45 words) name the dish and list its main " +
+            "ingredients, with the servings, oven temperature, and cooking time verbatim when shown. Do not guess " +
+            "anything that is not visible."
+
     /**
      * Vision prompt for [type], or `null` when the image needs no caption (receipts use OCR facts).
      * [language] is the language the caption must be written in; with Auto, [note] decides when present.
@@ -67,6 +72,7 @@ object LlmEnrichmentPrompts {
             MediaType.RECEIPT -> return null
             MediaType.SCREENSHOT -> SCREENSHOT_CAPTION_PROMPT
             MediaType.TICKET -> TICKET_CAPTION_PROMPT
+            MediaType.RECIPE -> RECIPE_CAPTION_PROMPT
             MediaType.DOCUMENT -> DOCUMENT_CAPTION_PROMPT
         } + " " + SummaryLanguagePrompts.captionInstruction(language, note)
         val ocr = ocrText?.takeIf { it.isNotBlank() }?.takeIf { type != MediaType.PHOTO } ?: return base
@@ -84,6 +90,11 @@ object LlmEnrichmentPrompts {
     const val PLAIN_SUMMARY_RULE =
         "SUMMARY: one factual sentence, max 25 words, keep names, numbers, dates and codes verbatim"
 
+    /** Recipes: the dish and what you need to know at a glance, not a restatement of every step. */
+    const val RECIPE_SUMMARY_RULE =
+        "SUMMARY: one factual sentence, max 25 words: the dish, its main ingredients, and the servings or " +
+            "cooking time when given"
+
     fun buildEnrichmentPrompt(
         input: LlmEnrichmentInput,
         caption: String?,
@@ -92,7 +103,13 @@ object LlmEnrichmentPrompts {
         val note = userNote(input)
         val hasAttachment = input.kind != MemoryKind.FACT
         appendLine("You index a private offline memory archive. Read the memory and reply with exactly these lines:")
-        appendLine(if (hasAttachment && note != null) ATTACHMENT_SUMMARY_RULE else PLAIN_SUMMARY_RULE)
+        appendLine(
+            when {
+                hasAttachment && note != null -> ATTACHMENT_SUMMARY_RULE
+                input.effectiveMediaType == MediaType.RECIPE -> RECIPE_SUMMARY_RULE
+                else -> PLAIN_SUMMARY_RULE
+            }
+        )
         appendLine("TAGS: 2-${LlmEnrichmentParser.MAX_TAGS} short lowercase topic keywords, comma separated")
         if (input.candidateSpaces.isNotEmpty()) {
             appendLine("SPACE: the single best matching space code from the list below, or NONE")
@@ -130,6 +147,7 @@ object LlmEnrichmentPrompts {
     private fun captionLabel(type: MediaType?): String = when (type) {
         MediaType.SCREENSHOT -> "Screenshot"
         MediaType.TICKET -> "Ticket"
+        MediaType.RECIPE -> "Recipe"
         MediaType.DOCUMENT -> "Document"
         else -> "Photo"
     }

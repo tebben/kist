@@ -265,10 +265,11 @@ class KistRepository(
         val detectedType = when {
             imageFile != null -> MediaTypeDetector.detect(ImageSignalReader.read(imageFile, ocrText))
             documentFile != null -> MediaTypeDetector.detectFile(ocrText)
+            raw.kind == MemoryKind.FACT -> MediaTypeDetector.detectNote(raw.text)
             else -> null
         }
-        // A type the user picked in the Inspector always wins over detection.
-        val mediaType = raw.userMediaType ?: MediaType.resolve(raw.kind, detectedType)
+        // A type the user picked in the Inspector (or "keep as plain note") always wins over detection.
+        val mediaType = MediaType.effective(raw, detectedType)
         val isReceipt = mediaType == MediaType.RECEIPT
         val mediaSha256 = if (runOcr && mediaFile != null) {
             runCatching { mediaFile.inputStream().use { Sha256Verifier.sha256Hex(it) } }.getOrNull()
@@ -705,19 +706,27 @@ class KistRepository(
      * Stores the user's [type] for [memoryId] in the `memory_user_types` overlay (or removes it when `null`,
      * returning to detection) and rebuilds derived rows: receipt facts, type tag, and summary follow the new
      * type. Callers may follow up with the LLM pass, whose caption prompt depends on the type.
+     *
+     * With [keepAsNote] (notes only) the overlay stores `NOTE`, so a note detected as a recipe stays a plain note.
      */
-    suspend fun setUserMediaType(memoryId: Long, type: MediaType?): MemoryRecord? = withContext(ioDispatcher) {
+    suspend fun setUserMediaType(
+        memoryId: Long,
+        type: MediaType?,
+        keepAsNote: Boolean = false
+    ): MemoryRecord? = withContext(ioDispatcher) {
         enrichmentMutex.withLock {
             val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
             if (type != null && type !in MediaType.choicesFor(current.raw.kind)) return@withLock current
+            if (keepAsNote && current.raw.kind != MemoryKind.FACT) return@withLock current
+            val stored = if (keepAsNote) MediaType.USER_TYPE_NOTE else type?.name
             val db = dbHelper.writableDatabase
             val idArg = arrayOf(memoryId.toString())
-            if (type == null) {
+            if (stored == null) {
                 db.delete("memory_user_types", "memory_id = ?", idArg)
             } else {
                 db.replaceOrThrow("memory_user_types", null, ContentValues().apply {
                     put("memory_id", memoryId)
-                    put("media_type", type.name)
+                    put("media_type", stored)
                     put("set_at_iso", KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
                 })
             }
@@ -1231,7 +1240,8 @@ class KistRepository(
             editedText = c.getString(22),
             editedAtIso = c.getString(23),
             mediaName = c.getString(25),
-            userMediaType = MediaType.fromName(c.getString(28))
+            userMediaType = MediaType.fromName(c.getString(28)),
+            userKeepsNote = c.getString(28) == MediaType.USER_TYPE_NOTE
         )
         val location = if (c.isNull(29) || c.isNull(30)) {
             null

@@ -50,8 +50,8 @@ class LocationSettings(context: Context) {
 
     companion object {
         const val PREFS_NAME = "kist_location"
-        private const val KEY_RECORD = "record_capture_location"
-        private const val KEY_ASKED = "asked_capture_location"
-        private const val KEY_GEOCODER = "geocoder_enabled"
+        const val KEY_RECORD = "record_capture_location"
+        const val KEY_ASKED = "asked_capture_location"
+        const val KEY_GEOCODER = "geocoder_enabled"
     }
 }
