@@ -47,6 +47,8 @@ class KistDatabaseHelper(context: Context) :
             """.trimIndent()
         )
 
+        createUserEditsTable(db)
+
         db.execSQL(
             """
             CREATE TABLE derived_enrichments (
@@ -121,10 +123,29 @@ class KistDatabaseHelper(context: Context) :
                     """.trimIndent()
                 )
             }
+            if (oldVersion < 3) {
+                createUserEditsTable(db)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+    }
+
+    /**
+     * User-authored text overlay. Written only by explicit user edits; enrichment and **Re-index vault**
+     * read it but never write it, and the original `raw_memories.raw_text` stays untouched.
+     */
+    private fun createUserEditsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS memory_user_edits (
+                memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+                edited_text TEXT NOT NULL,
+                edited_at_iso TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
     }
 
     private fun seedDefaultSpaces(db: SQLiteDatabase) {
@@ -143,7 +164,7 @@ class KistDatabaseHelper(context: Context) :
 
     companion object {
         const val DATABASE_NAME = "kist.db"
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 3
         const val PIPELINE_VERSION = 1
     }
 }

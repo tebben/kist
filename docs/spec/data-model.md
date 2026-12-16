@@ -1,4 +1,4 @@
-# Data Model & SQLite Schema (`kist.db` · v2)
+# Data Model & SQLite Schema (`kist.db` · v3)
 
 Implemented in `core/data/.../KistDatabaseHelper.kt`.
 
@@ -23,6 +23,13 @@ CREATE TABLE raw_memories (
     captured_date TEXT NOT NULL,    -- 'YYYY-MM-DD'
     captured_time TEXT NOT NULL,    -- 'HH:mm'
     exif_location TEXT              -- e.g. 'NAPOLI, IT' or '40,8498° N, 14,2633° E'
+);
+
+-- v3: user-authored text overlay; written only by explicit user edits, never by enrichment/re-index
+CREATE TABLE memory_user_edits (
+    memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+    edited_text TEXT NOT NULL,      -- current user text; raw_memories.raw_text keeps the original
+    edited_at_iso TEXT NOT NULL
 );
 
 CREATE TABLE derived_enrichments (
@@ -70,4 +77,7 @@ CREATE TABLE chat_space_scopes (
 
 1. `raw_memories` rows and `filesDir/media/*` files are immutable during background enrichment or re-indexing.
 2. Re-indexing clears/updates `derived_enrichments`, `memory_vectors`, and `memory_fts`, then re-runs `EmbeddingEngine` / `OcrEngine` / `LlmEngine` over `raw_memories`.
-3. `memory_fts` is synchronized transactionally whenever a raw memory or derived enrichment is inserted or updated.
+3. `memory_fts` is synchronized transactionally whenever a raw memory, user edit, or derived enrichment is inserted or updated.
+4. **User edits** go to `memory_user_edits`, never into `raw_memories`. Derived rows, vectors and `memory_fts.raw_text` are built from the effective text (`edited_text`, else `raw_text`). Saving the original text again (or blank text) deletes the edit row, reverting to the capture. See [ADR 0008](../decisions/0008-user-edit-overlay-and-deletion.md).
+5. **Deleting a memory** is the only path that removes a `raw_memories` row: it is user-initiated, cascades to `memory_user_edits`, `derived_enrichments` and `memory_vectors`, removes the `memory_fts` row, then deletes the `filesDir/media/` copy. IDs are `AUTOINCREMENT`, so `MEM·XXX` codes are never reused.
+6. **Editing a Space** changes `name`, `description` and `color_hex` only; `code` (and its `#tag`) is stable. **Deleting a Space** (never `INBOX`) moves its memories to Inbox with `space_user_locked = 0` and the Space tag removed (other tags kept), then deletes the row; `chat_space_scopes` cascade.

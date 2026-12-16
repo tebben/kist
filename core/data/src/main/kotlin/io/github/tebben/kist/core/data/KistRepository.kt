@@ -14,6 +14,7 @@ import io.github.tebben.kist.core.engine.MemorySearchSource
 import io.github.tebben.kist.core.engine.OcrEngine
 import io.github.tebben.kist.core.engine.ReceiptFactExtractor
 import io.github.tebben.kist.core.engine.SpaceClassifier
+import io.github.tebben.kist.core.engine.SpaceTagging
 import io.github.tebben.kist.core.engine.StubOcrEngine
 import io.github.tebben.kist.core.model.DateMath
 import io.github.tebben.kist.core.model.DefaultSpaces
@@ -99,7 +100,7 @@ class KistRepository(
             }
             val insertedId = db.insertOrThrow("raw_memories", null, rawValues)
 
-            val initialTags = structuralTags(kind, assignedSpace)
+            val initialTags = SpaceTagging.structuralTags(kind, assignedSpace)
             val derivedValues = ContentValues().apply {
                 put("memory_id", insertedId)
                 put("space_id", assignedSpaceId)
@@ -185,7 +186,7 @@ class KistRepository(
         val structuredFacts = if (raw.kind == MemoryKind.RECEIPT && !ocrText.isNullOrBlank()) {
             ReceiptFactExtractor.buildReceiptStructuredFacts(ocrText, raw.capturedDate)
         } else {
-            buildStructuredFacts(raw.rawText, raw.capturedDate, ocrText)
+            buildStructuredFacts(raw.text, raw.capturedDate, ocrText)
         }
 
         val spaces = listSpaces()
@@ -195,7 +196,7 @@ class KistRepository(
             llmEnricher?.enrich(
                 LlmEnrichmentInput(
                     kind = raw.kind,
-                    rawText = raw.rawText,
+                    rawText = raw.text,
                     capturedDate = raw.capturedDate,
                     ocrText = ocrText,
                     structuredFacts = structuredFacts.takeIf { raw.kind == MemoryKind.RECEIPT },
@@ -210,7 +211,7 @@ class KistRepository(
         // An LLM-only pass that produced nothing would just rewrite identical deterministic rows.
         if (llmOnly && llm == null) return false
 
-        val combinedText = listOfNotNull(raw.rawText, ocrText, llm?.caption, raw.exifLocation).joinToString(" ")
+        val combinedText = listOfNotNull(raw.text, ocrText, llm?.caption, raw.exifLocation).joinToString(" ")
         val llmSpaceId = llm?.spaceCode?.let { code -> spaces.firstOrNull { it.code == code }?.id }
         val spaceId = when {
             isLocked -> current.derived.spaceId
@@ -218,15 +219,15 @@ class KistRepository(
             else -> spaceClassifier.classifySpaceId(combinedText, raw.kind, spaces, inboxId)
         }
         val assignedSpace = spaces.firstOrNull { it.id == spaceId }
-        val tags = (structuralTags(raw.kind, assignedSpace) + llm?.tags.orEmpty()).distinct()
+        val tags = (SpaceTagging.structuralTags(raw.kind, assignedSpace) + llm?.tags.orEmpty()).distinct()
         val deterministicSummary = if (raw.kind == MemoryKind.RECEIPT && !ocrText.isNullOrBlank()) {
-            if (raw.rawText.equals("Captured receipt", ignoreCase = true)) {
+            if (raw.text.equals("Captured receipt", ignoreCase = true)) {
                 structuredFacts
             } else {
-                "${raw.rawText} · $structuredFacts"
+                "${raw.text} · $structuredFacts"
             }
         } else {
-            buildSummary(raw.rawText, ocrText)
+            buildSummary(raw.text, ocrText)
         }
         val summary = llm?.let { aiSummary(it) } ?: deterministicSummary
         val status = when {
@@ -238,7 +239,7 @@ class KistRepository(
             .joinToString(MODEL_ID_SEPARATOR)
 
         val vectorInput = listOfNotNull(
-            raw.rawText,
+            raw.text,
             llm?.caption,
             ocrText,
             summary,
@@ -278,7 +279,7 @@ class KistRepository(
             upsertFtsRow(
                 db = db,
                 memoryId = memoryId,
-                rawText = raw.rawText,
+                rawText = raw.text,
                 ocrText = ocrText.orEmpty(),
                 summary = summary.orEmpty(),
                 structuredFacts = structuredFacts.orEmpty(),
@@ -330,7 +331,7 @@ class KistRepository(
     ): MemoryRecord? = withContext(ioDispatcher) {
         val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withContext null
         val targetSpace = listSpaces().firstOrNull { it.id == spaceId } ?: return@withContext null
-        val tags = structuralTags(current.raw.kind, targetSpace)
+        val tags = SpaceTagging.retag(current.derived.tags, current.raw.kind, current.space, targetSpace)
         val nowIso = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
 
         val db = dbHelper.writableDatabase
@@ -350,7 +351,7 @@ class KistRepository(
             upsertFtsRow(
                 db = db,
                 memoryId = memoryId,
-                rawText = current.raw.rawText,
+                rawText = current.raw.text,
                 ocrText = current.derived.ocrText.orEmpty(),
                 summary = current.derived.summary.orEmpty(),
                 structuredFacts = current.derived.structuredFacts.orEmpty(),
@@ -362,6 +363,130 @@ class KistRepository(
             db.endTransaction()
         }
         getRecordsByIds(listOf(memoryId)).firstOrNull()
+    }
+
+    /**
+     * Stores a user edit of [memoryId]'s text in `memory_user_edits` (never touching `raw_memories`) and
+     * rebuilds its derived rows from the new text. Text equal to the original capture, or blank text,
+     * removes the edit and reverts to the original. Callers may follow up with [enrichMemoryWithLlm].
+     */
+    suspend fun editMemoryText(memoryId: Long, newText: String): MemoryRecord? = withContext(ioDispatcher) {
+        enrichmentMutex.withLock {
+            val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
+            val clean = newText.trim()
+            val db = dbHelper.writableDatabase
+            val idArg = arrayOf(memoryId.toString())
+            if (clean.isEmpty() || clean == current.raw.rawText) {
+                db.delete("memory_user_edits", "memory_id = ?", idArg)
+            } else {
+                db.replaceOrThrow("memory_user_edits", null, ContentValues().apply {
+                    put("memory_id", memoryId)
+                    put("edited_text", clean)
+                    put("edited_at_iso", LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
+                })
+            }
+            // OCR depends only on the image, so reuse stored OCR unless the first pass never ran.
+            val ocrNeverRan = current.derived.status == EnrichmentStatus.PENDING
+            enrichMemoryLocked(memoryId, runOcr = ocrNeverRan, runLlm = false)
+            getRecordsByIds(listOf(memoryId)).firstOrNull()
+        }
+    }
+
+    /**
+     * Permanently deletes [memoryId] at the user's request: the raw row (cascading to user edits, derived
+     * enrichments and vectors), its FTS row, and its vault media copy.
+     */
+    suspend fun deleteMemory(memoryId: Long): Boolean = withContext(ioDispatcher) {
+        enrichmentMutex.withLock {
+            val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock false
+            val db = dbHelper.writableDatabase
+            val idArg = arrayOf(memoryId.toString())
+            db.beginTransaction()
+            try {
+                db.delete("memory_fts", "memory_id = ?", idArg)
+                db.delete("raw_memories", "id = ?", idArg)
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            mediaManager.deleteMediaFile(current.raw.mediaRelPath)
+            true
+        }
+    }
+
+    /** Renames / re-describes / re-colors [spaceId]. The Space `code` (and so its `#tag`) stays stable. */
+    suspend fun updateSpace(
+        spaceId: Long,
+        name: String,
+        description: String,
+        colorHex: Long
+    ): Space? = withContext(ioDispatcher) {
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Space name cannot be empty" }
+        val cleanDesc = description.trim()
+        val updated = dbHelper.writableDatabase.update(
+            "spaces",
+            ContentValues().apply {
+                put("name", cleanName)
+                put("description", cleanDesc)
+                put("color_hex", colorHex)
+            },
+            "id = ?",
+            arrayOf(spaceId.toString())
+        )
+        if (updated == 0) null else listSpaces().firstOrNull { it.id == spaceId }
+    }
+
+    /**
+     * Deletes a user Space after moving its memories back to Inbox. Moved memories are unlocked so later
+     * enrichment may route them again; their non-Space tags are kept. The Inbox itself cannot be deleted.
+     * Returns the number of memories moved, or `null` when the Space is missing or is the Inbox.
+     */
+    suspend fun deleteSpace(spaceId: Long): Int? = withContext(ioDispatcher) {
+        enrichmentMutex.withLock {
+            val spaces = listSpaces()
+            val target = spaces.firstOrNull { it.id == spaceId } ?: return@withLock null
+            val inboxId = resolveInboxId(spaces)
+            if (target.id == inboxId || target.code == SpaceTagging.INBOX_CODE) return@withLock null
+            val inbox = spaces.firstOrNull { it.id == inboxId }
+            val affected = queryOrderedRecords(spaceId)
+            val nowIso = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+
+            val db = dbHelper.writableDatabase
+            db.beginTransaction()
+            try {
+                affected.forEach { record ->
+                    val tags = SpaceTagging.retag(record.derived.tags, record.raw.kind, target, inbox)
+                    db.update(
+                        "derived_enrichments",
+                        ContentValues().apply {
+                            put("space_id", inboxId)
+                            put("space_user_locked", 0)
+                            put("tags_json", JSONArray(tags).toString())
+                            put("updated_at_iso", nowIso)
+                        },
+                        "memory_id = ?",
+                        arrayOf(record.raw.id.toString())
+                    )
+                    upsertFtsRow(
+                        db = db,
+                        memoryId = record.raw.id,
+                        rawText = record.raw.text,
+                        ocrText = record.derived.ocrText.orEmpty(),
+                        summary = record.derived.summary.orEmpty(),
+                        structuredFacts = record.derived.structuredFacts.orEmpty(),
+                        tags = tags.joinToString(" "),
+                        exifLocation = record.raw.exifLocation.orEmpty()
+                    )
+                }
+                // chat_space_scopes rows cascade with the Space.
+                db.delete("spaces", "id = ?", arrayOf(spaceId.toString()))
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            affected.size
+        }
     }
 
     /** Rebuilds all derived metadata, vector BLOBs, and FTS4 rows from immutable raw records. */
@@ -563,7 +688,7 @@ class KistRepository(
         }
 
     private fun resolveInboxId(spaces: List<Space>): Long =
-        spaces.firstOrNull { it.code == "INBOX" }?.id ?: DefaultSpaces.Inbox.id
+        spaces.firstOrNull { it.code == SpaceTagging.INBOX_CODE }?.id ?: DefaultSpaces.Inbox.id
 
     private fun generateUniqueSpaceCode(name: String, existingCodes: Set<String>): String {
         val base = name.uppercase()
@@ -603,7 +728,9 @@ class KistRepository(
             capturedAtIso = c.getString(4),
             capturedDate = c.getString(5),
             capturedTime = c.getString(6),
-            exifLocation = c.getString(7)
+            exifLocation = c.getString(7),
+            editedText = c.getString(22),
+            editedAtIso = c.getString(23)
         )
         val tags = parseTagsJson(c.getString(13))
         val derived = DerivedEnrichment(
@@ -659,16 +786,6 @@ class KistRepository(
         })
     }
 
-    private fun structuralTags(kind: MemoryKind, space: Space?): List<String> {
-        val tags = linkedSetOf<String>()
-        if (kind == MemoryKind.RECEIPT) tags += "#receipt"
-        if (kind == MemoryKind.PHOTO) tags += "#photo"
-        if (space != null && space.code != "INBOX") {
-            tags += "#${space.code.lowercase()}"
-        }
-        return tags.toList()
-    }
-
     private fun buildStructuredFacts(rawText: String, capturedDate: String, ocrText: String?): String {
         val dates = DateMath.extractIsoDates("$rawText ${ocrText.orEmpty()}")
         val dateAnchor = dates.firstOrNull()?.toString() ?: capturedDate
@@ -706,10 +823,12 @@ class KistRepository(
                 r.captured_at_iso, r.captured_date, r.captured_time, r.exif_location,
                 d.space_id, d.space_user_locked, d.ocr_text, d.summary, d.structured_facts,
                 d.tags_json, d.pipeline_version, d.model_id, d.status,
-                s.id, s.code, s.name, s.description, s.color_hex
+                s.id, s.code, s.name, s.description, s.color_hex,
+                e.edited_text, e.edited_at_iso
             FROM raw_memories r
             JOIN derived_enrichments d ON d.memory_id = r.id
             JOIN spaces s ON s.id = d.space_id
+            LEFT JOIN memory_user_edits e ON e.memory_id = r.id
         """.trimIndent()
     }
 }

@@ -57,6 +57,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   - [docs/decisions/0005-onnx-runtime-and-embeddinggemma.md](docs/decisions/0005-onnx-runtime-and-embeddinggemma.md)
   - [docs/decisions/0006-paddleocr-mobile-onnx-and-receipt-extraction.md](docs/decisions/0006-paddleocr-mobile-onnx-and-receipt-extraction.md)
   - [docs/decisions/0007-litert-lm-gemma4-local-vlm.md](docs/decisions/0007-litert-lm-gemma4-local-vlm.md)
+  - [docs/decisions/0008-user-edit-overlay-and-deletion.md](docs/decisions/0008-user-edit-overlay-and-deletion.md)
 - **Specs & Design:**
   - [docs/spec/roadmap.md](docs/spec/roadmap.md) *(Active Milestones & Next Tasks)*
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*
