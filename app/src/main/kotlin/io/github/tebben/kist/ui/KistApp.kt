@@ -1,0 +1,305 @@
+package io.github.tebben.kist.ui
+
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.tebben.kist.KistContainer
+import io.github.tebben.kist.SharedIntakePayload
+import io.github.tebben.kist.core.model.AskResult
+import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.Space
+import io.github.tebben.kist.core.model.VaultStats
+import io.github.tebben.kist.ui.ask.AskScreen
+import io.github.tebben.kist.ui.components.AskGlyph
+import io.github.tebben.kist.ui.components.MemoryInspectorSheet
+import io.github.tebben.kist.ui.components.StreamGlyph
+import io.github.tebben.kist.ui.components.VaultGlyph
+import io.github.tebben.kist.ui.engine.LocalEngineSheet
+import io.github.tebben.kist.ui.stream.StreamScreen
+import io.github.tebben.kist.ui.theme.LocalKistColors
+import io.github.tebben.kist.ui.vault.VaultScreen
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+enum class KistTab(val label: String) {
+    STREAM("Stream"),
+    VAULT("Vault"),
+    ASK("Ask")
+}
+
+@Composable
+fun KistApp(
+    container: KistContainer,
+    sharedIntake: SharedIntakePayload?,
+    onConsumeSharedIntake: () -> Unit
+) {
+    val colors = LocalKistColors.current
+    val scope = rememberCoroutineScope()
+
+    var activeTab by remember { mutableStateOf(KistTab.STREAM) }
+    var spaces by remember { mutableStateOf<List<Space>>(emptyList()) }
+    var streamMemories by remember { mutableStateOf<List<MemoryRecord>>(emptyList()) }
+    var vaultMemories by remember { mutableStateOf<List<MemoryRecord>>(emptyList()) }
+    var vaultStats by remember { mutableStateOf(VaultStats(0, 0L, 1, 256)) }
+
+    var draftText by remember { mutableStateOf("") }
+    var draftMediaUri by remember { mutableStateOf<Uri?>(null) }
+    var draftKind by remember { mutableStateOf(MemoryKind.FACT) }
+
+    var vaultSearchQuery by remember { mutableStateOf("") }
+    var vaultSelectedSpaceId by remember { mutableStateOf<Long?>(null) }
+
+    var askScopeSpace by remember { mutableStateOf<Space?>(null) }
+    var askQueryText by remember { mutableStateOf("") }
+    var askResults by remember { mutableStateOf<List<AskResult>>(emptyList()) }
+    var isQuerying by remember { mutableStateOf(false) }
+
+    var showEngineSheet by remember { mutableStateOf(false) }
+    var isReindexing by remember { mutableStateOf(false) }
+    var inspectedMemory by remember { mutableStateOf<MemoryRecord?>(null) }
+
+    suspend fun refreshVaultData() {
+        spaces = container.repository.listSpaces()
+        streamMemories = container.repository.listMemories()
+        vaultMemories = container.repository.listMemories(vaultSearchQuery, vaultSelectedSpaceId)
+        vaultStats = container.repository.getVaultStats()
+    }
+
+    LaunchedEffect(Unit) {
+        refreshVaultData()
+    }
+
+    LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId) {
+        vaultMemories = container.repository.listMemories(vaultSearchQuery, vaultSelectedSpaceId)
+    }
+
+    LaunchedEffect(sharedIntake?.id) {
+        if (sharedIntake != null) {
+            activeTab = KistTab.STREAM
+            if (!sharedIntake.text.isNullOrBlank()) {
+                draftText = sharedIntake.text
+            }
+            if (sharedIntake.imageUri != null) {
+                draftMediaUri = sharedIntake.imageUri
+                draftKind = MemoryKind.PHOTO
+            }
+            onConsumeSharedIntake()
+        }
+    }
+
+    Scaffold(
+        containerColor = colors.canvas,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.card)
+                    .navigationBarsPadding()
+            ) {
+                HorizontalDivider(thickness = 1.dp, color = colors.border)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    KistTab.entries.forEach { tab ->
+                        val selected = tab == activeTab
+                        val tint = if (selected) colors.signal else colors.muted
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(54.dp)
+                                .clickable { activeTab = tab },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            when (tab) {
+                                KistTab.STREAM -> StreamGlyph(color = tint, size = 18.dp)
+                                KistTab.VAULT -> VaultGlyph(color = tint, size = 18.dp)
+                                KistTab.ASK -> AskGlyph(color = tint, size = 18.dp)
+                            }
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tint,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        // Reserve bottomBar height, consume it from window insets, then apply imePadding()
+        // so composers lift flush above the soft keyboard on edge-to-edge Android devices.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(bottom = innerPadding.calculateBottomPadding())
+                .consumeWindowInsets(innerPadding)
+                .imePadding()
+        ) {
+            when (activeTab) {
+                KistTab.STREAM -> StreamScreen(
+                    memories = streamMemories,
+                    draftText = draftText,
+                    draftMediaUri = draftMediaUri,
+                    draftKind = draftKind,
+                    onDraftTextChange = { draftText = it },
+                    onDraftMediaChange = { uri, kind ->
+                        draftMediaUri = uri
+                        draftKind = kind
+                    },
+                    onDraftKindChange = { draftKind = it },
+                    onSubmitCapture = {
+                        val textSnapshot = draftText
+                        val uriSnapshot = draftMediaUri
+                        val kindSnapshot = draftKind
+                        draftText = ""
+                        draftMediaUri = null
+                        draftKind = MemoryKind.FACT
+                        scope.launch {
+                            val inserted = container.repository.captureQuickMemory(
+                                kind = kindSnapshot,
+                                rawText = textSnapshot,
+                                mediaUri = uriSnapshot,
+                                scheduleAsyncEnrichment = true
+                            )
+                            refreshVaultData()
+                            container.repository.enrichMemory(inserted.raw.id)
+                            refreshVaultData()
+                        }
+                    },
+                    onSelectMemory = { inspectedMemory = it },
+                    onOpenEngine = { showEngineSheet = true },
+                    resolveMediaFile = container::resolveMediaFile
+                )
+
+                KistTab.VAULT -> VaultScreen(
+                    memories = vaultMemories,
+                    spaces = spaces,
+                    searchQuery = vaultSearchQuery,
+                    selectedSpaceId = vaultSelectedSpaceId,
+                    onSearchQueryChange = { vaultSearchQuery = it },
+                    onSelectSpace = { vaultSelectedSpaceId = it },
+                    onCreateSpace = { name, description, colorHex ->
+                        scope.launch {
+                            val created = container.repository.createSpace(name, description, colorHex)
+                            refreshVaultData()
+                            vaultSelectedSpaceId = created.id
+                        }
+                    },
+                    onSelectMemory = { inspectedMemory = it },
+                    onOpenEngine = { showEngineSheet = true },
+                    resolveMediaFile = container::resolveMediaFile
+                )
+
+                KistTab.ASK -> AskScreen(
+                    answers = askResults,
+                    spaces = spaces,
+                    selectedScopeSpace = askScopeSpace,
+                    queryText = askQueryText,
+                    isQuerying = isQuerying,
+                    onQueryTextChange = { askQueryText = it },
+                    onSelectScope = { askScopeSpace = it },
+                    onSubmitQuery = { question ->
+                        val trimmed = question.trim()
+                        if (trimmed.isNotEmpty() && !isQuerying) {
+                            askQueryText = ""
+                            isQuerying = true
+                            scope.launch {
+                                val res = container.recallPipeline.ask(
+                                    question = trimmed,
+                                    today = LocalDate.now(),
+                                    spaceId = askScopeSpace?.id
+                                )
+                                askResults = askResults + res
+                                isQuerying = false
+                            }
+                        }
+                    },
+                    onClickCitation = { memoryId ->
+                        scope.launch {
+                            inspectedMemory = container.repository.getRecordsByIds(listOf(memoryId)).firstOrNull()
+                        }
+                    },
+                    resolveMediaFile = container::resolveMediaFile
+                )
+            }
+        }
+    }
+
+    if (showEngineSheet) {
+        LocalEngineSheet(
+            models = container.modelCatalog,
+            stats = vaultStats,
+            isReindexing = isReindexing,
+            onReindexVault = {
+                if (!isReindexing) {
+                    isReindexing = true
+                    scope.launch {
+                        container.repository.reindexAll()
+                        refreshVaultData()
+                        isReindexing = false
+                    }
+                }
+            },
+            onDismiss = { showEngineSheet = false }
+        )
+    }
+
+    inspectedMemory?.let { record ->
+        MemoryInspectorSheet(
+            record = record,
+            spaces = spaces,
+            mediaFile = container.resolveMediaFile(record.raw.mediaRelPath),
+            onAssignSpace = { spaceId ->
+                scope.launch {
+                    val updated = container.repository.assignMemorySpace(
+                        memoryId = record.raw.id,
+                        spaceId = spaceId,
+                        lockByUser = true
+                    )
+                    if (updated != null) {
+                        inspectedMemory = updated
+                    }
+                    refreshVaultData()
+                }
+            },
+            onDismiss = { inspectedMemory = null }
+        )
+    }
+}

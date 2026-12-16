@@ -1,0 +1,54 @@
+# Kist Implementation Roadmap
+
+**Reference Hardware:** Google Pixel 8 Pro (12 GB RAM, Tensor G3, `arm64-v8a`)  
+**How to use this file in a new session:** Point the agent to `docs/spec/roadmap.md`, pick the next unchecked item, and check off tasks here as milestones ship. Always record an ADR in `docs/decisions/` before adding new external dependencies.
+
+---
+
+## Milestone 1 — Foundation *(Complete)*
+
+- [x] Multi-module Gradle project (`:core:model`, `:core:engine`, `:core:data`, `:app`) on `AGP 8.13.2`, `Kotlin 2.3.0`, `Compose BOM 2026.03.01`
+- [x] Cross-tool agent documentation (`AGENTS.md`, `CLAUDE.md`, `docs/{rules,decisions,spec,design}/`, `.agents/skills/`)
+- [x] Pure JVM core: domain models, `DateMath`, `EuropeanFormat`, `HybridRanker` (cosine + RRF), `QueryTokenizer`, `SpaceClassifier`, `CitationParser`, `GroundedPromptBuilder`, `HybridRecallPipeline`
+- [x] SQLite v2 (`KistDatabaseHelper`): immutable `raw_memories`, rebuildable `derived_enrichments`, `memory_vectors`, built-in `FTS4` (`memory_fts`), `spaces` + `chat_space_scopes`, `ExifContextReader`, `MediaStoreManager`, `EnrichmentWorker`
+- [x] **Field Index** Jetpack Compose UI: Matte Stone & Anodized Graphite + Signal Orange, uniform `1.dp` hairline borders, 3-tab nav (`Stream`, `Vault`, `Ask`), top-bar hardware pill opening **Local Engine**, Spotlight Answer Cards, Memory Inspector sheet, `+ SPACE` creation & manual Space assignment, `ACTION_SEND` Share Sheet intake, IME keyboard fix
+- [x] JVM test suites passing (`DateMathTest`, `HybridRankerTest`, `CitationParserTest`, `CanonicalRecallEvalTest`, `SpaceClassifierTest`) & debug APK verified
+
+### Currently Stubbed (Milestone 1 Fallbacks in `core/engine/.../StubEngines.kt`)
+
+- `LocalHeuristicEmbeddingEngine` (256-dim deterministic hash/ngram fallback)
+- `StubLlmEngine` (extractive grounded prompt responder)
+- `StubOcrEngine` (no-op OCR placeholder)
+
+---
+
+## Milestone 2 — Real On-Device FOSS Inference (Pixel 8 Pro)
+
+- [ ] **2.1 Model Storage & Lifecycle Manager (`Local Engine`)**
+  - Implement `ModelLifecycleManager` with explicit `unload()` on idle timeout and Android `onTrimMemory` so heavy VLMs and OCR weights do not trigger LMK kills.
+  - Add SAF file import/sideloading (`.litertlm`, `.onnx`) in **Local Engine** plus explicit user-triggered download from Hugging Face with SHA-256 verification and `INTERNET` permission added only when download UI lands.
+- [ ] **2.2 Real Embeddings (`EmbeddingGemma 300M`)**
+  - Implement `EmbeddingEngine` backed by `EmbeddingGemma 300M` (256-dim Matryoshka truncation, task prompt prefixes for document vs. query).
+  - Verify **Re-index vault** upgrades `memory_vectors` seamlessly with `model_id` tracking.
+- [ ] **2.3 Real Receipt OCR (`PaddleOCR Mobile`)**
+  - Implement `OcrEngine` using `onnxruntime-android` / NCNN (`PaddleOCR Mobile`, Apache 2.0) after recording an ADR for the runtime dependency.
+  - Extract verbatim store names, model/serial numbers, ISO dates, and totals into `derived_enrichments.ocr_text` + `structured_facts`.
+- [ ] **2.4 Real Local VLM & Grounded Synthesis (`LiteRT-LM` + `Gemma 4 E2B / E4B`)**
+  - Implement `LlmEngine` using `com.google.ai.edge.litertlm:litertlm-android` (Apache 2.0, GPU/CPU backend) after recording an ADR.
+  - Wire grounded single-pass **Ask** synthesis (`GroundedPromptBuilder`), photo visual captioning (`describeImage`), structured tag/summary extraction, and optional LLM-backed `SpaceClassifier`.
+
+---
+
+## Milestone 3 — Daily Usability & Polish
+
+- [ ] **3.1 Memory & Space Editing:** Edit/delete memories (preserving raw/derived separation), edit Space name/description/color, and delete Spaces (safely moving affected items back to `Inbox`).
+- [ ] **3.2 Full-Screen Media Viewer:** Pinch-to-zoom full-resolution viewer when tapping photo or receipt thumbnails in cards and `MemoryInspectorSheet`.
+- [ ] **3.3 Home Screen Quick-Capture Widget:** Lightweight `AppWidgetProvider` / `Glance` widget launching directly into Stream composer or camera capture.
+- [ ] **3.4 Enrichment Queue Controls:** Toggle in **Local Engine** to restrict heavy VLM enrichment to charging/idle constraints in `WorkManager`, plus a manual **Enrich pending** trigger.
+
+---
+
+## Milestone 4 — Post-v1 Scope
+
+- [ ] **4.1 Scoped Chats:** Multi-conversation Ask threads wired to `chat_space_scopes` so each thread can restrict retrieval to selected Spaces.
+- [ ] **4.2 One-Way Encrypted Backup Export:** Export `kist.db` + `media/` into a single encrypted archive via Android SAF for one-way backup (e.g., Proton Drive).

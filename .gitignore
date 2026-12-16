@@ -1,0 +1,33 @@
+# Gradle & Build
+.gradle/
+build/
+**/build/
+*.apk
+*.ap_
+*.aab
+*.dex
+
+# Local SDK / Machine Config
+local.properties
+
+# Android Studio / IntelliJ
+*.iml
+.idea/
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# On-Device Model Weights (never commit large binary weights)
+*.litertlm
+*.tflite
+*.task
+*.onnx
+*.gguf
+*.bin
+models/
+
+# OS / Scratch
+.DS_Store
+*~
+*.swp

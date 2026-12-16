@@ -1,0 +1,35 @@
+# Product Spec — Kist v1
+
+## Goal
+
+Give one primary user (Pixel 8 Pro) a zero-friction, 100% local pocket archive for **quick facts, dining/travel memories, receipts, and photos** that answers natural-language recall questions with verifiable links back to raw evidence.
+
+---
+
+## Core v1 Capabilities
+
+1. **Instant Capture (`Stream`):**
+   - Quick composer bar pinned at thumb reach: text note + Camera capture + Gallery image/receipt picker + Send.
+   - Android Share Sheet target (`ACTION_SEND` for `text/plain` and `image/*`) pre-fills or captures content straight into Kist.
+   - Saving writes to `raw_memories` + `filesDir/media/` in `< 100 ms` and schedules `WorkManager` enrichment (`EnrichmentWorker`) asynchronously.
+2. **Enrichment & Indexing (`WorkManager` + `:core:engine`):**
+   - Extracts EXIF capture timestamp (`YYYY-MM-DD HH:mm`) and optional GPS context on photos.
+   - Runs `OcrEngine` on receipt/document images to capture verbatim model numbers, totals, and store names.
+   - Generates concise summaries, tags, space routing (`Travel & Food`, `Home & Gear`, `Family`, `Ideas`), and `256`-dim embeddings (`EmbeddingEngine`).
+3. **Archive & Hybrid Search (`Vault`):**
+   - Instant `FTS + VEC` search box + Space filter chips (`ALL`, `TRAVEL`, `HOME`, `FAMILY`, `IDEAS`).
+   - Tapping any memory opens the **Raw vs. Derived Inspector Sheet**.
+4. **Grounded Recall (`Ask`):**
+   - Optional Space scope selector (`ALL SPACES` or single space).
+   - Runs `HybridRecallPipeline` (FTS4 + Vector RRF + deterministic `DateMath`), outputs concise Spotlight Answer Cards with `[MEM·XXX]` stamps and tappable Evidence Cards (`↗`).
+5. **Local Engine Sheet (`● LOCAL · GEMMA 4` top-bar pill):**
+   - Shows model catalog & load state (`Gemma 4 E2B`, `Gemma 4 E4B`, `EmbeddingGemma 300M`, `PaddleOCR Mobile`), vault storage metrics, and **Re-index vault**.
+
+---
+
+## Explicit v1 Exclusions (Out of Scope)
+
+- Hold-to-talk / voice notes / microphone UI.
+- Cloud backup or 2-way sync (e.g., Proton Drive export waits for post-v1).
+- Multi-user accounts or cloud fallback inference.
+- Large multi-hundred-page PDF ingestion workflows.

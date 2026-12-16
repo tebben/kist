@@ -1,0 +1,61 @@
+# AGENTS.md — Kist Project Constitution
+
+**Project:** `Kist` (`io.github.tebben.kist`) — 100% local, FOSS Android personal memory archive  
+**Primary Reference Hardware:** Google Pixel 8 Pro (12 GB RAM, Tensor G3, `arm64-v8a`)  
+**Tooling Compatibility:** Canonical project instructions for Antigravity, GitHub Copilot, and Claude Code (imported via `CLAUDE.md`).
+
+---
+
+## Build, Test & Verify Commands
+
+Gradle `8.14.3` / AGP `8.13.2` requires **JDK 21** (do not use system OpenJDK 27):
+
+```bash
+# Unit & golden RAG recall eval tests (fast JVM)
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :core:model:test :core:engine:test
+
+# Full debug APK build
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:assembleDebug
+
+# Install on Pixel 8 Pro
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+---
+
+## Module Map
+
+- `core/model` — Pure Kotlin/JVM domain models, `DateMath`, `HybridRanker` (RRF + cosine), `EuropeanFormat`. **Zero Android SDK imports.**
+- `core/engine` — Pure Kotlin/JVM inference contracts (`LlmEngine`, `EmbeddingEngine`, `OcrEngine`, `ModelLifecycleManager`), `GroundedPromptBuilder`, `CitationParser`, `HybridRecallPipeline`, and deterministic test/fallback stubs. **Zero Android SDK imports.**
+- `core/data` — Android SQLite (`KistDatabaseHelper` + FTS4 + little-endian float BLOB vectors), `ExifContextReader`, `MediaStoreManager`, `KistRepository`, `EnrichmentWorker`.
+- `app` — Jetpack Compose **Field Index** UI, `KistContainer` manual DI, `MainActivity` (including Android Share Sheet `ACTION_SEND` intake).
+
+---
+
+## Non-Negotiable Invariants
+
+1. **Pure FOSS & Offline Only:** Never add `com.google.android.gms.*`, Google ML Kit, Firebase, closed-source SDK blobs, or cloud LLM calls.
+2. **Immutable Raw vs. Re-indexable Derived:** Never overwrite `raw_memories` or user edits during OCR/AI enrichment; derived tables (`derived_enrichments`, `memory_vectors`) carry `pipeline_version` and `model_id` and must stay safely rebuildable.
+3. **Minimal Dependencies:** Do not add Hilt/Dagger, Room/KSP, `material-icons-extended`, AppCompat, or XML Material unless backed by a new ADR in `docs/decisions/`.
+4. **Field Index UI & v1 Scope:** Uniform `1.dp` hairline borders (**no colored left-border stripes**), 3-tab bottom bar (`Stream`, `Vault`, `Ask`) + top-bar hardware pill (`Local Engine` sheet), Spotlight Answer Cards (no chat bubbles), **no voice/microphone buttons**, **no cloud backup/sync UI**, European/metric formats (`YYYY-MM-DD`, `HH:mm`, decimal comma).
+
+---
+
+## Documentation & Skills Index
+
+- **Rules (Mandatory):**
+  - [docs/rules/architecture-and-code-quality.md](docs/rules/architecture-and-code-quality.md)
+  - [docs/rules/foss-and-offline-invariants.md](docs/rules/foss-and-offline-invariants.md)
+  - [docs/rules/ui-field-index.md](docs/rules/ui-field-index.md)
+- **Architecture Decisions (ADRs):**
+  - [docs/decisions/0001-pure-foss-kotlin-stack.md](docs/decisions/0001-pure-foss-kotlin-stack.md)
+  - [docs/decisions/0002-immutable-raw-vs-derived-storage.md](docs/decisions/0002-immutable-raw-vs-derived-storage.md)
+  - [docs/decisions/0003-field-index-ux-and-hybrid-rag.md](docs/decisions/0003-field-index-ux-and-hybrid-rag.md)
+- **Specs & Design:**
+  - [docs/spec/roadmap.md](docs/spec/roadmap.md) *(Active Milestones & Next Tasks)*
+  - [docs/spec/product-v1.md](docs/spec/product-v1.md)
+  - [docs/spec/data-model.md](docs/spec/data-model.md)
+  - [docs/spec/hybrid-rag-pipeline.md](docs/spec/hybrid-rag-pipeline.md)
+  - [docs/design/field-index.md](docs/design/field-index.md)
+- **Agent Skills (`.agents/skills/`):**
+  - `build-and-verify`, `rag-eval`, `record-adr`, `schema-migration`

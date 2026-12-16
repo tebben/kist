@@ -1,0 +1,54 @@
+package io.github.tebben.kist.core.engine
+
+import io.github.tebben.kist.core.model.DerivedEnrichment
+import io.github.tebben.kist.core.model.EnrichmentStatus
+import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.RawMemory
+import io.github.tebben.kist.core.model.Space
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class CitationParserTest {
+
+    private val travelSpace = Space(id = 10L, code = "TRAVEL", name = "Travel & Food", colorHex = 0xFFE84C1EL)
+
+    @Test
+    fun `extracts ordered unique memory citations and maps to candidate cards`() {
+        val candidates = listOf(
+            sampleRecord(14, "MEM·014", "Da Michele · Napoli, IT"),
+            sampleRecord(8, "MEM·008", "mom_dob: 1964-05-12")
+        )
+        val answer = "You had spaghetti alle vongole at Da Michele [MEM·014] after checking [MEM·008] and [MEM·014]."
+
+        assertEquals(listOf(14L, 8L), CitationParser.extractCitedIds(answer))
+        val resolved = CitationParser.resolveCitations(answer, candidates)
+        assertEquals(listOf("MEM·014", "MEM·008"), resolved.map { it.memoryCode })
+    }
+
+    private fun sampleRecord(id: Long, code: String, facts: String): MemoryRecord = MemoryRecord(
+        raw = RawMemory(
+            id = id,
+            code = code,
+            kind = MemoryKind.FACT,
+            rawText = "Sample memory $id",
+            mediaRelPath = null,
+            capturedAtIso = "2026-07-14T20:15:00",
+            capturedDate = "2026-07-14",
+            capturedTime = "20:15",
+            exifLocation = null
+        ),
+        derived = DerivedEnrichment(
+            memoryId = id,
+            spaceId = travelSpace.id,
+            ocrText = null,
+            summary = null,
+            structuredFacts = facts,
+            tags = emptyList(),
+            pipelineVersion = 1,
+            modelId = "test",
+            status = EnrichmentStatus.INDEXED
+        ),
+        space = travelSpace
+    )
+}
