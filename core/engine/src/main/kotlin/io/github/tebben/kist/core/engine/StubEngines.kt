@@ -90,7 +90,11 @@ class StubLlmEngine(
         }
 
         val snippet = joinWithoutRepeats(listOf(rawLine, ocrLine, factsLine))
-        val dateSuffix = dateMatch?.let { " ($it)" }.orEmpty()
+        val question = prompt.substringAfterLast("Question:", "").substringBefore("\n").trim()
+        val dateSuffix = dateMatch
+            ?.takeIf { TimeQuestion.shouldAddCaptureDate(question, snippet) }
+            ?.let { " ($it)" }
+            .orEmpty()
         val cite = code?.let { " [$it]" }.orEmpty()
         return "$snippet$dateSuffix$cite".trim()
     }

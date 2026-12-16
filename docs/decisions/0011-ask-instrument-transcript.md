@@ -15,7 +15,8 @@ Ask renders a **transcript** of question/reply pairs, newest at the bottom, with
 2. **Reply panel (Kist):** full-width hairline card with a mono `KIST · <MODEL>` label and a 6.dp status LED (green = answered, orange blinking = working). Inside: grounded answer with `[MEM·XXX]` stamps, a `SOURCES · n` section of tappable evidence rows (`↗`), and a recessed footer with step timings and a `Q01` counter.
 3. **Inline progress:** while a question runs, the reply panel holds the live step timeline instead of a separate placeholder.
 4. **Composer:** `›` prompt glyph, field up to 4 lines, square orange send key. Still no microphone.
-5. **Empty state:** one panel explaining local recall plus three tappable example questions that fill the composer.
+5. **Few dates:** a question shows its `HH:mm` only when it starts a new burst (first, or 10+ min after the previous one). A memory's capture date appears in an answer or source row only for a time question ("when…", "wanneer…") about a memory with no date of its own, or to tell apart sources with the same title.
+6. **Empty state:** one panel explaining local recall plus three tappable example questions that fill the composer.
 
 Still out: rounded speech bubbles with tails, avatars, typing dots, and colored left-border stripes.
 

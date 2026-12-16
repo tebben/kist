@@ -1,7 +1,11 @@
 package io.github.tebben.kist.screenshots
 
+import android.app.Application
+import android.content.ComponentName
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.tebben.kist.core.engine.AskProgress
@@ -19,7 +23,9 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -29,10 +35,23 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w448dp-h997dp-normal-long-notround-any-xxhdpi-keyshidden-nonav")
+@Config(
+    sdk = [35],
+    qualifiers = "w448dp-h997dp-normal-long-notround-any-xxhdpi-keyshidden-nonav",
+    application = ScreenshotKistApplication::class
+)
 class AskChatScreenshotTest {
 
-    @get:Rule
+    // ui-test-manifest is debug-only, so register the host activity for the release unit-test variant too.
+    @get:Rule(order = 0)
+    val hostActivity = object : ExternalResource() {
+        override fun before() {
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        }
+    }
+
+    @get:Rule(order = 1)
     val composeRule = createComposeRule()
 
     @Test
@@ -113,7 +132,7 @@ class AskChatScreenshotTest {
             AnsweredAsk(
                 AskResult(
                     question = "When is the dentist?",
-                    answer = "Dentist appointment 2026-12-22 at 09:30, Dr. van Dijk, Stationsstraat 12 (2026-12-16) [MEM·002]",
+                    answer = "Dentist appointment 2026-12-22 at 09:30, Dr. van Dijk, Stationsstraat 12 [MEM·002]",
                     citations = listOf(cite(2, "Dentist appointment 2026-12-22 at 09:30, Dr. van Dijk", "2026-12-16")),
                     usedDateMath = false,
                     usedModelId = "extractive-local-stub"
