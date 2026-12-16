@@ -32,6 +32,10 @@ import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.ModelTransferProgress
+import io.github.tebben.kist.lock.AppLockState
+import io.github.tebben.kist.lock.LockScreen
+import io.github.tebben.kist.lock.LockTimeout
+import io.github.tebben.kist.ui.engine.AppLockCard
 import io.github.tebben.kist.ui.engine.ModelSpecCard
 import io.github.tebben.kist.ui.stream.StreamScreen
 import io.github.tebben.kist.ui.theme.KistSpacing
@@ -154,6 +158,48 @@ open class ComponentScreenshotTest {
         }
         ActivityScenario.launch(MainActivity::class.java).use { shot("12_stream_processing") }
     }
+
+    @Test
+    fun lockScreen() = render("13_lock_screen") {
+        LockScreen(state = lockState(locked = true), onUnlock = {}, onLeave = {})
+    }
+
+    @Test
+    fun lockScreenChecking() = render("14_lock_screen_checking") {
+        LockScreen(state = lockState(locked = true, authenticating = true), onUnlock = {}, onLeave = {})
+    }
+
+    @Test
+    fun appLockSettings() = render("15_app_lock_card") {
+        val colors = LocalKistColors.current
+        Column(
+            modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("SECURITY", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            AppLockCard(lockState(locked = false), isDevBuild = false, onSetEnabled = {}, onSetTimeout = {})
+            Text("NO SCREEN LOCK SET", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            AppLockCard(
+                lockState(locked = false, deviceSecure = false, enabled = false),
+                isDevBuild = true,
+                onSetEnabled = {},
+                onSetTimeout = {}
+            )
+        }
+    }
+
+    private fun lockState(
+        locked: Boolean,
+        authenticating: Boolean = false,
+        deviceSecure: Boolean = true,
+        enabled: Boolean = true
+    ) = AppLockState(
+        enabled = enabled,
+        timeout = LockTimeout.ONE_MINUTE,
+        deviceSecure = deviceSecure,
+        locked = locked,
+        authenticating = authenticating
+    )
 
     private fun model(
         name: String,

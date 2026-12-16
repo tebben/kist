@@ -41,6 +41,8 @@ android {
 
     buildFeatures {
         compose = true
+        // BuildConfig.DEBUG picks the App lock default (on in release "Kist", off in debug "Kist Dev").
+        buildConfig = true
     }
 
     testOptions {

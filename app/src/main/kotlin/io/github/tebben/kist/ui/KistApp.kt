@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.tebben.kist.BuildConfig
 import io.github.tebben.kist.KistContainer
 import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
 import io.github.tebben.kist.core.engine.HeavyQueueState
@@ -74,6 +76,8 @@ import io.github.tebben.kist.ui.components.LocalAiPassState
 import io.github.tebben.kist.ui.components.MemoryInspectorSheet
 import io.github.tebben.kist.ui.components.StreamGlyph
 import io.github.tebben.kist.ui.components.VaultGlyph
+import io.github.tebben.kist.ui.engine.AppLockCard
+import io.github.tebben.kist.ui.components.SectionHeader
 import io.github.tebben.kist.ui.engine.EnrichmentQueueUiState
 import io.github.tebben.kist.ui.engine.LocalEngineSheet
 import io.github.tebben.kist.ui.stream.StreamScreen
@@ -655,7 +659,22 @@ fun KistApp(
                 headerStyle = style
                 uiPrefs.edit().putString(KEY_HEADER_STYLE, style.name).apply()
             },
-            onDismiss = { showEngineSheet = false }
+            onDismiss = { showEngineSheet = false },
+            securitySection = {
+                val lockState by container.appLock.state.collectAsState()
+                SectionHeader(
+                    number = "08",
+                    title = "SECURITY",
+                    led = if (lockState.active) LocalKistColors.current.ledGreen else LocalKistColors.current.muted,
+                    tag = "APP LOCK"
+                )
+                AppLockCard(
+                    state = lockState,
+                    isDevBuild = BuildConfig.DEBUG,
+                    onSetEnabled = container.appLock::setEnabled,
+                    onSetTimeout = container.appLock::setTimeout
+                )
+            }
         )
     }
 

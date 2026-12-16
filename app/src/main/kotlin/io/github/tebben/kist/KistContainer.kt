@@ -29,6 +29,8 @@ import io.github.tebben.kist.core.engine.StubManagedModelRuntime
 import io.github.tebben.kist.core.engine.StubOcrEngine
 import io.github.tebben.kist.core.model.MemoryPressureLevel
 import io.github.tebben.kist.core.model.ModelRole
+import io.github.tebben.kist.lock.AppLock
+import io.github.tebben.kist.lock.DeviceAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -142,6 +144,13 @@ class KistContainer(context: Context) {
         repository = repository,
         isLlmAvailable = { llmEngine.hasSelectedPrimary },
         scope = appScope
+    )
+
+    /** Backlog "App Lock": on by default in the release "Kist", off in the debug "Kist Dev" so ADB testing stays easy. */
+    val appLock = AppLock(
+        prefs = appContext.getSharedPreferences(AppLock.PREFS_NAME, Context.MODE_PRIVATE),
+        defaultEnabled = !BuildConfig.DEBUG,
+        isDeviceSecure = { DeviceAuth.isDeviceSecure(appContext) }
     )
 
     val recallPipeline = HybridRecallPipeline(
