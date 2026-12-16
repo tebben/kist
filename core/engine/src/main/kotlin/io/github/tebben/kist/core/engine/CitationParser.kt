@@ -49,7 +49,7 @@ object CitationParser {
         return when {
             facts != null -> facts
             location != null -> "${record.space.name} · $location"
-            else -> record.raw.rawText.take(48)
+            else -> record.raw.text.take(48)
         }
     }
 }

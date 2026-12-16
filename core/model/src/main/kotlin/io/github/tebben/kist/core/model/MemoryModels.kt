@@ -27,8 +27,11 @@ data class Space(
 )
 
 /**
- * Immutable user-captured raw truth.
- * Background enrichment and model re-indexing must never overwrite these fields.
+ * Immutable user-captured raw truth plus an optional user-authored text overlay.
+ *
+ * [rawText] is the original capture and is never rewritten. [editedText] lives in the separate
+ * `memory_user_edits` table; it is written only by explicit user edits and never by enrichment or
+ * re-indexing. Everything that displays or indexes memory content should read [text].
  */
 data class RawMemory(
     val id: Long,
@@ -39,8 +42,15 @@ data class RawMemory(
     val capturedAtIso: String,
     val capturedDate: String,
     val capturedTime: String,
-    val exifLocation: String?
-)
+    val exifLocation: String?,
+    val editedText: String? = null,
+    val editedAtIso: String? = null
+) {
+    /** Current user-facing content: the latest user edit, otherwise the original capture. */
+    val text: String get() = editedText ?: rawText
+
+    val isEdited: Boolean get() = editedText != null
+}
 
 /** Re-indexable AI/OCR metadata derived from a [RawMemory]. */
 data class DerivedEnrichment(

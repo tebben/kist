@@ -52,6 +52,17 @@ class MediaStoreManager(private val context: Context) {
         return file.takeIf { it.exists() }
     }
 
+    /**
+     * Deletes the vault copy at [relPath]; only called for an explicit user deletion of its memory.
+     * Refuses paths that resolve outside `filesDir/media/`.
+     */
+    fun deleteMediaFile(relPath: String?): Boolean {
+        val file = resolveMediaFile(relPath) ?: return false
+        val root = mediaDir.canonicalFile
+        if (file.canonicalFile.parentFile != root) return false
+        return file.delete()
+    }
+
     fun totalVaultBytes(): Long {
         val dbBytes = context.getDatabasePath(KistDatabaseHelper.DATABASE_NAME).length()
         val mediaBytes = mediaDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }

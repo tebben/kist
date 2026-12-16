@@ -24,7 +24,8 @@ class GroundedSynthesisTest {
         rawText: String,
         status: EnrichmentStatus,
         summary: String? = null,
-        ocr: String? = null
+        ocr: String? = null,
+        editedText: String? = null
     ) = MemoryRecord(
         raw = RawMemory(
             id = id,
@@ -35,7 +36,8 @@ class GroundedSynthesisTest {
             capturedAtIso = "2026-07-14T20:15:00",
             capturedDate = "2026-07-14",
             capturedTime = "20:15",
-            exifLocation = "NAPOLI, IT"
+            exifLocation = "NAPOLI, IT",
+            editedText = editedText
         ),
         derived = DerivedEnrichment(
             memoryId = id,
@@ -62,6 +64,16 @@ class GroundedSynthesisTest {
         assertFalse(prompt.contains("AI summary: Ferry ticket"))
         val ocrLine = prompt.lines().single { it.startsWith("OCR: ") }
         assertEquals(GroundedPromptBuilder.MAX_OCR_CHARS_PER_RECORD, ocrLine.removePrefix("OCR: ").length)
+    }
+
+    @Test
+    fun `prompt grounds on the user edit instead of the original capture`() {
+        val edited = record(14, "Dinner at Da Mchele", EnrichmentStatus.INDEXED, editedText = "Dinner at Da Michele, Napoli")
+
+        val prompt = GroundedPromptBuilder.buildPrompt("Where did we eat?", today, listOf(edited))
+
+        assertTrue(prompt.contains("Raw: Dinner at Da Michele, Napoli"))
+        assertFalse(prompt.contains("Da Mchele"))
     }
 
     @Test
