@@ -145,4 +145,29 @@ class GroundedSynthesisTest {
         assertEquals(listOf(AskProgress.Retrieving, AskProgress.Generating(ModelCatalog.GEMMA_4_E2B_ID)), warm)
         assertEquals(1, warmUps)
     }
+
+    @Test
+    fun `ask keeps the archive spelling of names the model changed`() = runBlocking {
+        val rec = record(12, "Etentje met Marleen bij Da Michele", EnrichmentStatus.LLM_INDEXED, summary = "Dinner with Marlene.")
+        val source = object : MemorySearchSource {
+            override suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int) = listOf(12L)
+            override suspend fun scoreAllVectors(queryVector: FloatArray, spaceId: Long?, limit: Int) =
+                listOf(RankedHit(12L, 0.9))
+            override suspend fun getRecordsByIds(ids: List<Long>) = listOf(rec)
+        }
+        val llm = object : LlmEngine {
+            override val modelId = ModelCatalog.GEMMA_4_E4B_ID
+            override val isReady = true
+            override suspend fun generate(prompt: String, maxTokens: Int) =
+                "You had dinner with Marlene at Da Michele [MEM·012]."
+            override suspend fun describeImage(imagePath: String, prompt: String) = ""
+            override suspend fun unload() = Unit
+        }
+        val pipeline = HybridRecallPipeline(source, LocalHeuristicEmbeddingEngine(), llm)
+
+        val result = pipeline.ask("Where did I eat with Marleen?", today)
+
+        assertEquals("You had dinner with Marleen at Da Michele [MEM·012].", result.answer)
+        assertTrue(GroundedPromptBuilder.buildPrompt("q", today, listOf(rec)).contains(GroundedPromptBuilder.NAME_RULE))
+    }
 }
