@@ -51,6 +51,8 @@ import kotlinx.coroutines.flow.drop
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tebben.kist.BuildConfig
+import io.github.tebben.kist.ui.engine.CompareColumn
+import io.github.tebben.kist.ui.engine.SearchCompareCard
 import io.github.tebben.kist.KistContainer
 import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
 import io.github.tebben.kist.core.engine.HeavyQueueState
@@ -267,6 +269,7 @@ fun KistApp(
         ActivityResultContracts.OpenDocument()
     ) { uri -> container.backupController.onRestoreFilePicked(uri) }
     var isReindexing by remember { mutableStateOf(false) }
+    val vectorUpdate by container.vectorUpdate.collectAsState()
     var inspectedMemory by remember { mutableStateOf<MemoryRecord?>(null) }
     var viewerMemory by remember { mutableStateOf<MemoryRecord?>(null) }
     val context = LocalContext.current
@@ -800,6 +803,30 @@ fun KistApp(
             onSaveHfToken = { token -> container.modelManager.saveHfToken(token) },
             onClearHfToken = { container.modelManager.clearHfToken() },
             onReindexVault = ::startReindex,
+            vectorUpdateProgress = vectorUpdate,
+            onUpdateSearchVectors = container::updateSearchVectors,
+            searchCompareSection = if (BuildConfig.DEBUG) {
+                {
+                    var compareColumns by remember { mutableStateOf(emptyList<CompareColumn>()) }
+                    var compareRunning by remember { mutableStateOf(false) }
+                    SearchCompareCard(
+                        columns = compareColumns,
+                        isRunning = compareRunning,
+                        onCompare = { query ->
+                            compareRunning = true
+                            scope.launch {
+                                compareColumns = try {
+                                    container.searchCompare.run(query)
+                                } finally {
+                                    compareRunning = false
+                                }
+                            }
+                        }
+                    )
+                }
+            } else {
+                null
+            },
             headerStyle = headerStyle,
             onSelectHeaderStyle = { style ->
                 headerStyle = style

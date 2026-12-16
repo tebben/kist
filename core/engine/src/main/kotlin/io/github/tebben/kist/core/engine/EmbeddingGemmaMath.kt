@@ -74,3 +74,29 @@ object EmbeddingGemmaPostProcessor {
         return FloatArray(hiddenDim) { d -> (sum[d] / denom).toFloat() }
     }
 }
+
+/**
+ * Task prompts for EmbeddingGemma 2 (ADR 0015), from Google's LiteRT-LM embedding guide: trim the text, then
+ * prepend the task. They differ from version 1, so the two models' prompts must never be mixed. Images get no
+ * prompt; the vision encoder places them in the same space as these texts.
+ */
+object EmbeddingGemma2Prompts {
+    const val QUERY_PREFIX = "task: search query | text: "
+    const val DOCUMENT_PREFIX = "task: search result | text: "
+
+    fun formatQuery(query: String): String = "$QUERY_PREFIX${query.trim()}"
+
+    fun formatDocument(text: String): String = "$DOCUMENT_PREFIX${text.trim()}"
+
+    /**
+     * Keeps a document inside the model's input window without a tokenizer at hand. Cuts at a line or word break
+     * near [maxChars] so the last word is never half a token. [EmbeddingDocument] puts short, high-signal parts
+     * first, so what is cut is the tail of long OCR or PDF text.
+     */
+    fun clip(text: String, maxChars: Int): String {
+        if (text.length <= maxChars) return text
+        val window = text.substring(0, maxChars)
+        val cut = maxOf(window.lastIndexOf('\n'), window.lastIndexOf(' '))
+        return (if (cut > maxChars / 2) window.substring(0, cut) else window).trimEnd()
+    }
+}

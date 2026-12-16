@@ -110,6 +110,34 @@ class DefaultModelLifecycleManager(
         return ensureLoaded(modelId)
     }
 
+    /**
+     * Runs [block] with [modelId]'s runtime loaded next to whatever its role has selected, without changing the
+     * selection or unloading the selected model (the Kist Dev search compare, ADR 0015). Only for
+     * [ModelMemoryTier.WARM] models. A runtime that was not loaded before is unloaded again afterwards.
+     * Returns `null` when the model is not installed or fails to load.
+     */
+    suspend fun <T> withSideLoaded(modelId: String, block: suspend () -> T): T? {
+        val runtime = runtimes[modelId] ?: return null
+        val loadedHere = stateMutex.withLock {
+            val spec = catalogById[modelId] ?: return null
+            if (spec.memoryTier != ModelMemoryTier.WARM) return null
+            if (modelId in loadedIds) return@withLock false
+            val dirPath = storage.resolveModelDirPath(modelId) ?: return null
+            if (!runCatching { runtime.load(dirPath) }.getOrDefault(false)) return null
+            true
+        }
+        return try {
+            block()
+        } finally {
+            if (loadedHere) {
+                stateMutex.withLock {
+                    // Selected and loaded through ensureLoaded meanwhile: it is the role's model now, keep it.
+                    if (modelId !in loadedIds) runCatching { runtime.unload() }
+                }
+            }
+        }
+    }
+
     override fun selectedModelId(role: ModelRole): String? =
         models.value.firstOrNull { it.role == role && it.isSelectedForRole }?.id
 

@@ -91,7 +91,12 @@ fun LocalEngineSheet(
     summaryLanguage: SummaryLanguage = SummaryLanguage.DEFAULT,
     onSelectSummaryLanguage: (SummaryLanguage) -> Unit = {},
     /** Encrypted backup (ADR 0014), drawn by the caller, which owns the file pickers and dialogs. */
-    backupSection: (@Composable () -> Unit)? = null
+    backupSection: (@Composable () -> Unit)? = null,
+    /** ADR 0015: embed-only pass for vectors the selected search model is missing; `null` progress when idle. */
+    vectorUpdateProgress: Pair<Int, Int>? = null,
+    onUpdateSearchVectors: () -> Unit = {},
+    /** Kist Dev search compare (ADR 0015), drawn under the search models; `null` in release. */
+    searchCompareSection: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalKistColors.current
     var pendingImportModelId by remember { mutableStateOf<String?>(null) }
@@ -185,6 +190,16 @@ fun LocalEngineSheet(
                         onDelete = onDeleteModel
                     )
 
+                    searchCompareSection?.let { section ->
+                        Text(
+                            text = "SEARCH COMPARE · KIST DEV",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted,
+                            fontWeight = FontWeight.Bold
+                        )
+                        section()
+                    }
+
                     ModelTaskGroup(
                         number = "03",
                         title = "ASK & IMAGE VISION",
@@ -274,7 +289,7 @@ fun LocalEngineSheet(
                         if (stats.staleVectorCount > 0) {
                             MetricRow(
                                 label = "INDEX SYNC",
-                                value = "${stats.staleVectorCount} / ${stats.memoryCount} NEED RE-INDEX",
+                                value = "${stats.staleVectorCount} / ${stats.memoryCount} NEED VECTORS",
                                 highlight = true
                             )
                         }
@@ -302,7 +317,31 @@ fun LocalEngineSheet(
                         MetricRow(label = "PIPELINE", value = "V${stats.pipelineVersion} · FTS4 + ${stats.vectorDimensions}D")
                     }
 
-                    if (isReindexing) {
+                    val updatingVectors = vectorUpdateProgress != null
+                    if (stats.staleVectorCount > 0 || updatingVectors) {
+                        KeyCap(
+                            color = colors.signal,
+                            armed = false,
+                            enabled = !isReindexing && !updatingVectors,
+                            onClick = onUpdateSearchVectors,
+                            modifier = Modifier.fillMaxWidth().height(42.dp)
+                        ) { _ ->
+                            Text(
+                                text = vectorUpdateProgress?.let { (done, total) -> "updating vectors… $done / $total" }
+                                    ?: "↻ update search vectors",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (updatingVectors) colors.muted else colors.signal,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = "Embeds only what the selected search model is missing, from stored text and photos. " +
+                                "No OCR or AI pass; the other model's vectors stay.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted
+                        )
+                    }
+                    if (isReindexing || updatingVectors) {
                         ActivityMeter(busy = true, color = colors.signal)
                     }
                     KeyCap(

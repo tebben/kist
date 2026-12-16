@@ -7,6 +7,9 @@ Any item promoted to active implementation must preserve Kist's FOSS/offline inv
 
 ## Ideas
 
+### Harrier-OSS-v1-0.6B for text search
+- Microsoft's MIT-licensed multilingual embedder (about 100 languages, 626 MB `.tflite`) scores about 13% above EmbeddingGemma on multilingual retrieval. Text only, 512 tokens, needs a query instruction prefix and the plain LiteRT interpreter instead of LiteRT-LM. Worth adding to the ADR 0015 search compare if EmbeddingGemma 2 loses on Dutch text; it does not find photos.
+
 ### Warranty Reminders
 - Combine the receipt purchase date with the extracted warranty term into an end date, list **Expiring soon** in Vault, and optionally post an on-device reminder a month before (WorkManager + local notification, no cloud).
 

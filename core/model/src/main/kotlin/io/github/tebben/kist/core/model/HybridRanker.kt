@@ -37,11 +37,16 @@ object HybridRanker {
     /**
      * Fuses ordered lexical [ftsIds] and dense semantic [vectorHits] via
      * Reciprocal Rank Fusion (`1.0 / (k + rank)`), ordered descending by fused score.
+     *
+     * [imageHits] (ADR 0015) are text-to-photo similarities from a multimodal embedder. They count as a third list
+     * by rank only: their cosines run lower than text-to-text ones, so mixing them into [vectorHits] by score
+     * would bury every photo.
      */
     fun fuseReciprocalRank(
         ftsIds: List<Long>,
         vectorHits: List<RankedHit>,
-        k: Int = 60
+        k: Int = 60,
+        imageHits: List<RankedHit> = emptyList()
     ): List<RankedHit> {
         require(k > 0) { "RRF constant k must be positive" }
         val scores = LinkedHashMap<Long, Double>()
@@ -58,9 +63,45 @@ object HybridRanker {
                 scores[hit.memoryId] = (scores[hit.memoryId] ?: 0.0) + contribution
             }
 
+        imageHits
+            .sortedByDescending { it.score }
+            .forEachIndexed { index, hit ->
+                val contribution = 1.0 / (k + index + 1)
+                scores[hit.memoryId] = (scores[hit.memoryId] ?: 0.0) + contribution
+            }
+
         return scores.entries
             .map { (id, score) -> RankedHit(memoryId = id, score = score) }
             .sortedWith(compareByDescending<RankedHit> { it.score }.thenBy { it.memoryId })
+    }
+}
+
+/** What a stored vector was made from (ADR 0015): the memory's text, or its image pixels. */
+enum class VectorKind { TEXT, IMAGE }
+
+/** Memories with a text vector, and photos with an image vector, from one embedding model. */
+data class VectorCoverage(val textVectors: Int, val imageVectors: Int)
+
+/**
+ * Picks the photo hits worth fusing (ADR 0015). Every image has *some* similarity to any query, so the top of the
+ * list is only kept when it is above [minScore], and the rest only while they stay within [margin] of the best:
+ * a query that matches one photo well does not drag in every photo that is vaguely close.
+ */
+object PhotoHitFilter {
+    const val MIN_SCORE = 0.10
+    const val MARGIN = 0.06
+    const val MAX_HITS = 8
+
+    fun keep(
+        hits: List<RankedHit>,
+        minScore: Double = MIN_SCORE,
+        margin: Double = MARGIN,
+        maxHits: Int = MAX_HITS
+    ): List<RankedHit> {
+        val sorted = hits.sortedByDescending { it.score }
+        val best = sorted.firstOrNull()?.score ?: return emptyList()
+        if (best < minScore) return emptyList()
+        return sorted.takeWhile { it.score >= minScore && it.score >= best - margin }.take(maxHits)
     }
 }
 
