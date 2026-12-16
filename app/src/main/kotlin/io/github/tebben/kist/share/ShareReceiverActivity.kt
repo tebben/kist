@@ -141,6 +141,13 @@ class ShareReceiverActivity : ComponentActivity() {
                 savedIds = records.map { it.raw.id }
                 saveFailed = records.isEmpty()
             }
+            // Shared notes and links get the phone's location when the user turned that on (ADR 0013); shared
+            // images keep only their own GPS tags, since the phone's position says nothing about an old photo.
+            if (payload.uris.isEmpty()) {
+                records.forEach { record -> launch { container.recordCaptureLocation(record.raw.id) } }
+            } else {
+                container.afterLocated(records.filter { it.location != null }.map { it.raw.id })
+            }
             records.forEach { record ->
                 repository.enrichMemory(record.raw.id)
                 container.enrichmentQueue.afterFastPass(record.raw.id)

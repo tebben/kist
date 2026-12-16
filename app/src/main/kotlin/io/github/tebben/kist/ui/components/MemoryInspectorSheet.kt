@@ -32,6 +32,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import io.github.tebben.kist.core.model.GeoMath
+import io.github.tebben.kist.core.model.LocationSource
+import io.github.tebben.kist.core.model.PlaceLabels
+import io.github.tebben.kist.ui.PlaceMapOpener
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -335,9 +340,34 @@ private fun RawLayerCard(record: MemoryRecord, mediaFile: File?, onOpenMedia: ()
         CardTitle(text = "SOURCE · IMMUTABLE", color = colors.ledGreen)
         if (record.raw.isEdited) SpecRow("ORIGINAL", record.raw.rawText, valueMono = false, valueColor = colors.muted)
         SpecRow("CAPTURED", "${record.raw.capturedDate} ${record.raw.capturedTime}")
-        record.raw.exifLocation?.let { SpecRow("EXIF", it) }
+        PlaceRows(record)
         record.raw.mediaName?.let { SpecRow("FILE", it) }
         SpecRow("ASSET", record.raw.mediaRelPath ?: "text-only", valueColor = colors.muted)
+    }
+}
+
+/** Where it was captured: the place name, then coordinates and their source, with a hand-off to a maps app. */
+@Composable
+private fun PlaceRows(record: MemoryRecord) {
+    val colors = LocalKistColors.current
+    val context = LocalContext.current
+    val label = PlaceLabels.display(record) ?: return
+    val location = record.location
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            val isKnown = record.place?.knownPlaceId != null
+            SpecRow("PLACE", if (isKnown) label.uppercase() else label, valueColor = if (isKnown) colors.ledGreen else null)
+        }
+        if (location != null) {
+            FieldTextAction(label = "MAP", onClick = { PlaceMapOpener.open(context, location.latitude, location.longitude) })
+        }
+    }
+    if (location != null) {
+        val source = when (location.source) {
+            LocationSource.EXIF -> "GPS IN PHOTO"
+            LocationSource.DEVICE -> "PHONE" + (location.accuracyMeters?.let { " ± " + GeoMath.formatDistance(it) } ?: "")
+        }
+        SpecRow("GPS", GeoMath.formatCoordinates(location.latitude, location.longitude) + " · " + source, valueColor = colors.muted)
     }
 }
 
