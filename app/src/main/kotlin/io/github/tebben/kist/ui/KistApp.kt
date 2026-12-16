@@ -101,6 +101,11 @@ fun KistApp(
 
     suspend fun refreshVaultData() {
         spaces = container.repository.listSpaces()
+        // Drop filters/scopes pointing at a deleted Space and pick up renamed/recolored ones.
+        if (vaultSelectedSpaceId != null && spaces.none { it.id == vaultSelectedSpaceId }) {
+            vaultSelectedSpaceId = null
+        }
+        askScopeSpace = askScopeSpace?.let { scoped -> spaces.firstOrNull { it.id == scoped.id } }
         streamMemories = container.repository.listMemories()
         vaultMemories = container.repository.listMemories(vaultSearchQuery, vaultSelectedSpaceId)
         vaultStats = container.repository.getVaultStats()
@@ -247,6 +252,18 @@ fun KistApp(
                             vaultSelectedSpaceId = created.id
                         }
                     },
+                    onUpdateSpace = { spaceId, name, description, colorHex ->
+                        scope.launch {
+                            container.repository.updateSpace(spaceId, name, description, colorHex)
+                            refreshVaultData()
+                        }
+                    },
+                    onDeleteSpace = { spaceId ->
+                        scope.launch {
+                            container.repository.deleteSpace(spaceId)
+                            refreshVaultData()
+                        }
+                    },
                     onSelectMemory = { inspectedMemory = it },
                     onOpenEngine = { showEngineSheet = true },
                     resolveMediaFile = container::resolveMediaFile
@@ -361,6 +378,27 @@ fun KistApp(
                     if (updated != null) {
                         inspectedMemory = updated
                     }
+                    refreshVaultData()
+                }
+            },
+            onEditText = { text ->
+                scope.launch {
+                    val memoryId = record.raw.id
+                    container.repository.editMemoryText(memoryId, text)?.let { updated ->
+                        if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
+                    }
+                    refreshVaultData()
+                    if (container.repository.enrichMemoryWithLlm(memoryId)) {
+                        val enriched = container.repository.getRecordsByIds(listOf(memoryId)).firstOrNull()
+                        if (enriched != null && inspectedMemory?.raw?.id == memoryId) inspectedMemory = enriched
+                        refreshVaultData()
+                    }
+                }
+            },
+            onDeleteMemory = {
+                inspectedMemory = null
+                scope.launch {
+                    container.repository.deleteMemory(record.raw.id)
                     refreshVaultData()
                 }
             },

@@ -110,7 +110,7 @@ class HybridRecallPipeline(
 
         val hints = mutableListOf<String>()
         for (rec in candidates) {
-            val combined = "${rec.raw.rawText} ${rec.derived.structuredFacts.orEmpty()}"
+            val combined = "${rec.raw.text} ${rec.derived.structuredFacts.orEmpty()}"
             for (date in DateMath.extractIsoDates(combined)) {
                 if (!date.isAfter(today) && date.year < today.year - 1) {
                     val calc = DateMath.calculateNextBirthday(date, today)
@@ -123,9 +123,9 @@ class HybridRecallPipeline(
 
     private fun extractiveFallback(top: MemoryRecord, dateHints: List<String>): String {
         if (dateHints.isNotEmpty()) {
-            return "${top.raw.rawText} (${dateHints.first()}) [${top.raw.code}]"
+            return "${top.raw.text} (${dateHints.first()}) [${top.raw.code}]"
         }
-        val detail = top.derived.summary?.takeIf { it.isNotBlank() } ?: top.raw.rawText
+        val detail = top.derived.summary?.takeIf { it.isNotBlank() } ?: top.raw.text
         return "$detail (${top.raw.capturedDate}) [${top.raw.code}]"
     }
 
