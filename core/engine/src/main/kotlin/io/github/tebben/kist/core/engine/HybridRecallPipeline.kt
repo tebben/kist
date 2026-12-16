@@ -75,7 +75,8 @@ class HybridRecallPipeline(
         }
         onProgress(AskProgress.Generating(llmEngine.modelId))
         val generated = if (llmEngine.isReady) {
-            LlmEnrichmentParser.cleanModelText(llmEngine.generate(prompt, maxTokens = ANSWER_MAX_TOKENS))
+            val cleaned = LlmEnrichmentParser.cleanModelText(llmEngine.generate(prompt, maxTokens = ANSWER_MAX_TOKENS))
+            NameSpellingGuard.restore(cleaned, nameSources(trimmed, candidates))
         } else {
             ""
         }
@@ -134,6 +135,12 @@ class HybridRecallPipeline(
         }
         return hints
     }
+
+    /** Text the user wrote or Kist read off the media; model summaries are left out, they may hold the misspelling. */
+    private fun nameSources(question: String, candidates: List<MemoryRecord>): List<String?> =
+        listOf(question) + candidates.flatMap { rec ->
+            listOf(rec.raw.text, rec.raw.mediaName, rec.raw.exifLocation, rec.derived.ocrText, rec.derived.structuredFacts)
+        }
 
     private fun extractiveFallback(question: String, top: MemoryRecord, dateHints: List<String>): String {
         if (dateHints.isNotEmpty()) {
