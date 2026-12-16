@@ -1,5 +1,6 @@
 package io.github.tebben.kist.screenshots
 
+import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -39,6 +40,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -63,6 +65,8 @@ open class ComponentScreenshotTest {
     }
 
     private fun render(name: String, content: @Composable () -> Unit) {
+        // ui-test-manifest is debug-only, so register the host activity for the release unit-test variant too.
+        shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { it.setContent { KistTheme { content() } } }
             shot(name)
