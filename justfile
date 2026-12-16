@@ -60,6 +60,12 @@ deploy-release key="own": (release key) install-release
 verify:
     scripts/release.sh verify
 
+# Generate the baseline profile on the connected phone (installs a separate "benchmark" Kist, then removes nothing
+# else); commit the updated app/src/release/generated/baselineProfiles afterwards
+[group('release')]
+baseline-profile:
+    scripts/gradle.sh :app:generateBaselineProfile
+
 # ── Phone ───────────────────────────────────────────────
 
 # List connected devices
