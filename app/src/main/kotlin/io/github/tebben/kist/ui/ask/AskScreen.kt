@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.tebben.kist.core.engine.TimeQuestion
 import io.github.tebben.kist.core.model.AskResult
 import io.github.tebben.kist.core.model.SourceCitation
 import io.github.tebben.kist.core.model.Space
@@ -112,7 +113,7 @@ fun AskScreen(
             itemsIndexed(answers) { index, item ->
                 Exchange(
                     question = item.result.question,
-                    askedAtMs = item.askedAtMs,
+                    askedAtMs = item.askedAtMs.takeIf { showsClock(it, answers.getOrNull(index - 1)?.askedAtMs) },
                     replyLabel = modelName(item.result.usedModelId),
                     working = false
                 ) {
@@ -130,7 +131,7 @@ fun AskScreen(
                 item(key = "pending-${pending.startedAtMs}") {
                     Exchange(
                         question = pending.question,
-                        askedAtMs = pending.startedAtMs,
+                        askedAtMs = pending.startedAtMs.takeIf { showsClock(it, answers.lastOrNull()?.askedAtMs) },
                         replyLabel = "WORKING",
                         working = true
                     ) {
@@ -354,9 +355,15 @@ private fun AnswerBody(
             color = colors.muted,
             modifier = Modifier.padding(start = KistSpacing.cardPadH, end = KistSpacing.cardPadH, top = 10.dp, bottom = 2.dp)
         )
+        // A capture date only helps for a time question about an undated memory, or to tell apart
+        // sources with the same title. Tapping a source still opens every date in the inspector.
+        val titles = result.citations.map { it.title.trim().lowercase() }
+        val sameTitles = titles.size != titles.distinct().size
+        val timeQuestion = TimeQuestion.isAboutTime(result.question)
         result.citations.forEach { cite ->
             EvidenceRow(
                 citation = cite,
+                showDate = sameTitles || (timeQuestion && !TimeQuestion.hasOwnDate(cite.title)),
                 mediaFile = resolveMediaFile(cite.mediaRelPath),
                 onClick = { onClickCitation(cite.memoryId) }
             )
@@ -385,6 +392,7 @@ private fun AnswerBody(
 @Composable
 private fun EvidenceRow(
     citation: SourceCitation,
+    showDate: Boolean,
     mediaFile: File?,
     onClick: () -> Unit
 ) {
@@ -412,7 +420,7 @@ private fun EvidenceRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${citation.memoryCode} · ${citation.capturedDate}",
+                    text = if (showDate) "${citation.memoryCode} · ${citation.capturedDate}" else citation.memoryCode,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.ask
                 )
@@ -567,6 +575,12 @@ private fun Composer(
         }
     }
 }
+
+/** A question shows its clock time only when it starts a new burst: the first, or 10+ min after the previous. */
+private fun showsClock(askedAtMs: Long?, previousAskedAtMs: Long?): Boolean =
+    askedAtMs != null && (previousAskedAtMs == null || askedAtMs - previousAskedAtMs >= CLOCK_GAP_MS)
+
+private const val CLOCK_GAP_MS = 10 * 60_000L
 
 private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 

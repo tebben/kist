@@ -18,6 +18,12 @@ android {
     }
 
     buildTypes {
+        // The debug build is a separate app ("Kist Dev", io.github.tebben.kist.debug) with its own data, so it
+        // installs next to the release build instead of replacing it. See README "Daily use while developing".
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-dev"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
