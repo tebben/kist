@@ -29,7 +29,11 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
-class AppScreenshotTest {
+open class AppScreenshotTest {
+
+    /** Folder per theme: `light/` here, `dark/` in [DarkAppScreenshotTest]. */
+    protected open val theme: String = "light"
+
 
     @get:Rule
     val composeRule = createEmptyComposeRule()
@@ -48,7 +52,7 @@ class AppScreenshotTest {
         // Let ripples and sheet animations settle before capturing.
         composeRule.mainClock.advanceTimeBy(1_500)
         composeRule.waitForIdle()
-        composeRule.onRoot().captureRoboImage("$OUT/$name.png")
+        composeRule.onRoot().captureRoboImage("$OUT/$theme/$name.png")
     }
 
     @Test
@@ -117,3 +121,9 @@ class AppScreenshotTest {
 }
 
 private const val PIXEL_8_PRO = "w448dp-h997dp-normal-long-notround-any-xxhdpi-keyshidden-nonav"
+
+/** Same screens with the system in dark mode (Anodized Graphite palette). */
+@Config(qualifiers = "+night")
+class DarkAppScreenshotTest : AppScreenshotTest() {
+    override val theme: String = "dark"
+}
