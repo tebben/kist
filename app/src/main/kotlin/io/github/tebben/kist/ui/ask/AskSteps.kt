@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.ask
 
+import io.github.tebben.kist.core.model.KistClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,17 +45,17 @@ data class PendingAsk(
     val startedAtMs: Long get() = steps.first().startedAtMs
 
     /** Closes the running step and opens [next]; repeated reports of the same stage are ignored. */
-    fun advance(next: AskProgress, nowMs: Long = System.currentTimeMillis()): PendingAsk {
+    fun advance(next: AskProgress, nowMs: Long = KistClock.millis()): PendingAsk {
         if (steps.last().progress == next) return this
         val closed = steps.dropLast(1) + steps.last().copy(finishedAtMs = nowMs)
         return copy(steps = closed + AskStep(next, nowMs))
     }
 
-    fun complete(result: AskResult, nowMs: Long = System.currentTimeMillis()): AnsweredAsk =
+    fun complete(result: AskResult, nowMs: Long = KistClock.millis()): AnsweredAsk =
         AnsweredAsk(result, steps.map { if (it.finishedAtMs == null) it.copy(finishedAtMs = nowMs) else it })
 
     companion object {
-        fun start(question: String, nowMs: Long = System.currentTimeMillis()): PendingAsk =
+        fun start(question: String, nowMs: Long = KistClock.millis()): PendingAsk =
             PendingAsk(question, listOf(AskStep(AskProgress.Retrieving, nowMs)))
     }
 }
@@ -74,10 +75,10 @@ data class AnsweredAsk(
  */
 @Composable
 fun PendingStepTimeline(pending: PendingAsk, modifier: Modifier = Modifier) {
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var nowMs by remember { mutableLongStateOf(KistClock.millis()) }
     LaunchedEffect(pending.startedAtMs) {
         while (true) {
-            nowMs = System.currentTimeMillis()
+            nowMs = KistClock.millis()
             delay(250)
         }
     }

@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui
 
+import io.github.tebben.kist.core.model.KistClock
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -102,7 +103,7 @@ enum class KistTab(val label: String) {
 
 /** Stream ticker: the soonest upcoming date in your memories, else the last thing you saved. */
 private fun streamTicker(memories: List<MemoryRecord>): TickerLine {
-    val today = LocalDate.now()
+    val today = KistClock.today()
     val next = memories
         .flatMap { record -> EventDate.upcoming(record.derived.eventDates, today).map { it to record } }
         .minByOrNull { it.first }
@@ -420,7 +421,7 @@ fun KistApp(
                             KistTab.ASK -> listOf("Q%02d".format(askResults.size), askScopeSpace?.code ?: "ALL")
                         },
                         clock = remember(activeTab, askResults.size, streamMemories.size) {
-                            java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                            KistClock.time().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
                         },
                         engineLabel = enginePillLabel,
                         engineLed = engineLed,
@@ -577,7 +578,7 @@ fun KistApp(
                                     try {
                                         val res = container.recallPipeline.ask(
                                             question = trimmed,
-                                            today = LocalDate.now(),
+                                            today = KistClock.today(),
                                             spaceId = askScopeSpace?.id,
                                             onProgress = { stage -> pendingAsk = pendingAsk?.advance(stage) }
                                         )
