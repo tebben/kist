@@ -14,6 +14,9 @@ Gradle `8.14.3` / AGP `8.13.2` requires **JDK 21** (do not use system OpenJDK 27
 # Unit & golden RAG recall eval tests (fast JVM)
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :core:model:test :core:engine:test
 
+# JVM screenshots of the main screens (no device/emulator needed) → app/build/outputs/roborazzi/*.png
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:recordRoborazziDebug
+
 # Full debug APK build
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:assembleDebug
 
@@ -37,7 +40,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 1. **Pure FOSS & Offline Only:** Never add `com.google.android.gms.*`, Google ML Kit, Firebase, closed-source SDK blobs, or cloud LLM calls.
 2. **Immutable Raw vs. Re-indexable Derived:** Never overwrite `raw_memories` or user edits during OCR/AI enrichment; derived tables (`derived_enrichments`, `memory_vectors`) carry `pipeline_version` and `model_id` and must stay safely rebuildable.
 3. **Minimal Dependencies:** Do not add Hilt/Dagger, Room/KSP, `material-icons-extended`, AppCompat, or XML Material unless backed by a new ADR in `docs/decisions/`.
-4. **Field Index UI & v1 Scope:** Uniform `1.dp` hairline borders (**no colored left-border stripes**), 3-tab bottom bar (`Stream`, `Vault`, `Ask`) + top-bar hardware pill (`Local Engine` sheet), Spotlight Answer Cards (no chat bubbles), **no voice/microphone buttons**, **no cloud backup/sync UI**, European/metric formats (`YYYY-MM-DD`, `HH:mm`, decimal comma).
+4. **Field Index UI & v1 Scope:** Uniform `1.dp` hairline borders (**no colored left-border stripes**), 3-tab bottom bar (`Stream`, `Vault`, `Ask`) + top-bar hardware pill (`Local Engine` sheet), Ask transcript of query slips + reply panels (no rounded chat bubbles, ADR 0011), **no voice/microphone buttons**, **no cloud backup/sync UI**, European/metric formats (`YYYY-MM-DD`, `HH:mm`, decimal comma).
 5. **Git Commit & Branch Prefixes:** Use Conventional Commits (`type(scope?): subject` with `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, `ci`, `perf`) and matching lowercase kebab-case branch prefixes (`feat/`, `fix/`, `docs/`, `refactor/`, `test/`, `chore/`). See [docs/rules/git-conventions.md](docs/rules/git-conventions.md).
 
 ---
@@ -60,6 +63,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   - [docs/decisions/0008-user-edit-overlay-and-deletion.md](docs/decisions/0008-user-edit-overlay-and-deletion.md)
   - [docs/decisions/0009-automatic-media-type-detection.md](docs/decisions/0009-automatic-media-type-detection.md)
   - [docs/decisions/0010-quick-share-type-overlay-and-exact-spending.md](docs/decisions/0010-quick-share-type-overlay-and-exact-spending.md)
+  - [docs/decisions/0011-ask-instrument-transcript.md](docs/decisions/0011-ask-instrument-transcript.md)
 - **Specs & Design:**
   - [docs/spec/roadmap.md](docs/spec/roadmap.md) *(Active Milestones & Next Tasks)*
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*

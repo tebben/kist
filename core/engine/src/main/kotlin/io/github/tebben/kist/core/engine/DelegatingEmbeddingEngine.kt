@@ -6,11 +6,15 @@ import kotlinx.coroutines.sync.withLock
 /**
  * Routes embeddings to [primary] (e.g., ONNX EmbeddingGemma 300M) with lazy warm loading
  * and automatic fallback to [fallback] when real weights are unavailable or explicitly unloaded.
+ *
+ * [isPrimaryAvailable] answers, without loading anything, whether [ensurePrimaryLoaded] is expected to
+ * succeed (weights installed, not unloaded by the user, no load error). It drives [indexModelId].
  */
 class DelegatingEmbeddingEngine(
     private val primary: EmbeddingEngine,
     private val fallback: EmbeddingEngine,
-    private val ensurePrimaryLoaded: suspend () -> Boolean
+    private val ensurePrimaryLoaded: suspend () -> Boolean,
+    private val isPrimaryAvailable: () -> Boolean = { false }
 ) : EmbeddingEngine {
 
     private val resolveMutex = Mutex()
@@ -23,6 +27,9 @@ class DelegatingEmbeddingEngine(
 
     override val isReady: Boolean
         get() = primary.isReady || fallback.isReady
+
+    override val indexModelId: String
+        get() = if (primary.isReady || isPrimaryAvailable()) primary.modelId else fallback.modelId
 
     override suspend fun embedDocument(text: String): FloatArray =
         try {

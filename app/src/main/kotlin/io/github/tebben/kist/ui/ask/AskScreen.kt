@@ -1,5 +1,11 @@
 package io.github.tebben.kist.ui.ask
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,14 +15,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -36,7 +41,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -53,7 +60,15 @@ import io.github.tebben.kist.ui.components.SpaceInlineMarker
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
+/**
+ * Ask as an instrument transcript: each question is a right-aligned query slip (`YOU · HH:mm`), each reply
+ * a full-width hairline panel from Kist with the grounded answer, its evidence rows and step timings. While
+ * a question runs, the reply panel shows the live step timeline (search, model load, answer) inline.
+ */
 @Composable
 fun AskScreen(
     answers: List<AnsweredAsk>,
@@ -70,291 +85,512 @@ fun AskScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    var scopeMenuExpanded by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val pendingQuestion = pendingAsk?.question
     LaunchedEffect(answers.size, pendingQuestion) {
-        // Items: one per answer, plus the pending card; the empty-state card is hidden while pending.
+        // One item per exchange, plus the pending exchange; follow the newest one like a chat log.
         val lastIndex = answers.size + (if (pendingQuestion != null) 1 else 0) - 1
         if (lastIndex > 0) listState.animateScrollToItem(lastIndex)
     }
 
     Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = KistSpacing.screenPad, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                KistMarkTile(borderColor = colors.border)
-                Text(
-                    text = "ask",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.ink
-                )
-            }
-            Box {
-                Surface(
-                    modifier = Modifier.clickable { scopeMenuExpanded = true },
-                    shape = RoundedCornerShape(7.dp),
-                    color = colors.card,
-                    border = BorderStroke(1.dp, colors.border)
-                ) {
-                    Text(
-                        text = "${selectedScopeSpace?.code ?: "ALL SPACES"} ▾",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.ink,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                    )
-                }
-                DropdownMenu(
-                    expanded = scopeMenuExpanded,
-                    onDismissRequest = { scopeMenuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("ALL SPACES", style = MaterialTheme.typography.labelSmall) },
-                        onClick = {
-                            scopeMenuExpanded = false
-                            onSelectScope(null)
-                        }
-                    )
-                    spaces.forEach { space ->
-                        DropdownMenuItem(
-                            text = { Text("${space.code} · ${space.name}", style = MaterialTheme.typography.labelSmall) },
-                            onClick = {
-                                scopeMenuExpanded = false
-                                onSelectScope(space)
-                            }
-                        )
-                    }
-                }
-            }
-        }
+        AskHeader(
+            spaces = spaces,
+            selectedScopeSpace = selectedScopeSpace,
+            exchangeCount = answers.size,
+            onSelectScope = onSelectScope
+        )
         HorizontalDivider(thickness = 1.dp, color = colors.border)
 
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = KistSpacing.screenPad, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = KistSpacing.screenPad, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(26.dp)
         ) {
             if (answers.isEmpty() && pendingAsk == null) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.card)
-                            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                            .padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "LOCAL ARCHIVE RECALL",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.signal,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Ask about facts, dates, receipts, photos, or screenshots captured in your archive.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.muted
-                        )
-                    }
+                item(key = "empty") {
+                    EmptyTranscript(onPickSuggestion = onQueryTextChange)
                 }
             }
 
-            items(answers) { item ->
-                AnswerCardBlock(
-                    result = item.result,
-                    steps = item.steps,
-                    onClickCitation = onClickCitation,
-                    resolveMediaFile = resolveMediaFile
-                )
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider(thickness = 1.dp, color = colors.border)
+            itemsIndexed(answers) { index, item ->
+                Exchange(
+                    question = item.result.question,
+                    askedAtMs = item.askedAtMs,
+                    replyLabel = modelName(item.result.usedModelId),
+                    working = false
+                ) {
+                    AnswerBody(
+                        result = item.result,
+                        steps = item.steps,
+                        index = index + 1,
+                        onClickCitation = onClickCitation,
+                        resolveMediaFile = resolveMediaFile
+                    )
+                }
             }
 
             pendingAsk?.let { pending ->
                 item(key = "pending-${pending.startedAtMs}") {
-                    PendingAnswerCard(pending)
+                    Exchange(
+                        question = pending.question,
+                        askedAtMs = pending.startedAtMs,
+                        replyLabel = "WORKING",
+                        working = true
+                    ) {
+                        PendingStepTimeline(
+                            pending = pending,
+                            modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV)
+                        )
+                    }
                 }
             }
         }
 
-        // Query Instrument Bar (no microphone icon)
         HorizontalDivider(thickness = 1.dp, color = colors.border)
-        val canQuery = queryText.isNotBlank() && !isQuerying
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.canvas)
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+        Composer(
+            queryText = queryText,
+            isQuerying = isQuerying,
+            onQueryTextChange = onQueryTextChange,
+            onSubmitQuery = onSubmitQuery
+        )
+    }
+}
+
+@Composable
+private fun AskHeader(
+    spaces: List<Space>,
+    selectedScopeSpace: Space?,
+    exchangeCount: Int,
+    onSelectScope: (Space?) -> Unit
+) {
+    val colors = LocalKistColors.current
+    var scopeMenuExpanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = KistSpacing.screenPad, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.recessed)
-                    .border(1.dp, colors.border, RoundedCornerShape(10.dp))
-                    .padding(start = 14.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            KistMarkTile(borderColor = colors.border)
+            Text(
+                text = "ask",
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.ink
+            )
+            if (exchangeCount > 0) {
+                Text(
+                    text = "%02d".format(exchangeCount),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted
+                )
+            }
+        }
+        Box {
+            Surface(
+                modifier = Modifier.clickable { scopeMenuExpanded = true },
+                shape = RoundedCornerShape(7.dp),
+                color = colors.card,
+                border = BorderStroke(1.dp, colors.border)
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    if (queryText.isEmpty()) {
-                        Text(
-                            text = if (isQuerying) "Working on your question…" else "Query your archive...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.muted
-                        )
+                Text(
+                    text = "${selectedScopeSpace?.code ?: "ALL SPACES"} ▾",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.ink,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                )
+            }
+            DropdownMenu(
+                expanded = scopeMenuExpanded,
+                onDismissRequest = { scopeMenuExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("ALL SPACES", style = MaterialTheme.typography.labelSmall) },
+                    onClick = {
+                        scopeMenuExpanded = false
+                        onSelectScope(null)
                     }
-                    BasicTextField(
-                        value = queryText,
-                        onValueChange = onQueryTextChange,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
-                        cursorBrush = SolidColor(colors.signal),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Send
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onSend = { if (canQuery) onSubmitQuery(queryText) }
-                        ),
-                        maxLines = 2,
-                        modifier = Modifier.fillMaxWidth()
+                )
+                spaces.forEach { space ->
+                    DropdownMenuItem(
+                        text = { Text("${space.code} · ${space.name}", style = MaterialTheme.typography.labelSmall) },
+                        onClick = {
+                            scopeMenuExpanded = false
+                            onSelectScope(space)
+                        }
                     )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (canQuery) colors.signal else colors.border)
-                        .clickable(enabled = canQuery) { onSubmitQuery(queryText) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    SendArrowGlyph(color = colors.onSignal, size = 16.dp)
                 }
             }
         }
     }
 }
 
+/** One question/reply pair of the transcript. */
 @Composable
-private fun AnswerCardBlock(
+private fun Exchange(
+    question: String,
+    askedAtMs: Long?,
+    replyLabel: String,
+    working: Boolean,
+    reply: @Composable () -> Unit
+) {
+    val colors = LocalKistColors.current
+    val time = askedAtMs?.let(::formatClock)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Query slip: right-aligned, recessed, hairline. Square-cornered like a printed label, not a bubble.
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TurnLabel(text = listOfNotNull("YOU", time).joinToString(" · "), led = null)
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 320.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(colors.recessed)
+                    .border(1.dp, colors.border, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    text = question,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ink,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TurnLabel(
+                text = "KIST · $replyLabel",
+                led = if (working) colors.signal else colors.ledGreen,
+                blinking = working
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.card)
+                    .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+            ) {
+                reply()
+            }
+        }
+    }
+}
+
+/** Mono turn label with an optional status LED (green = answered, orange blinking = working). */
+@Composable
+private fun TurnLabel(text: String, led: Color?, blinking: Boolean = false) {
+    val colors = LocalKistColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (led != null) {
+            val ledAlpha = if (blinking) {
+                val transition = rememberInfiniteTransition(label = "led")
+                transition.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 0.25f,
+                    animationSpec = infiniteRepeatable(tween(600, easing = LinearEasing), RepeatMode.Reverse),
+                    label = "ledAlpha"
+                ).value
+            } else {
+                1f
+            }
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .alpha(ledAlpha)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(led)
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun AnswerBody(
     result: AskResult,
     steps: List<AskStep>,
+    index: Int,
     onClickCitation: (Long) -> Unit,
     resolveMediaFile: (String?) -> File?
 ) {
     val colors = LocalKistColors.current
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = result.question,
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.ink
-        )
         CitedAnswerText(
             answer = result.answer,
             citations = result.citations,
             onClickCitation = onClickCitation
         )
         if (result.usedDateMath) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.recessed)
-                        .border(1.dp, colors.border, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "DATE MATH",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(colors.recessed)
+                    .border(1.dp, colors.border, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "DATE MATH",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
+    }
 
-        AskTimingFooter(steps)
-
+    if (result.citations.isNotEmpty()) {
+        HorizontalDivider(thickness = 1.dp, color = colors.border)
+        Text(
+            text = "SOURCES · ${result.citations.size}",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.muted,
+            modifier = Modifier.padding(start = KistSpacing.cardPadH, end = KistSpacing.cardPadH, top = 10.dp, bottom = 2.dp)
+        )
         result.citations.forEach { cite ->
-            EvidenceCard(
+            EvidenceRow(
                 citation = cite,
                 mediaFile = resolveMediaFile(cite.mediaRelPath),
                 onClick = { onClickCitation(cite.memoryId) }
             )
         }
     }
+
+    HorizontalDivider(thickness = 1.dp, color = colors.border)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.recessed)
+            .padding(horizontal = KistSpacing.cardPadH, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AskTimingFooter(steps, modifier = Modifier.weight(1f))
+        Text(
+            text = "Q%02d".format(index),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.muted,
+            fontWeight = FontWeight.Bold
+        )
+    }
 }
 
 @Composable
-private fun EvidenceCard(
+private fun EvidenceRow(
     citation: SourceCitation,
     mediaFile: File?,
     onClick: () -> Unit
 ) {
     val colors = LocalKistColors.current
-    Surface(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        color = colors.card,
-        border = BorderStroke(1.dp, colors.border)
+            .clickable(onClick = onClick)
+            .padding(horizontal = KistSpacing.cardPadH, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (mediaFile != null) {
-                LocalMemoryThumbnail(
-                    file = mediaFile,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "${citation.memoryCode} · ${citation.capturedDate}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted
-                    )
-                    SpaceInlineMarker(citation.space)
-                }
+        if (mediaFile != null) {
+            LocalMemoryThumbnail(
+                file = mediaFile,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(5.dp))
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = citation.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.ink,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = "${citation.memoryCode} · ${citation.capturedDate}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.signal
                 )
+                SpaceInlineMarker(citation.space)
             }
             Text(
-                text = "↗",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.muted,
+                text = citation.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            text = "↗",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.muted,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun EmptyTranscript(onPickSuggestion: (String) -> Unit) {
+    val colors = LocalKistColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.card)
+            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TurnLabel(text = "KIST · LOCAL ARCHIVE RECALL", led = colors.ledGreen)
+            Text(
+                text = "Ask about facts, dates, receipts, photos or screenshots in your archive. " +
+                    "Everything runs on this phone, and every answer cites its sources.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.muted
+            )
+        }
+        HorizontalDivider(thickness = 1.dp, color = colors.border)
+        Text(
+            text = "TRY",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.muted,
+            modifier = Modifier.padding(start = KistSpacing.cardPadH, top = 10.dp, bottom = 2.dp)
+        )
+        SUGGESTIONS.forEach { suggestion ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPickSuggestion(suggestion) }
+                    .padding(horizontal = KistSpacing.cardPadH, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "›",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.signal,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = suggestion,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ink
+                )
+            }
+        }
+        Box(Modifier.padding(bottom = 6.dp))
+    }
+}
+
+/** Bottom input bar: `›` prompt glyph, multi-line field, square orange send key. No microphone. */
+@Composable
+private fun Composer(
+    queryText: String,
+    isQuerying: Boolean,
+    onQueryTextChange: (String) -> Unit,
+    onSubmitQuery: (String) -> Unit
+) {
+    val colors = LocalKistColors.current
+    val canQuery = queryText.isNotBlank() && !isQuerying
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.canvas)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.recessed)
+                .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "›",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (isQuerying) colors.muted else colors.signal,
                 fontWeight = FontWeight.Bold
             )
+            Box(modifier = Modifier.weight(1f)) {
+                if (queryText.isEmpty()) {
+                    Text(
+                        text = if (isQuerying) "Kist is working on your question…" else "Ask your archive",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.muted
+                    )
+                }
+                BasicTextField(
+                    value = queryText,
+                    onValueChange = onQueryTextChange,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
+                    cursorBrush = SolidColor(colors.signal),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Send
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSend = { if (canQuery) onSubmitQuery(queryText) }
+                    ),
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(43.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (canQuery) colors.signal else colors.recessed)
+                .border(1.dp, if (canQuery) colors.signal else colors.border, RoundedCornerShape(8.dp))
+                .clickable(enabled = canQuery) { onSubmitQuery(queryText) },
+            contentAlignment = Alignment.Center
+        ) {
+            SendArrowGlyph(color = if (canQuery) colors.onSignal else colors.muted, size = 16.dp)
         }
     }
 }
+
+private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+private fun formatClock(epochMs: Long): String =
+    CLOCK.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
+
+private val SUGGESTIONS = listOf(
+    "When is my next appointment?",
+    "How much did I spend this month?",
+    "What's the wifi password?"
+)
