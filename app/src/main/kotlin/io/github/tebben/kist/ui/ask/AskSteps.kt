@@ -40,7 +40,9 @@ data class AskStep(
 /** In-flight Ask request: the question shows immediately, followed by a live step timeline. */
 data class PendingAsk(
     val question: String,
-    val steps: List<AskStep>
+    val steps: List<AskStep>,
+    /** The answer so far while the model is still writing it; blank until the first words arrive. */
+    val partialAnswer: String = ""
 ) {
     val startedAtMs: Long get() = steps.first().startedAtMs
 

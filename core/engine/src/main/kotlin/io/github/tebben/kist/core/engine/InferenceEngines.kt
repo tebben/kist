@@ -25,6 +25,17 @@ interface LlmEngine {
     val isWarm: Boolean get() = isReady
 
     suspend fun generate(prompt: String, maxTokens: Int = 256): String
+
+    /**
+     * Foreground generation for a person waiting on screen (Ask). [onPartial] receives the text so far while it
+     * is written, and real engines let this call jump ahead of background captioning. The default makes one
+     * [generate] call and reports its result once.
+     */
+    suspend fun generateInteractive(prompt: String, maxTokens: Int = 256, onPartial: (String) -> Unit = {}): String {
+        val text = generate(prompt, maxTokens)
+        onPartial(text)
+        return text
+    }
     suspend fun describeImage(imagePath: String, prompt: String): String
     suspend fun unload()
 
