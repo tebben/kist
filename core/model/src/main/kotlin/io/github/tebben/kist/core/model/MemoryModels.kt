@@ -18,7 +18,8 @@ enum class MemoryKind {
 
 /**
  * Detected content type of an image or file memory, stored in the rebuildable
- * `derived_enrichments.media_type`. Images can be any type; files are [TICKET], [RECEIPT], or [DOCUMENT].
+ * `derived_enrichments.media_type`. Images can be any type; files are [TICKET], [RECEIPT], [RECIPE], or
+ * [DOCUMENT]; notes are plain (`null`) or [RECIPE].
  */
 enum class MediaType(val label: String, val tag: String) {
     /** Camera photo of a scene, object, or person with little readable text. */
@@ -33,27 +34,46 @@ enum class MediaType(val label: String, val tag: String) {
     /** Event, travel, or boarding ticket (e-ticket PDF, boarding pass, concert or train ticket). */
     TICKET("TICKET", "#ticket"),
 
+    /** Cooking or baking recipe: a pasted recipe or recipe link, a cookbook page, or a saved recipe file. */
+    RECIPE("RECIPE", "#recipe"),
+
     /** Text-dense image or file that is not a receipt or screenshot (letter, manual, label, note file). */
     DOCUMENT("DOCUMENT", "#document");
 
     companion object {
         /**
-         * Effective type of a memory: `null` for notes, the legacy explicit choice for [MemoryKind.RECEIPT],
-         * otherwise the [detected] type. Not yet detected, an image shows as [PHOTO] and a file as [DOCUMENT].
+         * Effective type of a memory: for notes `null` (plain note) or [RECIPE], the legacy explicit choice for
+         * [MemoryKind.RECEIPT], otherwise the [detected] type. Not yet detected, an image shows as [PHOTO] and a
+         * file as [DOCUMENT].
          */
         fun resolve(kind: MemoryKind, detected: MediaType?): MediaType? = when (kind) {
-            MemoryKind.FACT -> null
+            MemoryKind.FACT -> detected?.takeIf { it in NOTE_TYPES }
             MemoryKind.RECEIPT -> RECEIPT
             MemoryKind.PHOTO, MemoryKind.IMAGE -> detected ?: PHOTO
             MemoryKind.FILE -> detected ?: DOCUMENT
         }
 
+        /** Types a note can have besides plain note. */
+        val NOTE_TYPES: List<MediaType> = listOf(RECIPE)
+
+        /** The user's pick for [raw] (including "keep as plain note"), otherwise [resolve] of the [detected] type. */
+        fun effective(raw: RawMemory, detected: MediaType?): MediaType? = when {
+            raw.userKeepsNote -> null
+            else -> raw.userMediaType ?: resolve(raw.kind, detected)
+        }
+
+        /** Value stored in `memory_user_types.media_type` when the user keeps a note plain. */
+        const val USER_TYPE_NOTE = "NOTE"
+
         fun fromName(name: String?): MediaType? = entries.firstOrNull { it.name == name }
 
-        /** Types a user may pick for a [kind] when detection got it wrong (empty for notes). */
+        /**
+         * Types a user may pick for a [kind] when detection got it wrong. For notes this is only [RECIPE]; the
+         * Inspector adds a NOTE choice that keeps a note plain (see [RawMemory.userKeepsNote]).
+         */
         fun choicesFor(kind: MemoryKind): List<MediaType> = when (kind) {
-            MemoryKind.FACT -> emptyList()
-            MemoryKind.FILE -> listOf(RECEIPT, TICKET, DOCUMENT)
+            MemoryKind.FACT -> NOTE_TYPES
+            MemoryKind.FILE -> listOf(RECEIPT, TICKET, RECIPE, DOCUMENT)
             MemoryKind.PHOTO, MemoryKind.RECEIPT, MemoryKind.IMAGE -> entries
         }
     }
@@ -122,7 +142,12 @@ data class RawMemory(
      * Type the user picked in the Inspector (`memory_user_types` overlay, never written by enrichment);
      * overrides detection. `null` means "use the detected type".
      */
-    val userMediaType: MediaType? = null
+    val userMediaType: MediaType? = null,
+    /**
+     * The user marked this note as a plain note in the Inspector (`memory_user_types.media_type = 'NOTE'`), so a
+     * detected [MediaType.RECIPE] is ignored.
+     */
+    val userKeepsNote: Boolean = false
 ) {
     /** Current user-facing content: the latest user edit, otherwise the original capture. */
     val text: String get() = editedText ?: rawText
@@ -163,8 +188,8 @@ data class MemoryRecord(
     /** Rebuildable place labels for [location]; see [PlaceLabels]. */
     val place: MemoryPlace? = null
 ) {
-    /** Effective type: the user's pick, otherwise detection (see [MediaType.resolve]); `null` for notes. */
-    val mediaType: MediaType? get() = raw.userMediaType ?: MediaType.resolve(raw.kind, derived.mediaType)
+    /** Effective type: the user's pick, otherwise detection (see [MediaType.resolve]); `null` for plain notes. */
+    val mediaType: MediaType? get() = MediaType.effective(raw, derived.mediaType)
 }
 
 /** Grounded reference linking an answer citation back to a raw memory. */
@@ -242,6 +267,7 @@ enum class VaultFilter(val label: String) {
     SCREENSHOTS("SCREENSHOTS"),
     RECEIPTS("RECEIPTS"),
     TICKETS("TICKETS"),
+    RECIPES("RECIPES"),
     DOCUMENTS("DOCUMENTS"),
 
     /** Memories mentioning a date from today on, soonest first. */
@@ -253,6 +279,7 @@ enum class VaultFilter(val label: String) {
         SCREENSHOTS -> record.mediaType == MediaType.SCREENSHOT
         RECEIPTS -> record.mediaType == MediaType.RECEIPT
         TICKETS -> record.mediaType == MediaType.TICKET
+        RECIPES -> record.mediaType == MediaType.RECIPE
         DOCUMENTS -> record.mediaType == MediaType.DOCUMENT
         UPCOMING -> EventDate.upcoming(record.derived.eventDates, today).isNotEmpty()
     }
