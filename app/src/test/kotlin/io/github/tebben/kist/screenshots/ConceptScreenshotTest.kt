@@ -83,6 +83,7 @@ class ConceptScreenshotTest {
             scheduleAsyncEnrichment = false
         )?.let { repo.enrichMemory(it.raw.id) }
         image("IMG_20261216_1830.png", "Albert Heijn groceries € 23,47", MediaType.RECEIPT, receiptBitmap())
+        backdate()
     }
 
     @Test
@@ -128,6 +129,17 @@ class ConceptScreenshotTest {
                 composeRule.mainClock.advanceTimeBy(400)
             }
             shot("04_vault_search_fts")
+        }
+    }
+
+    /** Spread capture dates over the past months so the slots show relative and absolute dates. */
+    private fun backdate() {
+        val db = app.container.dbHelper.writableDatabase
+        val today = java.time.LocalDate.now()
+        val ages = mapOf(1L to 140L, 2L to 64L, 3L to 19L, 4L to 9L, 5L to 3L, 1021L to 1L)
+        ages.forEach { (id, days) ->
+            val d = today.minusDays(days).toString()
+            db.execSQL("UPDATE raw_memories SET captured_date = ?, captured_time = ? WHERE id = ?", arrayOf<Any>(d, "%02d:%02d".format(8 + id % 10, (id * 7) % 60), id))
         }
     }
 
