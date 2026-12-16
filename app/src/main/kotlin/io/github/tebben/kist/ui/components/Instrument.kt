@@ -235,7 +235,8 @@ fun InstrumentDisplay(
     busy: Boolean,
     busyLabel: String?,
     onOpenEngine: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onToggleStyle: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val shape = RoundedCornerShape(8.dp)
@@ -255,7 +256,8 @@ fun InstrumentDisplay(
             lit = colors.displayInk,
             unlit = colors.displayDim,
             pitch = 2.4.dp,
-            accentLastDot = modeColor
+            accentLastDot = modeColor,
+            modifier = Modifier.clickable(onClick = onToggleStyle)
         )
         Box(Modifier.width(1.dp).height(18.dp).background(colors.displayDim))
         Row(
@@ -314,6 +316,112 @@ fun InstrumentDisplay(
                 color = colors.displayMuted,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1
+            )
+        }
+    }
+}
+
+/** Which header the screens use; switchable in Local Engine (or by tapping the dot-matrix mark). */
+enum class HeaderStyle { PANEL, STRIP }
+
+/**
+ * Big instrument panel (the first K.01 version): dot-matrix mode word, dot-matrix clock, mono readouts,
+ * engine LED and a full-width activity meter.
+ */
+@Composable
+fun InstrumentPanel(
+    mode: String,
+    modeColor: Color,
+    index: Int,
+    readouts: List<String>,
+    clock: String,
+    engineLabel: String,
+    engineLed: EngineLed,
+    busy: Boolean,
+    busyLabel: String?,
+    onOpenEngine: () -> Unit,
+    modifier: Modifier = Modifier,
+    onToggleStyle: () -> Unit = {}
+) {
+    val colors = LocalKistColors.current
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.display)
+            .border(1.dp, colors.border, shape)
+            .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DotMatrixText(
+                text = mode,
+                lit = modeColor,
+                unlit = colors.displayDim,
+                pitch = 3.6.dp,
+                modifier = Modifier.clickable(onClick = onToggleStyle)
+            )
+            Spacer(Modifier.weight(1f))
+            DotMatrixText(text = clock, lit = colors.displayInk, unlit = colors.displayDim, pitch = 2.4.dp)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "%02d/03".format(index),
+                style = MaterialTheme.typography.labelSmall,
+                color = modeColor,
+                fontWeight = FontWeight.Bold
+            )
+            readouts.forEach {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.displayMuted,
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(onClick = onOpenEngine)
+                    .border(1.dp, colors.displayDim, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Led(
+                    color = when (engineLed) {
+                        EngineLed.READY -> colors.ledGreen
+                        EngineLed.BUSY -> colors.signal
+                        EngineLed.IDLE -> colors.displayMuted
+                    },
+                    blinking = engineLed == EngineLed.BUSY
+                )
+                Text(
+                    text = engineLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.displayInk,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ActivityMeter(busy = busy, color = colors.signal, modifier = Modifier.weight(1f))
+            Text(
+                text = busyLabel ?: "IDLE",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (busy) colors.signal else colors.displayMuted,
+                fontWeight = FontWeight.Bold
             )
         }
     }

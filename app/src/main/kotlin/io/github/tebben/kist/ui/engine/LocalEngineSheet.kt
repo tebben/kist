@@ -48,6 +48,8 @@ import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.VaultStats
 import io.github.tebben.kist.ui.components.CloseGlyph
+import io.github.tebben.kist.ui.components.HeaderStyle
+import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 
@@ -76,7 +78,9 @@ fun LocalEngineSheet(
     onSaveHfToken: (String) -> Unit,
     onClearHfToken: () -> Unit,
     onReindexVault: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    headerStyle: HeaderStyle = HeaderStyle.STRIP,
+    onSelectHeaderStyle: (HeaderStyle) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     var pendingImportModelId by remember { mutableStateOf<String?>(null) }
@@ -154,6 +158,7 @@ fun LocalEngineSheet(
                         .padding(horizontal = KistSpacing.screenPad, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    HeaderStyleSwitch(headerStyle, onSelectHeaderStyle)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -366,5 +371,32 @@ private fun MetricRow(label: String, value: String, highlight: Boolean = false) 
             color = if (highlight) colors.signal else colors.ink,
             fontWeight = FontWeight.Bold
         )
+    }
+}
+
+/** K.01 concept: pick the big display panel or the slim ticker strip (also toggled by tapping the dot matrix). */
+@Composable
+private fun HeaderStyleSwitch(style: HeaderStyle, onSelect: (HeaderStyle) -> Unit) {
+    val colors = LocalKistColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "DISPLAY · HEADER STYLE",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.muted,
+            fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(HeaderStyle.PANEL to "panel", HeaderStyle.STRIP to "strip").forEach { (value, label) ->
+                KeyCap(
+                    color = colors.signal,
+                    armed = style == value,
+                    onClick = { onSelect(value) },
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    showLed = false
+                ) { ink ->
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
     }
 }

@@ -119,6 +119,37 @@ fun MemoryInspectorSheet(
                 }
             }
 
+            if (mediaFile != null && record.raw.kind == MemoryKind.FILE) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.recessed)
+                        .border(1.dp, colors.border, RoundedCornerShape(6.dp))
+                        .clickable(onClick = onOpenMedia)
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    FileGlyph(color = colors.ink, size = 30.dp)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = record.raw.mediaName ?: mediaFile.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.ink,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${record.raw.mediaExtension?.uppercase() ?: "FILE"} · ${formatKb(mediaFile.length())} · OPENS IN VIEWER APP",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted
+                        )
+                    }
+                    Text("↗", style = MaterialTheme.typography.labelMedium, color = colors.ink, fontWeight = FontWeight.Bold)
+                }
+            }
+
             if (isEditing) {
                 EditTextCard(
                     initialText = record.raw.text,
@@ -205,15 +236,23 @@ private fun InspectorHeader(record: MemoryRecord) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = record.raw.code.substringAfterLast('·'),
-            style = MaterialTheme.typography.titleLarge.copy(fontSize = 40.sp, lineHeight = 40.sp, letterSpacing = (-1.5).sp),
-            color = colors.ink
-        )
+        Column {
+            Text(text = "MEM", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            val number = record.raw.code.substringAfterLast('·')
+            Text(
+                text = number,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = if (number.length <= 3) 40.sp else 32.sp,
+                    lineHeight = 40.sp,
+                    letterSpacing = (-1.5).sp
+                ),
+                color = colors.ink
+            )
+        }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = listOfNotNull(
-                    record.mediaType?.label ?: if (record.raw.kind == MemoryKind.FILE) "DOCUMENT" else "FACT",
+                    record.mediaType?.label ?: if (record.raw.kind == MemoryKind.FILE) "DOCUMENT" else "NOTE",
                     record.raw.mediaExtension?.uppercase()
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium,
@@ -468,4 +507,10 @@ private fun AssignSpaceCard(record: MemoryRecord, spaces: List<Space>, onAssignS
             }
         }
     }
+}
+
+/** `12345` bytes -> `12,1 kB` (decimal comma). */
+private fun formatKb(bytes: Long): String {
+    val tenths = (bytes * 10 + 512) / 1024
+    return "${tenths / 10},${tenths % 10} kB"
 }

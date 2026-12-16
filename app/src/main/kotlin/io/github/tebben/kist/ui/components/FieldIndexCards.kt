@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.MediaType
@@ -243,7 +244,7 @@ fun MemoryCardView(
 @Composable
 private fun MemorySlot(
     record: MemoryRecord,
-    typeLabel: String,
+    typeLabel: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(5.dp),
@@ -264,21 +265,29 @@ private fun MemorySlot(
         Row(modifier = Modifier.height(IntrinsicSize.Min).padding(bottom = bottomInset)) {
             Column(
                 modifier = Modifier
-                    .width(58.dp)
+                    .width(60.dp)
                     .padding(start = 10.dp, top = 9.dp, bottom = 9.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Text(
-                    text = slotNumber(record.raw.code),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = if (progress != null) colors.signal else colors.ink
-                )
-                Text(
-                    text = typeLabel,
+                    text = "MEM",
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted,
+                    color = if (progress != null) colors.signal else colors.muted
+                )
+                val number = slotNumber(record.raw.code)
+                Text(
+                    text = number,
+                    // 3 digits at full size; 4+ digits (MEM·1000 and up) step down so the column never grows.
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = when {
+                            number.length <= 3 -> 20.sp
+                            number.length == 4 -> 16.sp
+                            else -> 13.sp
+                        }
+                    ),
+                    color = if (progress != null) colors.signal else colors.ink,
                     maxLines = 1,
-                    overflow = TextOverflow.Clip
+                    softWrap = false
                 )
             }
             Box(Modifier.width(1.dp).fillMaxHeight().background(colors.border))
@@ -288,15 +297,20 @@ private fun MemorySlot(
                     .padding(horizontal = 11.dp, vertical = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                // Meta line, left-aligned so it lines up the same with or without a thumbnail:
+                // Space · date time · type (type only for media; plain notes are just MEM).
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    SpaceInlineMarker(record.space)
                     Text(
                         text = buildString {
                             append(record.raw.capturedDate)
-                            append("  ")
+                            append(" ")
                             append(record.raw.capturedTime)
+                            typeLabel?.let { append(" · ").append(it) }
                             record.raw.exifLocation?.let { append(" · ").append(it) }
                         },
                         style = MaterialTheme.typography.labelSmall,
@@ -305,8 +319,6 @@ private fun MemorySlot(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(Modifier.width(6.dp))
-                    SpaceInlineMarker(record.space)
                 }
                 ProgressLine(record)
                 body()
@@ -316,6 +328,28 @@ private fun MemorySlot(
                 trailing()
             }
         }
+    }
+}
+
+/** Stand-in for a thumbnail on file slots: a recessed tile with the file glyph and its extension. */
+@Composable
+private fun FileTile(extension: String?) {
+    val colors = LocalKistColors.current
+    Column(
+        modifier = Modifier
+            .width(84.dp)
+            .fillMaxHeight()
+            .background(colors.recessed),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+    ) {
+        FileGlyph(color = colors.ink, size = 22.dp)
+        Text(
+            text = extension?.uppercase() ?: "FILE",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.muted,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
@@ -421,7 +455,7 @@ private fun FactIndexCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    MemorySlot(record = record, typeLabel = "FACT", onClick = onClick, modifier = modifier) {
+    MemorySlot(record = record, typeLabel = null, onClick = onClick, modifier = modifier) {
         Text(
             text = record.raw.text,
             style = MaterialTheme.typography.bodyMedium,
@@ -442,9 +476,11 @@ private fun FileIndexCard(
     val colors = LocalKistColors.current
     MemorySlot(
         record = record,
-        typeLabel = record.raw.mediaExtension?.uppercase() ?: "DOC",
+        typeLabel = listOfNotNull(record.derived.mediaType?.let(::shortType) ?: "DOC", record.raw.mediaExtension?.uppercase())
+            .distinct().joinToString(" · "),
         onClick = onClick,
-        modifier = modifier
+        modifier = modifier,
+        trailing = { FileTile(record.raw.mediaExtension) }
     ) {
         record.raw.mediaName?.let { name ->
             Text(
