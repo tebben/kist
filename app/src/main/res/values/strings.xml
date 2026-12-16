@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Kist</string>
+    <string name="share_target_label">Save to Kist</string>
     <string name="widget_quick_capture_label">Kist quick capture</string>
-    <string name="widget_quick_capture_description">Jump straight into a new note, photo, or receipt capture.</string>
+    <string name="widget_quick_capture_description">Jump straight into a new note, camera shot, or image from your gallery.</string>
     <string name="widget_action_note">NOTE</string>
-    <string name="widget_action_photo">PHOTO</string>
-    <string name="widget_action_receipt">RECEIPT</string>
+    <string name="widget_action_camera">CAMERA</string>
+    <string name="widget_action_gallery">IMAGE</string>
 </resources>

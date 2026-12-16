@@ -40,7 +40,7 @@ import java.io.File
  * without Hilt/Dagger/KSP build overhead.
  */
 class KistContainer(context: Context) {
-    private val appContext = context.applicationContext
+    val appContext: Context = context.applicationContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val dbHelper = KistDatabaseHelper(appContext)

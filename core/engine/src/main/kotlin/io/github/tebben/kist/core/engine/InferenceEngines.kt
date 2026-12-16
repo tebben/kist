@@ -43,7 +43,7 @@ interface EmbeddingEngine {
     suspend fun unload() = Unit
 }
 
-/** On-device receipt & text OCR engine (e.g. PaddleOCR Mobile via ONNX/NCNN). */
+/** On-device image text OCR engine (e.g. PaddleOCR Mobile via ONNX/NCNN). */
 interface OcrEngine {
     val modelId: String
     val isReady: Boolean
@@ -105,7 +105,7 @@ object ModelCatalog {
             runtimeLabel = "LiteRT-LM",
             sizeBytes = 2_590_000_000L,
             license = "Apache 2.0",
-            details = "Fastest local Ask answers & photo captions with lower RAM use.",
+            details = "Fastest local Ask answers & image captions with lower RAM use.",
             status = ModelStatus.NOT_DOWNLOADED,
             memoryTier = ModelMemoryTier.HEAVY,
             requiresHfToken = false,
@@ -183,7 +183,7 @@ object ModelCatalog {
             runtimeLabel = "ONNX Runtime",
             sizeBytes = 21_400_000L,
             license = "Apache 2.0",
-            details = "Reads receipt store names, model/serial codes, dates, and totals.",
+            details = "Reads text in receipts, screenshots, and documents; spots image types.",
             status = ModelStatus.NOT_DOWNLOADED,
             memoryTier = ModelMemoryTier.HEAVY,
             requiresHfToken = false,

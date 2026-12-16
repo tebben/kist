@@ -1,10 +1,78 @@
 package io.github.tebben.kist.core.model
 
-/** Supported capture silhouettes for Kist memories. */
+/**
+ * What the user captured, stored immutably in `raw_memories.kind`.
+ *
+ * New image captures are always [IMAGE] and small files (PDF, plain text, Markdown) are [FILE]: the user
+ * never says what they are, and their [MediaType] is detected during enrichment. [PHOTO] and [RECEIPT] are
+ * legacy explicit captures from before automatic detection; a legacy [RECEIPT] stays a receipt, a legacy
+ * [PHOTO] is re-detected like [IMAGE].
+ */
 enum class MemoryKind {
     FACT,
     PHOTO,
-    RECEIPT
+    RECEIPT,
+    IMAGE,
+    FILE
+}
+
+/**
+ * Detected content type of an image or file memory, stored in the rebuildable
+ * `derived_enrichments.media_type`. Images can be any type; files are [RECEIPT] or [DOCUMENT].
+ */
+enum class MediaType(val label: String, val tag: String) {
+    /** Camera photo of a scene, object, or person with little readable text. */
+    PHOTO("PHOTO", "#photo"),
+
+    /** Screen capture of an app, website, or chat. */
+    SCREENSHOT("SCREENSHOT", "#screenshot"),
+
+    /** Paper or digital purchase receipt; drives deterministic receipt fact extraction. */
+    RECEIPT("RECEIPT", "#receipt"),
+
+    /** Text-dense image or file that is not a receipt or screenshot (letter, manual, label, note file). */
+    DOCUMENT("DOCUMENT", "#document");
+
+    companion object {
+        /**
+         * Effective type of a memory: `null` for notes, the legacy explicit choice for [MemoryKind.RECEIPT],
+         * otherwise the [detected] type. Not yet detected, an image shows as [PHOTO] and a file as [DOCUMENT].
+         */
+        fun resolve(kind: MemoryKind, detected: MediaType?): MediaType? = when (kind) {
+            MemoryKind.FACT -> null
+            MemoryKind.RECEIPT -> RECEIPT
+            MemoryKind.PHOTO, MemoryKind.IMAGE -> detected ?: PHOTO
+            MemoryKind.FILE -> detected ?: DOCUMENT
+        }
+
+        fun fromName(name: String?): MediaType? = entries.firstOrNull { it.name == name }
+
+        /** Types a user may pick for a [kind] when detection got it wrong (empty for notes). */
+        fun choicesFor(kind: MemoryKind): List<MediaType> = when (kind) {
+            MemoryKind.FACT -> emptyList()
+            MemoryKind.FILE -> listOf(RECEIPT, DOCUMENT)
+            MemoryKind.PHOTO, MemoryKind.RECEIPT, MemoryKind.IMAGE -> entries
+        }
+    }
+}
+
+/** Default `raw_text` stored when a capture has no user-typed text. */
+object CapturePlaceholders {
+    const val NOTE = "Saved note"
+    const val IMAGE = "Captured image"
+    const val FILE = "Saved file"
+    private val all = setOf(NOTE, IMAGE, FILE, "Captured photo", "Captured receipt")
+
+    fun forKind(kind: MemoryKind): String = when (kind) {
+        MemoryKind.FACT -> NOTE
+        MemoryKind.PHOTO -> "Captured photo"
+        MemoryKind.RECEIPT -> "Captured receipt"
+        MemoryKind.IMAGE -> IMAGE
+        MemoryKind.FILE -> FILE
+    }
+
+    /** True when [text] is a generated placeholder rather than something the user typed. */
+    fun isPlaceholder(text: String): Boolean = all.any { it.equals(text.trim(), ignoreCase = true) }
 }
 
 /** Background indexing lifecycle of derived enrichments. */
@@ -44,10 +112,20 @@ data class RawMemory(
     val capturedTime: String,
     val exifLocation: String?,
     val editedText: String? = null,
-    val editedAtIso: String? = null
+    val editedAtIso: String? = null,
+    /** Original file name of an attached image or file (e.g. `factuur-2026-1234.pdf`), when known. */
+    val mediaName: String? = null,
+    /**
+     * Type the user picked in the Inspector (`memory_user_types` overlay, never written by enrichment);
+     * overrides detection. `null` means "use the detected type".
+     */
+    val userMediaType: MediaType? = null
 ) {
     /** Current user-facing content: the latest user edit, otherwise the original capture. */
     val text: String get() = editedText ?: rawText
+
+    /** Lowercase extension of [mediaRelPath] (`pdf`, `txt`, `md`, `jpg`, ...), or `null` without media. */
+    val mediaExtension: String? get() = mediaRelPath?.substringAfterLast('.', "")?.lowercase()?.ifEmpty { null }
 
     val isEdited: Boolean get() = editedText != null
 }
@@ -63,7 +141,13 @@ data class DerivedEnrichment(
     val tags: List<String>,
     val pipelineVersion: Int,
     val modelId: String,
-    val status: EnrichmentStatus
+    val status: EnrichmentStatus,
+    /** Detected image content type; `null` for notes and for images not yet enriched. */
+    val mediaType: MediaType? = null,
+    /** SHA-256 of the vault media file, for exact-duplicate checks. */
+    val mediaSha256: String? = null,
+    /** Dates (and times) mentioned in the memory's text, oldest first as found. */
+    val eventDates: List<EventDate> = emptyList()
 )
 
 /** Joined view combining immutable raw truth, derived index metadata, and assigned [Space]. */
@@ -71,7 +155,10 @@ data class MemoryRecord(
     val raw: RawMemory,
     val derived: DerivedEnrichment,
     val space: Space
-)
+) {
+    /** Effective type: the user's pick, otherwise detection (see [MediaType.resolve]); `null` for notes. */
+    val mediaType: MediaType? get() = raw.userMediaType ?: MediaType.resolve(raw.kind, derived.mediaType)
+}
 
 /** Grounded reference linking an answer citation back to a raw memory. */
 data class SourceCitation(
@@ -101,7 +188,10 @@ data class VaultStats(
     val vectorDimensions: Int,
     val activeEmbeddingModelId: String = "",
     val staleVectorCount: Int = 0,
-    val pendingReceiptOcrCount: Int = 0,
+    /** Image memories not yet read by the real OCR model. */
+    val pendingImageOcrCount: Int = 0,
+    /** Image / file memories never typed by media-type detection (captured before it existed). */
+    val undetectedMediaCount: Int = 0,
     val pendingLlmEnrichmentCount: Int = 0
 )
 
@@ -126,4 +216,36 @@ object SpaceColorPalette {
         0xFF7B4B94L,
         0xFF62605AL
     )
+}
+
+/** Vault filter chips next to the Space chips. */
+enum class VaultFilter(val label: String) {
+    NOTES("NOTES"),
+    PHOTOS("PHOTOS"),
+    SCREENSHOTS("SCREENSHOTS"),
+    RECEIPTS("RECEIPTS"),
+    DOCUMENTS("DOCUMENTS"),
+
+    /** Memories mentioning a date from today on, soonest first. */
+    UPCOMING("UPCOMING");
+
+    fun matches(record: MemoryRecord, today: java.time.LocalDate): Boolean = when (this) {
+        NOTES -> record.mediaType == null
+        PHOTOS -> record.mediaType == MediaType.PHOTO
+        SCREENSHOTS -> record.mediaType == MediaType.SCREENSHOT
+        RECEIPTS -> record.mediaType == MediaType.RECEIPT
+        DOCUMENTS -> record.mediaType == MediaType.DOCUMENT
+        UPCOMING -> EventDate.upcoming(record.derived.eventDates, today).isNotEmpty()
+    }
+}
+
+/** Why [record] looks like a duplicate of the memory being inspected. */
+data class DuplicateMatch(val record: MemoryRecord, val reason: Reason) {
+    enum class Reason(val label: String) {
+        /** Byte-identical media file. */
+        SAME_FILE("SAME FILE"),
+
+        /** Same date and total, compatible store: e.g. the paper receipt and the emailed PDF. */
+        SAME_RECEIPT("SAME STORE, TOTAL & DATE")
+    }
 }

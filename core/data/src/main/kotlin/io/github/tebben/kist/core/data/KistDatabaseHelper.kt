@@ -42,12 +42,14 @@ class KistDatabaseHelper(context: Context) :
                 captured_at_iso TEXT NOT NULL,
                 captured_date TEXT NOT NULL,
                 captured_time TEXT NOT NULL,
-                exif_location TEXT
+                exif_location TEXT,
+                media_name TEXT
             )
             """.trimIndent()
         )
 
         createUserEditsTable(db)
+        createUserTypesTable(db)
 
         db.execSQL(
             """
@@ -62,7 +64,10 @@ class KistDatabaseHelper(context: Context) :
                 pipeline_version INTEGER NOT NULL,
                 model_id TEXT NOT NULL,
                 status TEXT NOT NULL,
-                updated_at_iso TEXT NOT NULL
+                updated_at_iso TEXT NOT NULL,
+                media_type TEXT,
+                media_sha256 TEXT,
+                event_dates TEXT
             )
             """.trimIndent()
         )
@@ -126,6 +131,15 @@ class KistDatabaseHelper(context: Context) :
             if (oldVersion < 3) {
                 createUserEditsTable(db)
             }
+            if (oldVersion < 4) {
+                // Detected media type (PHOTO / SCREENSHOT / RECEIPT / DOCUMENT); filled by the next enrichment.
+                db.execSQL("ALTER TABLE derived_enrichments ADD COLUMN media_type TEXT")
+                // Original attachment file name, written once at capture like the rest of raw_memories.
+                db.execSQL("ALTER TABLE raw_memories ADD COLUMN media_name TEXT")
+                db.execSQL("ALTER TABLE derived_enrichments ADD COLUMN media_sha256 TEXT")
+                db.execSQL("ALTER TABLE derived_enrichments ADD COLUMN event_dates TEXT")
+                createUserTypesTable(db)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -148,6 +162,22 @@ class KistDatabaseHelper(context: Context) :
         )
     }
 
+    /**
+     * User-picked media type overriding detection (ADR 0010). Like `memory_user_edits` it is written only by
+     * an explicit user action and survives **Re-index vault**.
+     */
+    private fun createUserTypesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS memory_user_types (
+                memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+                media_type TEXT NOT NULL,
+                set_at_iso TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
     private fun seedDefaultSpaces(db: SQLiteDatabase) {
         val nowIso = "2026-12-16T00:00:00"
         val inbox = DefaultSpaces.Inbox
@@ -164,7 +194,7 @@ class KistDatabaseHelper(context: Context) :
 
     companion object {
         const val DATABASE_NAME = "kist.db"
-        const val DATABASE_VERSION = 3
-        const val PIPELINE_VERSION = 1
+        const val DATABASE_VERSION = 4
+        const val PIPELINE_VERSION = 2
     }
 }

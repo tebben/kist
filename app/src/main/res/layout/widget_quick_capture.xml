@@ -63,7 +63,7 @@
         android:background="@color/widget_border" />
 
     <LinearLayout
-        android:id="@+id/widget_action_photo"
+        android:id="@+id/widget_action_camera"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
@@ -82,7 +82,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:fontFamily="monospace"
-            android:text="@string/widget_action_photo"
+            android:text="@string/widget_action_camera"
             android:textColor="@color/widget_ink"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -94,7 +94,7 @@
         android:background="@color/widget_border" />
 
     <LinearLayout
-        android:id="@+id/widget_action_receipt"
+        android:id="@+id/widget_action_gallery"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
@@ -106,14 +106,14 @@
             android:layout_width="18dp"
             android:layout_height="18dp"
             android:importantForAccessibility="no"
-            android:src="@drawable/widget_glyph_receipt" />
+            android:src="@drawable/widget_glyph_gallery" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:fontFamily="monospace"
-            android:text="@string/widget_action_receipt"
+            android:text="@string/widget_action_gallery"
             android:textColor="@color/widget_ink"
             android:textSize="12sp"
             android:textStyle="bold" />

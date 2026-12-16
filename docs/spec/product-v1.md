@@ -9,12 +9,12 @@ Give one primary user (Pixel 8 Pro) a zero-friction, 100% local pocket archive f
 ## Core v1 Capabilities
 
 1. **Instant Capture (`Stream`):**
-   - Quick composer bar pinned at thumb reach: text note + Camera capture + Gallery image/receipt picker + Send.
+   - Quick composer bar pinned at thumb reach: text note + Camera capture + Gallery image picker + small-file picker (PDF, `.txt`, `.md`) + Send. The Share Sheet takes the same. The user never labels an attachment; Kist detects photo, screenshot, receipt, or document (ADR 0009), so an emailed PDF invoice lands as a receipt.
    - Android Share Sheet target (`ACTION_SEND` for `text/plain` and `image/*`) pre-fills or captures content straight into Kist.
    - Saving writes to `raw_memories` + `filesDir/media/` in `< 100 ms` and schedules `WorkManager` enrichment (`EnrichmentWorker`) asynchronously.
 2. **Enrichment & Indexing (`WorkManager` + `:core:engine`):**
    - Extracts EXIF capture timestamp (`YYYY-MM-DD HH:mm`) and optional GPS context on photos.
-   - Runs `OcrEngine` on receipt/document images to capture verbatim model numbers, totals, and store names.
+   - Runs `OcrEngine` on every image to capture verbatim text (model numbers, totals, store names, chat and web text) and to detect the image type.
    - Generates concise summaries, tags, space routing (`Travel & Food`, `Home & Gear`, `Family`, `Ideas`), and `256`-dim embeddings (`EmbeddingEngine`).
 3. **Archive & Hybrid Search (`Vault`):**
    - Instant `FTS + VEC` search box + Space filter chips (`ALL`, `TRAVEL`, `HOME`, `FAMILY`, `IDEAS`).

@@ -24,8 +24,8 @@ class QuickCaptureWidgetProvider : AppWidgetProvider() {
         RemoteViews(context.packageName, R.layout.widget_quick_capture).apply {
             setOnClickPendingIntent(R.id.widget_open_app, openAppIntent(context))
             setOnClickPendingIntent(R.id.widget_action_note, captureIntent(context, QuickCaptureMode.NOTE))
-            setOnClickPendingIntent(R.id.widget_action_photo, captureIntent(context, QuickCaptureMode.PHOTO))
-            setOnClickPendingIntent(R.id.widget_action_receipt, captureIntent(context, QuickCaptureMode.RECEIPT))
+            setOnClickPendingIntent(R.id.widget_action_camera, captureIntent(context, QuickCaptureMode.CAMERA))
+            setOnClickPendingIntent(R.id.widget_action_gallery, captureIntent(context, QuickCaptureMode.GALLERY))
         }
 
     private fun captureIntent(context: Context, mode: QuickCaptureMode): PendingIntent =

@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -41,7 +42,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.EnrichmentStatus
+import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.Space
@@ -144,6 +147,39 @@ fun LocalEngineStatusPill(
     }
 }
 
+/** Which memories are in an AI pass right now; provided by `KistApp`, read by the cards' progress line. */
+data class AiPassState(val memoryIds: Set<Long> = emptySet(), val sweepRunning: Boolean = false)
+
+val LocalAiPassState = compositionLocalOf { AiPassState() }
+
+/**
+ * Live pipeline stage for a card, or `null` when there is nothing in flight: `READING…` while text is being
+ * read and the type detected, `AI SUMMARY…` while Gemma works on it.
+ */
+@Composable
+private fun progressLabel(record: MemoryRecord): String? {
+    val ai = LocalAiPassState.current
+    return when {
+        record.derived.status == EnrichmentStatus.PENDING ->
+            if (record.raw.mediaRelPath != null) "READING…" else "INDEXING…"
+        record.derived.status != EnrichmentStatus.LLM_INDEXED &&
+            (record.raw.id in ai.memoryIds || ai.sweepRunning) -> "AI SUMMARY…"
+        else -> null
+    }
+}
+
+@Composable
+private fun ProgressLine(record: MemoryRecord) {
+    val label = progressLabel(record) ?: return
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = LocalKistColors.current.signal,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(bottom = 3.dp)
+    )
+}
+
 @Composable
 fun MemoryCardView(
     record: MemoryRecord,
@@ -153,10 +189,11 @@ fun MemoryCardView(
     modifier: Modifier = Modifier,
     onOpenMedia: (() -> Unit)? = null
 ) {
-    when (record.raw.kind) {
-        MemoryKind.RECEIPT -> ReceiptCard(record, showTags, onClick, modifier)
-        MemoryKind.PHOTO -> PhotoContactCard(record, mediaFile, showTags, onClick, onOpenMedia, modifier)
-        MemoryKind.FACT -> FactIndexCard(record, showTags, onClick, modifier)
+    when {
+        record.mediaType == null -> FactIndexCard(record, showTags, onClick, modifier)
+        record.mediaType == MediaType.RECEIPT -> ReceiptCard(record, showTags, onClick, modifier)
+        record.raw.kind == MemoryKind.FILE -> FileIndexCard(record, showTags, onClick, modifier)
+        else -> PhotoContactCard(record, mediaFile, showTags, onClick, onOpenMedia, modifier)
     }
 }
 
@@ -198,6 +235,8 @@ private fun PhotoContactCard(
                     val stamp = buildString {
                         append(record.raw.code)
                         append(" · ")
+                        // Not-yet-detected images have no derived type yet; show no label until they do.
+                        record.derived.mediaType?.let { append(it.label).append(" · ") }
                         append(record.raw.capturedDate)
                         append(" ")
                         append(record.raw.capturedTime)
@@ -218,8 +257,9 @@ private fun PhotoContactCard(
                     SpaceInlineMarker(record.space)
                 }
                 Spacer(Modifier.height(5.dp))
+                ProgressLine(record)
                 Text(
-                    text = record.raw.text,
+                    text = imageCardText(record),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.ink
                 )
@@ -229,6 +269,16 @@ private fun PhotoContactCard(
             }
         }
     }
+}
+
+/** User text when they typed some; otherwise the AI caption/summary instead of a "Captured image" placeholder. */
+private fun imageCardText(record: MemoryRecord): String {
+    val text = record.raw.text
+    if (!CapturePlaceholders.isPlaceholder(text)) return text
+    val summary = record.derived.summary?.takeIf {
+        it.isNotBlank() && record.derived.status == EnrichmentStatus.LLM_INDEXED
+    }
+    return summary ?: text
 }
 
 @Composable
@@ -259,7 +309,11 @@ private fun ReceiptCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${record.raw.code} · RECEIPT · ${statusLabel(record.derived.status)}",
+                    text = buildString {
+                        append("${record.raw.code} · RECEIPT · ")
+                        if (record.raw.kind == MemoryKind.FILE) append("PDF · ")
+                        append(progressLabel(record) ?: statusLabel(record.derived.status))
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.muted
                 )
@@ -321,6 +375,7 @@ private fun FactIndexCard(
             }
             HorizontalDivider(thickness = 1.dp, color = colors.border)
             Column(modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV)) {
+                ProgressLine(record)
                 Text(
                     text = record.raw.text,
                     style = MaterialTheme.typography.bodyMedium,
@@ -332,6 +387,80 @@ private fun FactIndexCard(
             }
         }
     }
+}
+
+/** PDF / text / Markdown document: file name, then the AI summary or the opening lines of its text. */
+@Composable
+private fun FileIndexCard(
+    record: MemoryRecord,
+    showTags: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKistColors.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
+        color = colors.card,
+        border = BorderStroke(1.dp, colors.border)
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.recessed.copy(alpha = 0.45f))
+                    .padding(horizontal = KistSpacing.cardPadH, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val ext = record.raw.mediaExtension?.uppercase()
+                Text(
+                    text = listOfNotNull(record.raw.code, "DOCUMENT", ext, record.raw.capturedDate).joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted
+                )
+                SpaceInlineMarker(record.space)
+            }
+            HorizontalDivider(thickness = 1.dp, color = colors.border)
+            Column(modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV)) {
+                ProgressLine(record)
+                record.raw.mediaName?.let { name ->
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.ink,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(3.dp))
+                }
+                Text(
+                    text = fileCardText(record),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ink,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (showTags && record.derived.tags.isNotEmpty()) {
+                    TagRow(record.derived.tags)
+                }
+            }
+        }
+    }
+}
+
+private fun fileCardText(record: MemoryRecord): String {
+    val text = record.raw.text
+    if (!CapturePlaceholders.isPlaceholder(text)) return text
+    record.derived.summary
+        ?.takeIf { it.isNotBlank() && record.derived.status == EnrichmentStatus.LLM_INDEXED }
+        ?.let { return it }
+    return record.derived.ocrText?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }
+        ?.take(3)?.joinToString(" · ")?.takeIf { it.isNotEmpty() }
+        ?: text
 }
 
 @OptIn(ExperimentalLayoutApi::class)

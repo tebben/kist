@@ -162,7 +162,7 @@ fun AskScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Ask about facts, dates, receipts, or photos captured in your archive.",
+                            text = "Ask about facts, dates, receipts, photos, or screenshots captured in your archive.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.muted
                         )
