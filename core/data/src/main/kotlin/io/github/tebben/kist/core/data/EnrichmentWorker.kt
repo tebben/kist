@@ -40,7 +40,7 @@ class EnrichmentWorker(
     }
 
     companion object {
-        private const val UNIQUE_WORK_NAME = "kist-enrichment-queue"
+        internal const val UNIQUE_WORK_NAME = "kist-enrichment-queue"
 
         fun enqueue(context: Context) {
             val request = OneTimeWorkRequestBuilder<EnrichmentWorker>().build()
