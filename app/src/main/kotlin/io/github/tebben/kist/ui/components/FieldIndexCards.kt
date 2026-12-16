@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.TextStyle
 import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.MediaType
@@ -90,7 +91,7 @@ fun rememberPerforatedReceiptShape(
 
 /** Inline 6.dp colored square + uppercase monospace label (no left-border stripes). */
 @Composable
-fun SpaceInlineMarker(space: Space, modifier: Modifier = Modifier) {
+fun SpaceInlineMarker(space: Space, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.labelSmall) {
     val colors = LocalKistColors.current
     Row(
         modifier = modifier,
@@ -105,7 +106,7 @@ fun SpaceInlineMarker(space: Space, modifier: Modifier = Modifier) {
         )
         Text(
             text = space.code,
-            style = MaterialTheme.typography.labelSmall,
+            style = style,
             color = colors.muted,
             maxLines = 1
         )
@@ -267,7 +268,7 @@ private fun MemorySlot(
         Row(modifier = Modifier.height(IntrinsicSize.Min).padding(bottom = bottomInset)) {
             Column(
                 modifier = Modifier
-                    .width(60.dp)
+                    .width(64.dp)
                     .padding(start = 10.dp, top = 9.dp, bottom = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
@@ -279,14 +280,8 @@ private fun MemorySlot(
                 val number = slotNumber(record.raw.code)
                 Text(
                     text = number,
-                    // 3 digits at full size; 4+ digits (MEM·1000 and up) step down so the column never grows.
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = when {
-                            number.length <= 3 -> 17.sp
-                            number.length == 4 -> 14.sp
-                            else -> 12.sp
-                        }
-                    ),
+                        // One size for every slot (up to 99999) so 3- and 4-digit numbers sit evenly in a list.
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp),
                     color = if (progress != null) colors.signal else colors.ink,
                     maxLines = 1,
                     softWrap = false
@@ -306,14 +301,14 @@ private fun MemorySlot(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SpaceInlineMarker(record.space)
+                    SpaceInlineMarker(record.space, style = MetaStyle())
                     Text(
                         text = buildString {
-                            append(relativeStamp(record.raw.capturedDate, record.raw.capturedTime))
+                            append(relativeStamp(record.raw.capturedDate, record.raw.capturedTime).uppercase())
                             typeLabel?.let { append(" · ").append(it) }
                             record.raw.exifLocation?.let { append(" · ").append(it) }
                         },
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MetaStyle(),
                         color = colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -370,6 +365,10 @@ internal fun relativeStamp(date: String, time: String, today: LocalDate = LocalD
         else -> date
     }
 }
+
+/** Slot meta line: smaller than labels, all caps (`■ INBOX  TODAY 19:36 · PHOTO`). */
+@Composable
+private fun MetaStyle(): TextStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.7.sp)
 
 /** Four-to-five letter type codes for the slot column, like labels on a hardware panel. */
 private fun shortType(type: MediaType): String = when (type) {
