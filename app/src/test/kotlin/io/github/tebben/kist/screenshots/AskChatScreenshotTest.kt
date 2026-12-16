@@ -1,0 +1,141 @@
+package io.github.tebben.kist.screenshots
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.tebben.kist.core.engine.AskProgress
+import io.github.tebben.kist.core.engine.ModelCatalog
+import io.github.tebben.kist.core.model.AskResult
+import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.SourceCitation
+import io.github.tebben.kist.core.model.Space
+import io.github.tebben.kist.ui.ask.AnsweredAsk
+import io.github.tebben.kist.ui.ask.AskScreen
+import io.github.tebben.kist.ui.ask.AskStep
+import io.github.tebben.kist.ui.ask.PendingAsk
+import io.github.tebben.kist.ui.theme.KistTheme
+import java.time.LocalDateTime
+import java.time.ZoneId
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Renders the Ask conversation with fixed data: two finished answers plus a question that is still
+ * loading Gemma into RAM, so the inline step timeline is visible. Output: `ask/{light,dark}_chat.png`.
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w448dp-h997dp-normal-long-notround-any-xxhdpi-keyshidden-nonav")
+class AskChatScreenshotTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun darkChat() = render(dark = true)
+
+    @Test
+    fun lightChat() = render(dark = false)
+
+    @Test
+    fun darkEmpty() {
+        composeRule.setContent {
+            KistTheme(darkTheme = true) {
+                AskScreen(
+                    answers = emptyList(),
+                    spaces = listOf(INBOX),
+                    selectedScopeSpace = null,
+                    queryText = "",
+                    isQuerying = false,
+                    pendingAsk = null,
+                    onQueryTextChange = {},
+                    onSelectScope = {},
+                    onSubmitQuery = {},
+                    onClickCitation = {},
+                    resolveMediaFile = { null }
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/ask/dark_empty.png")
+    }
+
+    private fun render(dark: Boolean) {
+        val now = System.currentTimeMillis()
+        val pending = PendingAsk(
+            question = "What did I pay for the bike lights?",
+            steps = listOf(
+                AskStep(AskProgress.Retrieving, now - 6_400, now - 6_000),
+                AskStep(AskProgress.LoadingModel(ModelCatalog.GEMMA_4_E2B_ID), now - 6_000)
+            )
+        )
+        composeRule.setContent {
+            KistTheme(darkTheme = dark) {
+                AskScreen(
+                    answers = ANSWERS,
+                    spaces = listOf(INBOX),
+                    selectedScopeSpace = null,
+                    queryText = "",
+                    isQuerying = true,
+                    pendingAsk = pending,
+                    onQueryTextChange = {},
+                    onSelectScope = {},
+                    onSubmitQuery = {},
+                    onClickCitation = {},
+                    resolveMediaFile = { null }
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/ask/${if (dark) "dark" else "light"}_chat.png")
+    }
+
+    private companion object {
+        val T0: Long = LocalDateTime.of(2026, 12, 16, 18, 21).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val T1: Long = T0 + 3 * 60_000L
+        val INBOX = Space(id = 1, code = "INBOX", name = "Inbox", colorHex = 0xFF8A8A8A)
+
+        fun cite(id: Long, title: String, date: String) = SourceCitation(
+            memoryId = id,
+            memoryCode = "MEM·%03d".format(id),
+            title = title,
+            capturedDate = date,
+            space = INBOX,
+            kind = MemoryKind.FACT,
+            mediaRelPath = null
+        )
+
+        val ANSWERS = listOf(
+            AnsweredAsk(
+                AskResult(
+                    question = "When is the dentist?",
+                    answer = "Dentist appointment 2026-12-22 at 09:30, Dr. van Dijk, Stationsstraat 12 (2026-12-16) [MEM·002]",
+                    citations = listOf(cite(2, "Dentist appointment 2026-12-22 at 09:30, Dr. van Dijk", "2026-12-16")),
+                    usedDateMath = false,
+                    usedModelId = "extractive-local-stub"
+                ),
+                steps = listOf(
+                    AskStep(AskProgress.Retrieving, T0, T0 + 420),
+                    AskStep(AskProgress.Generating("extractive-local-stub"), T0 + 420, T0 + 480)
+                )
+            ),
+            AnsweredAsk(
+                AskResult(
+                    question = "What's the wifi password at the cabin?",
+                    answer = "The cabin wifi in Ommen uses forest-otter-42 [MEM·001].",
+                    citations = listOf(cite(1, "Wifi password at the cabin in Ommen: forest-otter-42", "2026-12-14")),
+                    usedDateMath = false,
+                    usedModelId = ModelCatalog.GEMMA_4_E2B_ID
+                ),
+                steps = listOf(
+                    AskStep(AskProgress.Retrieving, T1, T1 + 380),
+                    AskStep(AskProgress.Generating(ModelCatalog.GEMMA_4_E2B_ID), T1 + 380, T1 + 4_100)
+                )
+            )
+        )
+    }
+}

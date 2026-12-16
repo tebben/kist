@@ -63,12 +63,17 @@ data class PendingAsk(
 data class AnsweredAsk(
     val result: AskResult,
     val steps: List<AskStep> = emptyList()
-)
+) {
+    /** When the question was sent, or `null` for answers without a recorded timeline. */
+    val askedAtMs: Long? get() = steps.firstOrNull()?.startedAtMs
+}
 
-/** Spotlight-style placeholder: question headline + checklist of finished and running steps. */
+/**
+ * Live step timeline shown inside Kist's pending reply: finished steps with their duration, then the
+ * running step with an elapsed counter, an indeterminate bar and (for a model load) a one-line hint.
+ */
 @Composable
-fun PendingAnswerCard(pending: PendingAsk, modifier: Modifier = Modifier) {
-    val colors = LocalKistColors.current
+fun PendingStepTimeline(pending: PendingAsk, modifier: Modifier = Modifier) {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(pending.startedAtMs) {
         while (true) {
@@ -81,11 +86,6 @@ fun PendingAnswerCard(pending: PendingAsk, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = pending.question,
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.ink
-        )
         pending.steps.forEach { step ->
             if (step.finishedAtMs != null) {
                 FinishedStepRow(step)
@@ -153,9 +153,9 @@ private fun StepRow(glyph: String, label: String, trailing: String, accent: Colo
     }
 }
 
-/** Compact `SEARCH 0,4 s · MODEL LOAD 6,0 s · ANSWER 8,9 s` footer for a finished answer card. */
+/** Compact `SEARCH 0,4 s · MODEL LOAD 6,0 s · ANSWER 8,9 s` footer for a finished reply. */
 @Composable
-fun AskTimingFooter(steps: List<AskStep>) {
+fun AskTimingFooter(steps: List<AskStep>, modifier: Modifier = Modifier) {
     if (steps.isEmpty()) return
     val colors = LocalKistColors.current
     Text(
@@ -163,11 +163,12 @@ fun AskTimingFooter(steps: List<AskStep>) {
             "${footerLabel(step.progress)} ${EuropeanFormat.formatSeconds(step.durationMs ?: 0L)}"
         },
         style = MaterialTheme.typography.labelSmall,
-        color = colors.muted
+        color = colors.muted,
+        modifier = modifier
     )
 }
 
-private fun modelName(modelId: String): String =
+internal fun modelName(modelId: String): String =
     ModelCatalog.findById(modelId)?.displayName?.uppercase() ?: "EXTRACTIVE RECALL"
 
 private fun runningLabel(progress: AskProgress): String = when (progress) {

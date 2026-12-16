@@ -89,14 +89,27 @@ class StubLlmEngine(
             }
         }
 
-        val snippet = listOf(rawLine, ocrLine, factsLine)
-            .filter { it.isNotBlank() }
-            .distinct()
-            .joinToString(" · ")
+        val snippet = joinWithoutRepeats(listOf(rawLine, ocrLine, factsLine))
         val dateSuffix = dateMatch?.let { " ($it)" }.orEmpty()
         val cite = code?.let { " [$it]" }.orEmpty()
         return "$snippet$dateSuffix$cite".trim()
     }
+
+    /**
+     * Joins the Raw / OCR / Facts lines with ` · `, dropping any `·`-separated part already present in the
+     * text kept so far. A note's heuristic Facts line restates its own text, which used to show twice.
+     */
+    private fun joinWithoutRepeats(lines: List<String>): String {
+        val kept = mutableListOf<String>()
+        for (part in lines.flatMap { it.split(" · ") }.map { it.trim() }.filter { it.isNotEmpty() }) {
+            val soFar = kept.joinToString(" ").normalizedForCompare()
+            if (part.normalizedForCompare() !in soFar) kept += part
+        }
+        return kept.joinToString(" · ")
+    }
+
+    private fun String.normalizedForCompare(): String =
+        lowercase().replace(Regex("""[\s.,;:]+$"""), "").replace(Regex("""\s+"""), " ")
 
     override suspend fun describeImage(imagePath: String, prompt: String): String =
         "Photo captured locally (${imagePath.substringAfterLast('/')})."
