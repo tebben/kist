@@ -29,6 +29,7 @@ import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.ModelInstallSource
 import io.github.tebben.kist.core.model.ModelMemoryTier
 import io.github.tebben.kist.core.model.ModelStatus
+import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 
 /** Field Index card showing model task description, recommendation, selection vs RAM status, and actions. */
@@ -54,8 +55,8 @@ fun ModelSpecCard(
             .clip(RoundedCornerShape(10.dp))
             .background(colors.card)
             .border(1.dp, colors.border, RoundedCornerShape(10.dp))
-            .padding(11.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -79,7 +80,7 @@ fun ModelSpecCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.muted,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -152,26 +153,26 @@ fun ModelSpecCard(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             when (model.status) {
                 ModelStatus.NOT_DOWNLOADED, ModelStatus.ERROR -> {
-                    ModelActionButton("DOWNLOAD", accent = true, onClick = onDownload)
-                    ModelActionButton("IMPORT FILE", accent = false, onClick = onImportFile)
+                    ModelActionButton("↓ DOWNLOAD", ModelAction.FETCH, onClick = onDownload)
+                    ModelActionButton("IMPORT FILE", ModelAction.SECONDARY, onClick = onImportFile)
                 }
-                ModelStatus.DOWNLOADING -> ModelActionButton("CANCEL", accent = false, onClick = onCancel)
+                ModelStatus.DOWNLOADING -> ModelActionButton("CANCEL", ModelAction.SECONDARY, onClick = onCancel)
                 ModelStatus.DOWNLOADED -> {
                     if (model.isSelectedForRole) {
-                        ModelActionButton("LOAD NOW", accent = true, onClick = onLoad)
+                        ModelActionButton("▶ LOAD NOW", ModelAction.RUN, onClick = onLoad)
                     } else {
-                        ModelActionButton("USE THIS", accent = true, onClick = onSelect)
+                        ModelActionButton("USE THIS", ModelAction.RUN, onClick = onSelect)
                     }
-                    ModelActionButton("DELETE", accent = false, onClick = onDelete)
+                    ModelActionButton("DELETE", ModelAction.QUIET, onClick = onDelete)
                 }
                 ModelStatus.ACTIVE -> {
-                    ModelActionButton("FREE RAM", accent = false, onClick = onUnload)
-                    ModelActionButton("DELETE", accent = false, onClick = onDelete)
+                    ModelActionButton("■ FREE RAM", ModelAction.RELEASE, onClick = onUnload)
+                    ModelActionButton("DELETE", ModelAction.QUIET, onClick = onDelete)
                 }
             }
         }
@@ -212,21 +213,35 @@ private fun ModelStatusBadge(status: ModelStatus, isSelectedForRole: Boolean) {
     }
 }
 
+/**
+ * Hardware-key tiers so each action reads differently at a glance: FETCH (download, orange key),
+ * RUN (load / select, solid ink key), RELEASE (free RAM, green outline), SECONDARY (outlined), QUIET (delete).
+ */
+enum class ModelAction { FETCH, RUN, RELEASE, SECONDARY, QUIET }
+
 @Composable
-private fun ModelActionButton(label: String, accent: Boolean, onClick: () -> Unit) {
+fun ModelActionButton(label: String, action: ModelAction, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = LocalKistColors.current
+    val (fill, ink, edge) = when {
+        !enabled -> Triple(colors.recessed, colors.muted, colors.border)
+        action == ModelAction.FETCH -> Triple(colors.signal, colors.onSignal, colors.signal)
+        action == ModelAction.RUN -> Triple(colors.chipActiveBg, colors.chipActiveInk, colors.chipActiveBg)
+        action == ModelAction.RELEASE -> Triple(colors.recessed, colors.ledGreen, colors.ledGreen)
+        action == ModelAction.SECONDARY -> Triple(colors.recessed, colors.ink, colors.border)
+        else -> Triple(colors.card, colors.muted, colors.border)
+    }
     Surface(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.clickable(enabled = enabled, onClick = onClick),
         shape = RoundedCornerShape(7.dp),
-        color = colors.recessed,
-        border = BorderStroke(1.dp, if (accent) colors.signal else colors.border)
+        color = fill,
+        border = BorderStroke(1.dp, edge)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (accent) colors.signal else colors.ink,
+            color = ink,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         )
     }
 }

@@ -34,9 +34,18 @@ interface LlmEngine {
 
 /** On-device text/multimodal vector embedding engine (e.g. EmbeddingGemma 300M). */
 interface EmbeddingEngine {
+    /** Model that would embed a call made right now (may be a fallback while real weights are cold). */
     val modelId: String
     val dimensions: Int
     val isReady: Boolean
+
+    /**
+     * Model that vectors are expected to carry once the engine is warm. Use this to judge whether stored
+     * vectors are stale: unlike [modelId] it does not flip to a fallback just because weights are not
+     * loaded yet (app restart, idle eviction, memory pressure).
+     */
+    val indexModelId: String
+        get() = modelId
 
     suspend fun embedDocument(text: String): FloatArray
     suspend fun embedQuery(query: String): FloatArray

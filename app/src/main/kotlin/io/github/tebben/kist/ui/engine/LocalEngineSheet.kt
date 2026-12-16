@@ -108,7 +108,8 @@ fun LocalEngineSheet(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        // Edge-to-edge so the canvas runs under the status bar instead of leaving a scrim strip at the top.
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
             Column(
@@ -120,7 +121,7 @@ fun LocalEngineSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = KistSpacing.screenPad, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -150,8 +151,8 @@ fun LocalEngineSheet(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = KistSpacing.screenPad, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = KistSpacing.screenPad, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Column(
                         modifier = Modifier
@@ -159,8 +160,8 @@ fun LocalEngineSheet(
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.card)
                             .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 11.dp, vertical = 9.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                            .padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
                             text = "Works offline with built-in fallbacks. Download models below to upgrade specific tasks.",
@@ -177,20 +178,12 @@ fun LocalEngineSheet(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.muted
                             )
-                            Surface(
-                                modifier = Modifier.clickable(enabled = hasActiveHeavy, onClick = onUnloadHeavyModels),
-                                shape = RoundedCornerShape(6.dp),
-                                color = colors.recessed,
-                                border = BorderStroke(1.dp, if (hasActiveHeavy) colors.signal else colors.border)
-                            ) {
-                                Text(
-                                    text = "FREE HEAVY RAM",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (hasActiveHeavy) colors.signal else colors.muted,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
+                            ModelActionButton(
+                                label = "■ FREE HEAVY RAM",
+                                action = ModelAction.RELEASE,
+                                enabled = hasActiveHeavy,
+                                onClick = onUnloadHeavyModels
+                            )
                         }
                     }
 

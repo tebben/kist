@@ -1,9 +1,13 @@
 package io.github.tebben.kist.ui.components
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -47,6 +53,8 @@ import io.github.tebben.kist.core.model.ImageViewport
 import io.github.tebben.kist.core.model.ImageViewportMath
 import io.github.tebben.kist.core.model.ViewportBounds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
@@ -75,6 +83,26 @@ fun FullScreenMediaViewer(
 
     var viewport by remember(file.absolutePath) { mutableStateOf(ImageViewport()) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val scope = rememberCoroutineScope()
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+
+    // When all fingers lift, glide back to centred fit if the image is not zoomed in. A zoomed image
+    // stays wherever it was dragged.
+    fun settle() {
+        val from = viewport
+        val to = ImageViewportMath.settle(from)
+        if (to == from) return
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            animate(0f, 1f, animationSpec = tween(durationMillis = 220)) { t, _ ->
+                viewport = ImageViewport(
+                    scale = lerp(from.scale, to.scale, t),
+                    offsetX = lerp(from.offsetX, to.offsetX, t),
+                    offsetY = lerp(from.offsetY, to.offsetY, t)
+                )
+            }
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -100,6 +128,18 @@ fun FullScreenMediaViewer(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
+                        .pointerInput(Unit) {
+                            // Watches every gesture without consuming it: a new touch stops the glide
+                            // back, and lifting the last finger starts it.
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                settleJob?.cancel()
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Final)
+                                } while (event.changes.any { it.pressed })
+                                settle()
+                            }
+                        }
                         .pointerInput(bounds) {
                             detectTapGestures(
                                 onDoubleTap = { tap ->
@@ -145,7 +185,7 @@ fun FullScreenMediaViewer(
                 modifier = Modifier.align(Alignment.TopCenter)
             )
             Text(
-                text = "PINCH OR DOUBLE-TAP TO ZOOM",
+                text = "PINCH OR DOUBLE-TAP TO ZOOM · DRAG TO MOVE",
                 style = MaterialTheme.typography.labelSmall,
                 color = ViewerMuted,
                 modifier = Modifier
@@ -209,3 +249,5 @@ private sealed interface DecodeResult {
 
 private fun Offset.relativeToCenter(container: IntSize): Offset =
     Offset(x - container.width / 2f, y - container.height / 2f)
+
+private fun lerp(start: Float, stop: Float, fraction: Float): Float = start + (stop - start) * fraction
