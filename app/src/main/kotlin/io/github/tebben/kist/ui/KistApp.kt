@@ -52,6 +52,7 @@ import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
 import io.github.tebben.kist.core.engine.HeavyQueueState
 import io.github.tebben.kist.core.model.DuplicateMatch
 import io.github.tebben.kist.core.model.EnrichmentStatus
+import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.ModelRole
@@ -83,6 +84,10 @@ import io.github.tebben.kist.ui.engine.AppLockCard
 import io.github.tebben.kist.ui.engine.BackupCard
 import io.github.tebben.kist.ui.engine.BackupDialogs
 import io.github.tebben.kist.ui.engine.BackupUiState
+import io.github.tebben.kist.ui.engine.PlacesSection
+import io.github.tebben.kist.ui.stream.isInAppCameraUri
+import io.github.tebben.kist.location.CaptureLocationPrompt
+import io.github.tebben.kist.location.DeviceLocator
 import io.github.tebben.kist.ui.components.SectionHeader
 import io.github.tebben.kist.ui.engine.EnrichmentQueueUiState
 import io.github.tebben.kist.ui.engine.LocalEngineSheet
@@ -210,6 +215,11 @@ fun KistApp(
     var vaultSearchQuery by remember { mutableStateOf("") }
     var vaultSelectedSpaceId by remember { mutableStateOf<Long?>(null) }
     var vaultFilter by remember { mutableStateOf<VaultFilter?>(null) }
+    var vaultKnownPlaceId by remember { mutableStateOf<Long?>(null) }
+    var knownPlaces by remember { mutableStateOf<List<KnownPlace>>(emptyList()) }
+    // Memory saved just before the one-time "save where you are?" question; it gets the location if allowed.
+    var locationAskMemoryId by remember { mutableStateOf<Long?>(null) }
+    var locationPermissionMemoryId by remember { mutableStateOf<Long?>(null) }
     var vaultSearchMode by remember { mutableStateOf(SearchMode.MIX) }
     val uiPrefs = remember { container.appContext.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
     var headerStyle by remember {
@@ -257,6 +267,7 @@ fun KistApp(
     val isEngineDownloading = models.any { it.status == ModelStatus.DOWNLOADING }
     val hasActiveEngine = models.any { it.status == ModelStatus.ACTIVE }
     val enrichmentMode by container.enrichmentQueue.mode.collectAsStateWithLifecycle()
+    val summaryLanguage by container.summaryLanguage.language.collectAsStateWithLifecycle()
     val isEnrichingNow by container.enrichmentQueue.isEnrichingNow.collectAsStateWithLifecycle()
     val heavyQueueState by container.enrichmentQueue.heavyQueueState
         .collectAsStateWithLifecycle(initialValue = HeavyQueueState.IDLE)
@@ -268,7 +279,8 @@ fun KistApp(
             spaceId = vaultSelectedSpaceId,
             filter = vaultFilter,
             limit = vaultLimit,
-            mode = vaultSearchMode
+            mode = vaultSearchMode,
+            knownPlaceId = vaultKnownPlaceId
         )
     }
 
@@ -280,6 +292,8 @@ fun KistApp(
             vaultSelectedSpaceId = null
         }
         askScopeSpace = askScopeSpace?.let { scoped -> spaces.firstOrNull { it.id == scoped.id } }
+        knownPlaces = container.repository.listKnownPlaces()
+        if (vaultKnownPlaceId != null && knownPlaces.none { it.id == vaultKnownPlaceId }) vaultKnownPlaceId = null
         streamMemories = container.repository.listRecentMemories(streamLimit)
         if (includeVault) loadVault()
         vaultStats = container.repository.getVaultStats()
@@ -324,12 +338,12 @@ fun KistApp(
         }
     }
 
-    LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter, vaultSearchMode) {
+    LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter, vaultSearchMode, vaultKnownPlaceId) {
         // Let typing settle before embedding the query; a new keystroke cancels this effect.
         if (vaultSearchQuery.isNotBlank()) delay(VAULT_SEARCH_DEBOUNCE_MS)
         // New search terms start at rank 1 with a fresh window; plain refreshes (polling, edits, resume)
         // keep the scroll position and the pages already loaded.
-        val searchKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter|$vaultSearchMode"
+        val searchKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter|$vaultSearchMode|$vaultKnownPlaceId"
         val isNewSearch = vaultLastSearchKey != null && vaultLastSearchKey != searchKey
         if (isNewSearch) vaultLimit = StreamPaging.PAGE_SIZE
         loadVault()
@@ -504,6 +518,20 @@ fun KistApp(
                                     return@launch
                                 }
                                 refreshVaultData()
+                                // Notes and camera shots get the phone's location (opt-in); imported images keep
+                                // their own GPS tags. The fix may take seconds, so it runs beside enrichment.
+                                if (uriSnapshot == null || isInAppCameraUri(uriSnapshot)) {
+                                    if (!container.locationSettings.current.askedAboutCaptureLocation) {
+                                        locationAskMemoryId = inserted.raw.id
+                                    } else {
+                                        scope.launch {
+                                            container.recordCaptureLocation(inserted.raw.id)
+                                            refreshVaultData()
+                                        }
+                                    }
+                                } else if (inserted.location != null) {
+                                    container.afterLocated(listOf(inserted.raw.id))
+                                }
                                 container.repository.enrichMemory(inserted.raw.id)
                                 refreshVaultData()
                                 // Inline Gemma pass, or deferred to charging + idle per Local Engine setting.
@@ -543,6 +571,9 @@ fun KistApp(
                         onSearchQueryChange = { vaultSearchQuery = it },
                         onSelectSpace = { vaultSelectedSpaceId = it },
                         selectedFilter = vaultFilter,
+                        knownPlaces = knownPlaces,
+                        selectedKnownPlaceId = vaultKnownPlaceId,
+                        onSelectKnownPlace = { vaultKnownPlaceId = it },
                         searchMode = vaultSearchMode,
                         onSearchModeChange = { vaultSearchMode = it },
                         onSelectFilter = { vaultFilter = it },
@@ -617,6 +648,44 @@ fun KistApp(
         }
     }
 
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result.values.any { it }
+        container.locationSettings.setRecordCaptureLocation(granted)
+        val memoryId = locationPermissionMemoryId
+        locationPermissionMemoryId = null
+        if (granted && memoryId != null) {
+            scope.launch {
+                container.recordCaptureLocation(memoryId)
+                refreshVaultData()
+            }
+        }
+    }
+    locationAskMemoryId?.let { memoryId ->
+        CaptureLocationPrompt(
+            onAllow = {
+                if (container.deviceLocator.hasPermission()) {
+                    container.locationSettings.setRecordCaptureLocation(true)
+                    locationAskMemoryId = null
+                    scope.launch {
+                        container.recordCaptureLocation(memoryId)
+                        refreshVaultData()
+                    }
+                } else {
+                    // Android's own prompt answers next; the result above records the choice.
+                    locationPermissionMemoryId = memoryId
+                    locationAskMemoryId = null
+                    locationPermissionLauncher.launch(DeviceLocator.PERMISSIONS)
+                }
+            },
+            onNotNow = {
+                container.locationSettings.setRecordCaptureLocation(false)
+                locationAskMemoryId = null
+            }
+        )
+    }
+
     if (showEngineSheet) {
         LocalEngineSheet(
             models = models,
@@ -636,6 +705,8 @@ fun KistApp(
             ),
             onSelectEnrichmentMode = { mode -> container.enrichmentQueue.setMode(mode) },
             onEnrichPending = { container.enrichmentQueue.enrichPendingNow() },
+            summaryLanguage = summaryLanguage,
+            onSelectSummaryLanguage = container.summaryLanguage::set,
             onDownloadModel = { modelId -> container.modelManager.startDownload(modelId) },
             onImportModelFiles = { modelId, uris -> container.modelManager.startSafImport(modelId, uris) },
             onCancelTransfer = { modelId -> container.modelManager.cancelTransfer(modelId) },
@@ -688,10 +759,13 @@ fun KistApp(
                     onSetTimeout = container.appLock::setTimeout
                 )
             },
+            placesSection = {
+                PlacesSection(container = container, onPlacesChanged = { scope.launch { refreshVaultData() } })
+            },
             backupSection = {
                 val lastBackup by container.backupController.lastBackup.collectAsState()
                 SectionHeader(
-                    number = "09",
+                    number = "10",
                     title = "BACKUP",
                     led = when {
                         backupState is BackupUiState.Working -> LocalKistColors.current.signal

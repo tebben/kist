@@ -99,8 +99,9 @@ class VaultBackupManagerTest {
             "INSERT INTO memory_fts(memory_id, raw_text, ocr_text, summary, structured_facts, tags, exif_location) VALUES (?, 'koffie', '', '', '', '', 'Leiden 52,16 N 4,49 E')",
             arrayOf(id)
         )
-        dbHelper.writableDatabase.execSQL("CREATE TABLE IF NOT EXISTS known_places (id INTEGER PRIMARY KEY, name TEXT, latitude REAL, longitude REAL)")
-        dbHelper.writableDatabase.execSQL("INSERT INTO known_places (name, latitude, longitude) VALUES ('Home', 52.19, 4.42)")
+        dbHelper.writableDatabase.execSQL(
+            "INSERT INTO known_places (name, latitude, longitude, radius_m, created_at_iso) VALUES ('Home', 52.16, 4.50, 150, '2026-12-16T21:00:00')"
+        )
         return id
     }
 

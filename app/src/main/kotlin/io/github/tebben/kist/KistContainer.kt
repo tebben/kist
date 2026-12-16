@@ -2,9 +2,13 @@ package io.github.tebben.kist
 
 import android.content.Context
 import io.github.tebben.kist.core.data.EnrichmentQueue
+import io.github.tebben.kist.core.data.GeocodeWorker
+import io.github.tebben.kist.core.data.LocationSettings
+import io.github.tebben.kist.core.data.PlatformGeocoder
 import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.data.MediaStoreManager
+import io.github.tebben.kist.core.data.SummaryLanguageSetting
 import io.github.tebben.kist.core.data.VaultBackupManager
 import io.github.tebben.kist.core.data.models.HuggingFaceModelDownloader
 import io.github.tebben.kist.core.data.models.LiteRtLmEngine
@@ -24,13 +28,16 @@ import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
 import io.github.tebben.kist.core.engine.ManagedModelRuntime
 import io.github.tebben.kist.core.engine.MemoryLlmEnricher
 import io.github.tebben.kist.core.engine.ModelCatalog
+import io.github.tebben.kist.core.engine.OfflinePlaceIndex
 import io.github.tebben.kist.core.engine.OcrEngine
+import io.github.tebben.kist.core.engine.SemanticEchoGuard
 import io.github.tebben.kist.core.engine.StubLlmEngine
 import io.github.tebben.kist.core.engine.StubManagedModelRuntime
 import io.github.tebben.kist.core.engine.StubOcrEngine
 import io.github.tebben.kist.core.model.MemoryPressureLevel
 import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.lock.AppLock
+import io.github.tebben.kist.location.DeviceLocator
 import io.github.tebben.kist.lock.DeviceAuth
 import io.github.tebben.kist.ui.KEY_HEADER_STYLE
 import io.github.tebben.kist.ui.KEY_REINDEX_BANNER_DISMISSED
@@ -53,7 +60,7 @@ class KistContainer(context: Context) {
     val dbHelper = KistDatabaseHelper(appContext)
 
     /**
-     * Roadmap 4.2: encrypted vault export / restore. Only display and queue preferences travel; the app-lock
+     * Roadmap 4.2: encrypted vault export / restore. Display, queue, AI-language and location preferences travel; the app-lock
      * setting and the Hugging Face token stay on this phone.
      */
     val backupManager = VaultBackupManager(
@@ -61,7 +68,13 @@ class KistContainer(context: Context) {
         dbHelper = dbHelper,
         settingsAllowlist = mapOf(
             UI_PREFS to setOf(KEY_HEADER_STYLE),
-            EnrichmentQueue.PREFS_NAME to setOf(EnrichmentQueue.KEY_HEAVY_MODE)
+            EnrichmentQueue.PREFS_NAME to setOf(EnrichmentQueue.KEY_HEAVY_MODE),
+            SummaryLanguageSetting.PREFS_NAME to setOf(SummaryLanguageSetting.KEY_LANGUAGE),
+            LocationSettings.PREFS_NAME to setOf(
+                LocationSettings.KEY_RECORD,
+                LocationSettings.KEY_ASKED,
+                LocationSettings.KEY_GEOCODER
+            )
         ),
         appVersion = BuildConfig.VERSION_NAME
     ).also { it.cleanUpLeftovers() }
@@ -141,11 +154,26 @@ class KistContainer(context: Context) {
 
     val spaceClassifier = EmbeddingSpaceClassifier(embeddingEngine)
 
+    /** Local Engine "Summary language": English (default), Auto, or Dutch for captions, summaries and tags. */
+    val summaryLanguage = SummaryLanguageSetting(appContext)
+
     /** Gemma 4 caption/summary/tag/Space pass; inert until a LiteRT-LM bundle is installed & selected. */
     val llmEnricher = MemoryLlmEnricher(
         acquireEngine = { llmEngine.acquirePrimary() },
-        isEngineAvailable = { llmEngine.hasSelectedPrimary }
+        isEngineAvailable = { llmEngine.hasSelectedPrimary },
+        summaryLanguage = { summaryLanguage.current },
+        // Only EmbeddingGemma vectors carry meaning across languages; the hash fallback would misjudge echoes.
+        semanticEcho = SemanticEchoGuard(
+            embed = { text -> embeddingEngine.embedDocument(text).takeIf { onnxEmbeddingEngine.isReady } }
+        )
     )
+
+    /** Bundled GeoNames town list (about 4 MB heap), loaded on the first located memory. */
+    private val offlinePlaceIndex: OfflinePlaceIndex? by lazy {
+        runCatching { OfflinePlaceIndex.read(appContext.assets.open(OFFLINE_PLACES_ASSET)) }
+            .onFailure { android.util.Log.w("Kist", "Offline place index unavailable", it) }
+            .getOrNull()
+    }
 
     val repository = KistRepository(
         context = appContext,
@@ -154,8 +182,14 @@ class KistContainer(context: Context) {
         embeddingEngine = embeddingEngine,
         ocrEngine = ocrEngine,
         spaceClassifier = spaceClassifier,
-        llmEnricher = llmEnricher
+        llmEnricher = llmEnricher,
+        offlinePlaces = { offlinePlaceIndex }
     )
+
+    /** Location switches, the opt-in Android Geocoder, and the phone's own location (ADR 0013). */
+    val locationSettings = LocationSettings(appContext)
+    val geocoder = PlatformGeocoder(appContext)
+    val deviceLocator = DeviceLocator(appContext)
 
     /** Roadmap 3.4: heavy VLM pass inline vs. deferred to charging + idle, plus manual Enrich pending. */
     val enrichmentQueue = EnrichmentQueue(
@@ -204,4 +238,33 @@ class KistContainer(context: Context) {
     }
 
     fun resolveMediaFile(relPath: String?): File? = mediaManager.resolveMediaFile(relPath)
+
+    /**
+     * After an in-app note or camera capture: attach the phone's location when the user turned it on and
+     * granted permission, then let the opt-in geocoder name it. Never blocks the capture itself.
+     */
+    suspend fun recordCaptureLocation(memoryId: Long) {
+        if (!locationSettings.current.recordCaptureLocation) return
+        val fix = deviceLocator.currentLocation() ?: return
+        repository.attachDeviceLocation(memoryId, fix)
+        afterLocated(listOf(memoryId))
+    }
+
+    /** Town name for a spot, from the bundled index only (no network). */
+    fun offlinePlaceLabel(latitude: Double, longitude: Double): String? =
+        offlinePlaceIndex?.nearest(latitude, longitude)?.label
+
+    /** Towns in the bundled offline index (loads it once). */
+    fun offlinePlaceCount(): Int = offlinePlaceIndex?.size ?: 0
+
+    /** Queues street names for freshly located memories when the geocoder opt-in is on. */
+    fun afterLocated(memoryIds: List<Long>) {
+        if (locationSettings.current.geocoderEnabled && geocoder.isAvailable) {
+            GeocodeWorker.enqueueNew(appContext, memoryIds)
+        }
+    }
+
+    companion object {
+        const val OFFLINE_PLACES_ASSET = "geo/places.kpl"
+    }
 }

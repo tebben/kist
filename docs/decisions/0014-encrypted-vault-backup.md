@@ -1,4 +1,4 @@
-# ADR 0013 — Encrypted Vault Backup & Restore
+# ADR 0014 — Encrypted Vault Backup & Restore
 
 - **Date:** 2026-12-16
 - **Status:** Accepted

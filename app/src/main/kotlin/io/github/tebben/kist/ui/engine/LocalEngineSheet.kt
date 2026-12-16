@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.tebben.kist.core.engine.HeavyEnrichmentMode
+import io.github.tebben.kist.core.engine.SummaryLanguage
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.ModelMemoryTier
@@ -85,6 +86,11 @@ fun LocalEngineSheet(
     headerStyle: HeaderStyle = HeaderStyle.STRIP,
     onSelectHeaderStyle: (HeaderStyle) -> Unit = {},
     securitySection: (@Composable () -> Unit)? = null,
+    /** Places (ADR 0013); like [securitySection] the caller draws its own numbered header. */
+    placesSection: (@Composable () -> Unit)? = null,
+    summaryLanguage: SummaryLanguage = SummaryLanguage.DEFAULT,
+    onSelectSummaryLanguage: (SummaryLanguage) -> Unit = {},
+    /** Encrypted backup (ADR 0014), drawn by the caller, which owns the file pickers and dialogs. */
     backupSection: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalKistColors.current
@@ -240,14 +246,19 @@ fun LocalEngineSheet(
                         onSelectMode = onSelectEnrichmentMode,
                         onEnrichPending = onEnrichPending
                     )
+                    SummaryLanguageCard(language = summaryLanguage, onSelect = onSelectSummaryLanguage)
 
                     // 08 SECURITY: the caller draws its own section header so the LED can follow the lock state.
                     securitySection?.invoke()
-                    // 09 BACKUP (roadmap 4.2): drawn by the caller, which owns the file pickers and dialogs.
+
+                    // 09 PLACES: also drawn by the caller, after Security.
+                    placesSection?.invoke()
+
+                    // 10 BACKUP (roadmap 4.2): drawn by the caller, after Places.
                     backupSection?.invoke()
 
                     SectionHeader(
-                        number = "%02d".format(8 + listOfNotNull(securitySection, backupSection).size),
+                        number = "%02d".format(8 + listOfNotNull(securitySection, placesSection, backupSection).size),
                         title = "ARCHIVE INDEX",
                         led = if (isReindexing) colors.signal else colors.ledGreen,
                         tag = "V${stats.pipelineVersion}"

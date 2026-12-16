@@ -7,6 +7,11 @@
     <!-- App lock: fingerprint / face via the platform BiometricPrompt (normal permission, no runtime prompt). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- Opt-in (ADR 0013): where a note or camera photo was saved, asked for in context the first time.
+         Approximate-only is fine. Read through the platform LocationManager; never in the background. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
     <application
         android:name=".KistApplication"
         android:allowBackup="false"

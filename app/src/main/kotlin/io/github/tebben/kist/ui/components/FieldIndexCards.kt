@@ -65,6 +65,7 @@ import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
@@ -346,7 +347,7 @@ private fun MemorySlot(
                         text = buildString {
                             append(relativeStamp(record.raw.capturedDate, record.raw.capturedTime).uppercase())
                             typeLabel?.let { append(" · ").append(it) }
-                            record.raw.exifLocation?.let { append(" · ").append(it) }
+                            PlaceLabels.display(record)?.let { append(" · ").append(it.uppercase()) }
                         },
                         style = MetaStyle(),
                         color = colors.muted,
