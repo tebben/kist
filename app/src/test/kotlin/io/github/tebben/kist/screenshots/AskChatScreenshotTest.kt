@@ -22,6 +22,12 @@ import io.github.tebben.kist.ui.ask.PendingAsk
 import io.github.tebben.kist.ui.theme.KistTheme
 import java.time.LocalDateTime
 import java.time.ZoneId
+import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.RawMemory
+import io.github.tebben.kist.core.model.DerivedEnrichment
+import io.github.tebben.kist.core.model.EnrichmentStatus
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -123,6 +129,34 @@ class AskChatScreenshotTest {
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/ask/dark_follow_up.png")
     }
 
+    /** One source (drawer closed) and one answer with five sources (drawer open, Stream-style slots). */
+    @Test
+    fun darkSources() {
+        composeRule.setContent {
+            KistTheme(darkTheme = true) {
+                AskScreen(
+                    answers = SOURCES_DEMO,
+                    spaces = listOf(INBOX),
+                    selectedScopeSpace = null,
+                    queryText = "",
+                    isQuerying = false,
+                    pendingAsk = null,
+                    onQueryTextChange = {},
+                    onSelectScope = {},
+                    onSubmitQuery = {},
+                    onClickCitation = {},
+                    resolveMediaFile = { null },
+                    loadSourceRecords = { ids -> ids.mapNotNull { id -> RECORDS.firstOrNull { it.raw.id == id } } }
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.onNodeWithText("SOURCES · 5").performClick()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/ask/dark_sources.png")
+    }
+
     private fun render(dark: Boolean, name: String? = null, steps: List<AskStep>? = null) {
         val now = KistClock.millis()
         val pending = PendingAsk(
@@ -182,6 +216,52 @@ class AskChatScreenshotTest {
                     steps = listOf(
                         AskStep(AskProgress.Retrieving, T1, T1 + 310),
                         AskStep(AskProgress.Generating(ModelCatalog.GEMMA_4_E2B_ID), T1 + 310, T1 + 2_900)
+                    )
+                )
+            )
+        }
+
+        fun record(id: Long, text: String, date: String, time: String) = MemoryRecord(
+            raw = RawMemory(
+                id = id, code = "MEM·%03d".format(id), kind = MemoryKind.FACT, rawText = text, mediaRelPath = null,
+                capturedAtIso = "${date}T$time:00", capturedDate = date, capturedTime = time, exifLocation = null
+            ),
+            derived = DerivedEnrichment(
+                memoryId = id, spaceId = INBOX.id, ocrText = null, summary = null, structuredFacts = null,
+                tags = emptyList(), pipelineVersion = 3, modelId = "test", status = EnrichmentStatus.INDEXED
+            ),
+            space = INBOX
+        )
+
+        val RECORDS by lazy {
+            listOf(
+                record(2, "Dentist appointment 2026-12-22 at 09:30, Dr. Kuipers, Parkweg 8", "2026-12-16", "09:12"),
+                record(11, "Groceries Albert Heijn € 42,18", "2026-12-02", "18:40"),
+                record(12, "Groceries Albert Heijn € 37,90", "2026-12-07", "11:05"),
+                record(13, "Groceries Jumbo € 18,25", "2026-12-09", "19:22"),
+                record(14, "Groceries Albert Heijn € 51,04", "2026-12-12", "10:31"),
+                record(15, "Groceries Lidl € 23,60", "2026-12-14", "17:48")
+            )
+        }
+
+        val SOURCES_DEMO by lazy {
+            listOf(
+                ANSWERS[0],
+                AnsweredAsk(
+                    AskResult(
+                        question = "How much did I spend on groceries this month?",
+                        answer = "You spent € 172,97 on groceries in December across five receipts " +
+                            "[MEM·011] [MEM·012] [MEM·013] [MEM·014] [MEM·015].",
+                        citations = (11L..15L).map { id ->
+                            val r = RECORDS.first { it.raw.id == id }
+                            cite(id, r.raw.rawText, r.raw.capturedDate)
+                        },
+                        usedDateMath = false,
+                        usedModelId = ModelCatalog.GEMMA_4_E2B_ID
+                    ),
+                    steps = listOf(
+                        AskStep(AskProgress.Retrieving, T1, T1 + 520),
+                        AskStep(AskProgress.Generating(ModelCatalog.GEMMA_4_E2B_ID), T1 + 520, T1 + 3_300)
                     )
                 )
             )
