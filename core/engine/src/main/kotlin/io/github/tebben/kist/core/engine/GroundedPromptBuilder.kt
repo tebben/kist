@@ -17,6 +17,10 @@ object GroundedPromptBuilder {
     /** Heading of the date-math and spending hint block; [StubLlmEngine] reads hints from below it. */
     const val HINTS_HEADER = "Deterministic Hints (computed by Kist; trust these over your own math):"
 
+    /** Lists render as K.01 lists in Ask (see MemoryMarkdown); prose stays prose. */
+    const val LIST_RULE =
+        "When the answer lists several items or steps, put each on its own line starting with \"- \"; otherwise no markdown."
+
     /**
      * Records mix Dutch and English; small models otherwise anglicise names (Marieke -> Marike)
      * or translate the question's language away. [NameSpellingGuard] backs this up after generation.
@@ -43,6 +47,7 @@ object GroundedPromptBuilder {
         appendLine("Today: $today")
         appendLine("Rules: Answer in 1-2 concise sentences using ONLY the Archive records below.")
         appendLine("Cite supporting record codes verbatim like [MEM·014]. If unknown, say so.")
+        appendLine(LIST_RULE)
         appendLine(NAME_RULE)
         val turns = AskConversation.promptTurns(history)
         if (turns.isNotEmpty()) {
