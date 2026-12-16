@@ -713,8 +713,8 @@ fun KistApp(
     // Outside the sheet so progress and results stay visible if Local Engine is closed mid-backup.
     BackupDialogs(
         state = backupState,
-        onExportPassphrase = { passphrase, includeLocation ->
-            container.backupController.setExportPassphrase(passphrase, includeLocation)
+        onExportPassphrase = { passphrase ->
+            container.backupController.setExportPassphrase(passphrase)
             backupExportLauncher.launch(container.backupController.suggestedFileName)
         },
         onRestorePassphrase = container.backupController::unlockRestore,

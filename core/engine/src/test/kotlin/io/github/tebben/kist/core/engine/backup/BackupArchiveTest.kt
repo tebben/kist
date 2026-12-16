@@ -133,14 +133,6 @@ class BackupArchiveTest {
     }
 
     @Test
-    fun `location flag defaults to left out for older manifests`() {
-        val p = manifest.copy(locationIncluded = true).toProperties()
-        assertTrue(BackupManifest.fromProperties(p).locationIncluded)
-        p.remove("location_included")
-        assertFalse(BackupManifest.fromProperties(p).locationIncluded)
-    }
-
-    @Test
     fun `manifest without required keys is corrupt`() {
         val p = manifest.toProperties().apply { remove("memory_count") }
         assertThrows(BackupException.Corrupt::class.java) { BackupManifest.fromProperties(p) }

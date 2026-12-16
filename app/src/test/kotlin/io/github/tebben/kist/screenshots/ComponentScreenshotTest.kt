@@ -220,7 +220,7 @@ open class ComponentScreenshotTest {
     @Test
     fun backupExportPassphrase() = render("17_backup_export_passphrase") {
         // Inline: a text field inside a dialog window never goes idle under Robolectric.
-        DialogBackdrop { ExportPassphraseContent(onConfirm = { _, _ -> }, onDismiss = {}) }
+        DialogBackdrop { ExportPassphraseContent(onConfirm = {}, onDismiss = {}) }
     }
 
     @Test
