@@ -14,12 +14,17 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.KistContainer
 import io.github.tebben.kist.MainActivity
@@ -50,6 +56,12 @@ import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.SharedText
+import io.github.tebben.kist.ui.components.ActivityMeter
+import io.github.tebben.kist.ui.components.DotMatrixText
+import io.github.tebben.kist.ui.components.KeyCap
+import io.github.tebben.kist.ui.components.Led
+import io.github.tebben.kist.ui.components.shortType
+import io.github.tebben.kist.ui.components.slotNumber
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.KistTheme
 import io.github.tebben.kist.ui.theme.LocalKistColors
@@ -220,12 +232,14 @@ private fun QuickSaveSheet(
     }
 
     val saved = savedIds != null
+    val ready = saved || saveFailed
+    val reading = saved && (records.isEmpty() || records.any { it.derived.status == EnrichmentStatus.PENDING })
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.35f))
+            .background(Color.Black.copy(alpha = 0.45f))
             .clickable(
-                enabled = saved || saveFailed,
+                enabled = ready,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) { onDone(note) },
@@ -236,7 +250,7 @@ private fun QuickSaveSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(12.dp)
+                .padding(KistSpacing.screenPad)
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.canvas)
                 .border(1.dp, colors.border, RoundedCornerShape(10.dp))
@@ -244,36 +258,17 @@ private fun QuickSaveSheet(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { /* swallow taps inside the sheet */ }
-                .padding(horizontal = KistSpacing.cardPadH, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(KistSpacing.cardGap)
         ) {
-            Text(
-                text = when {
-                    saveFailed -> "NOTHING SAVED · UNSUPPORTED FILE TYPE"
-                    !saved -> "SAVING TO KIST…"
-                    savedIds.size == 1 -> "SAVED TO KIST"
-                    else -> "SAVED ${savedIds.size} ITEMS TO KIST"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = if (saveFailed) colors.signal else colors.ink,
-                fontWeight = FontWeight.Bold
+            SaveDisplay(
+                saved = saved,
+                saveFailed = saveFailed,
+                count = savedIds?.size ?: 0,
+                reading = reading
             )
             records.forEach { record ->
-                Text(
-                    text = recordLine(record),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                duplicates[record.raw.id].orEmpty().forEach { match ->
-                    Text(
-                        text = "LOOKS LIKE ${match.record.raw.code} · ${match.reason.label}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.signal,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                SavedSlot(record = record, duplicates = duplicates[record.raw.id].orEmpty())
             }
             if (savedIds?.size == 1) {
                 Box(
@@ -282,7 +277,7 @@ private fun QuickSaveSheet(
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.recessed)
                         .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                        .padding(horizontal = 12.dp, vertical = 11.dp)
                 ) {
                     if (note.isEmpty()) {
                         Text(
@@ -304,35 +299,152 @@ private fun QuickSaveSheet(
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(KistSpacing.cardGap)
             ) {
-                SheetAction(label = "OPEN KIST", color = colors.muted, enabled = saved || saveFailed) { onOpenKist(note) }
-                SheetAction(label = "DONE", color = colors.signal, enabled = saved || saveFailed) { onDone(note) }
+                KeyCap(
+                    color = colors.ink,
+                    armed = false,
+                    enabled = ready,
+                    onClick = { onOpenKist(note) },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    number = "01",
+                    showLed = false
+                ) { ink ->
+                    Text("open kist", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
+                }
+                KeyCap(
+                    color = colors.signal,
+                    armed = ready,
+                    enabled = ready,
+                    onClick = { onDone(note) },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    number = "02"
+                ) { ink ->
+                    Text("done", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
 }
 
+/** K.01 display strip: dot-matrix SAVED / SAVING, a count and the activity meter while the fast pass reads. */
 @Composable
-private fun SheetAction(label: String, color: Color, enabled: Boolean, onClick: () -> Unit) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (enabled) color else LocalKistColors.current.border,
-        fontWeight = FontWeight.Bold,
+private fun SaveDisplay(saved: Boolean, saveFailed: Boolean, count: Int, reading: Boolean) {
+    val colors = LocalKistColors.current
+    val shape = RoundedCornerShape(8.dp)
+    val tint = if (saveFailed) colors.danger else colors.signal
+    Column(
         modifier = Modifier
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 4.dp)
-    )
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.display)
+            .border(1.dp, colors.border, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DotMatrixText(
+                text = when {
+                    saveFailed -> "NO SAVE"
+                    !saved -> "SAVING"
+                    else -> "SAVED"
+                },
+                lit = if (saved && !saveFailed) colors.displayInk else tint,
+                unlit = colors.displayDim,
+                pitch = 3.dp,
+                accentLastDot = if (saved && !saveFailed) colors.signal else null
+            )
+            Spacer(Modifier.weight(1f))
+            Led(color = tint, blinking = !saved && !saveFailed || reading)
+            Text(
+                text = when {
+                    saveFailed -> "UNSUPPORTED FILE"
+                    !saved -> "WRITING"
+                    count == 1 -> "1 MEM"
+                    else -> "$count MEMS"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.displayMuted,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        if (!saveFailed && (!saved || reading)) {
+            ActivityMeter(busy = true, color = colors.signal, bars = 32)
+        } else {
+            Text(
+                text = if (saveFailed) "NOTHING WAS STORED" else "LOCAL · INDEXED · BACK TO YOUR APP",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.displayInk,
+                maxLines = 1
+            )
+        }
+    }
 }
 
-/** `MEM·021 · RECEIPT · factuur.pdf`, with `READING…` until the fast pass has typed it. */
-private fun recordLine(record: MemoryRecord): String {
-    val type = when {
-        record.derived.status == EnrichmentStatus.PENDING -> "READING…"
-        record.raw.kind == MemoryKind.FACT -> "NOTE"
-        else -> record.mediaType?.label ?: "IMAGE"
+/** Compact memory slot: MEM number column | type code + preview; duplicate hints in yellow (find colour). */
+@Composable
+private fun SavedSlot(record: MemoryRecord, duplicates: List<DuplicateMatch>) {
+    val colors = LocalKistColors.current
+    val shape = RoundedCornerShape(8.dp)
+    val pending = record.derived.status == EnrichmentStatus.PENDING
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(shape)
+            .background(colors.card)
+            .border(1.dp, if (pending) colors.signal.copy(alpha = 0.6f) else colors.border, shape)
+    ) {
+        Column(
+            modifier = Modifier.width(64.dp).padding(start = 10.dp, top = 9.dp, bottom = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text("MEM", style = MaterialTheme.typography.labelSmall, color = if (pending) colors.signal else colors.muted)
+            Text(
+                text = slotNumber(record.raw.code),
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp),
+                color = if (pending) colors.signal else colors.ink,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+        Column(
+            modifier = Modifier.weight(1f).padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = typeCode(record),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.7.sp),
+                color = if (pending) colors.signal else colors.muted
+            )
+            Text(
+                text = record.raw.mediaName ?: record.raw.text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            duplicates.forEach { match ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Led(color = colors.find, size = 5.dp)
+                    Text(
+                        text = "LOOKS LIKE ${match.record.raw.code} · ${match.reason.label}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.find,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
-    val detail = record.raw.mediaName ?: record.raw.text
-    return "${record.raw.code} · $type · $detail"
+}
+
+/** `READING…` until the fast pass has typed it, then NOTE or the short media code (PHOTO, RCPT, …). */
+private fun typeCode(record: MemoryRecord): String = when {
+    record.derived.status == EnrichmentStatus.PENDING -> "READING…"
+    record.raw.kind == MemoryKind.FACT -> "NOTE"
+    else -> record.mediaType?.let { shortType(it) } ?: "IMAGE"
 }
