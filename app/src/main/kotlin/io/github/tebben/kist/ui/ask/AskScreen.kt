@@ -131,12 +131,12 @@ fun AskScreen(
                     question = item.result.question,
                     askedAtMs = item.askedAtMs.takeIf { showsClock(it, answers.getOrNull(index - 1)?.askedAtMs) },
                     replyLabel = modelName(item.result.usedModelId),
+                    turnIndex = index + 1,
                     working = false
                 ) {
                     AnswerBody(
                         result = item.result,
                         steps = item.steps,
-                        index = index + 1,
                         savedAs = item.savedAs,
                         onSave = { onSaveAnswer(index) },
                         onClickCitation = onClickCitation,
@@ -152,6 +152,7 @@ fun AskScreen(
                         question = pending.question,
                         askedAtMs = pending.startedAtMs.takeIf { showsClock(it, answers.lastOrNull()?.askedAtMs) },
                         replyLabel = "WORKING",
+                        turnIndex = answers.size + 1,
                         working = true
                     ) {
                         Column(
@@ -250,6 +251,8 @@ private fun Exchange(
     question: String,
     askedAtMs: Long?,
     replyLabel: String,
+    /** Q01, Q02…: the turn number, shown at the right end of Kist's label line. */
+    turnIndex: Int,
     working: Boolean,
     reply: @Composable () -> Unit
 ) {
@@ -286,11 +289,23 @@ private fun Exchange(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            TurnLabel(
-                text = "KIST · $replyLabel",
-                led = if (working) colors.signal else colors.ask,
-                blinking = working
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TurnLabel(
+                    text = "KIST · $replyLabel",
+                    led = if (working) colors.signal else colors.ask,
+                    blinking = working
+                )
+                Text(
+                    text = "Q%02d".format(turnIndex),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -346,7 +361,6 @@ private fun TurnLabel(text: String, led: Color?, blinking: Boolean = false) {
 private fun AnswerBody(
     result: AskResult,
     steps: List<AskStep>,
-    index: Int,
     savedAs: String?,
     onSave: () -> Unit,
     onClickCitation: (Long) -> Unit,
@@ -403,13 +417,6 @@ private fun AnswerBody(
     ) {
         AskTimingFooter(steps, modifier = Modifier.weight(1f))
         SaveKey(savedAs = savedAs, onSave = onSave)
-        Text(
-            text = "Q%02d".format(index),
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 10.dp)
-        )
     }
 }
 
