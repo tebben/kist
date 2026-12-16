@@ -14,6 +14,9 @@ Gradle `8.14.3` / AGP `8.13.2` requires **JDK 21** (do not use system OpenJDK 27
 # Unit & golden RAG recall eval tests (fast JVM)
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :core:model:test :core:engine:test
 
+# JVM screenshots of the main screens (no device/emulator needed) → app/build/outputs/roborazzi/*.png
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:recordRoborazziDebug
+
 # Full debug APK build
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:assembleDebug
 
