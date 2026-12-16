@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +49,7 @@ import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.Space
+import io.github.tebben.kist.core.model.StreamPaging
 import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.core.model.VaultStats
 import io.github.tebben.kist.ui.ask.AnsweredAsk
@@ -93,6 +95,8 @@ fun KistApp(
     var spaces by remember { mutableStateOf<List<Space>>(emptyList()) }
     var streamMemories by remember { mutableStateOf<List<MemoryRecord>>(emptyList()) }
     var vaultMemories by remember { mutableStateOf<List<MemoryRecord>>(emptyList()) }
+    // Stream window size: grows a page at a time while scrolling (see StreamPaging).
+    var streamLimit by remember { mutableIntStateOf(StreamPaging.PAGE_SIZE) }
     var vaultStats by remember { mutableStateOf(VaultStats(0, 0L, 1, 256)) }
 
     var draftText by remember { mutableStateOf("") }
@@ -139,15 +143,18 @@ fun KistApp(
     val heavyQueueState by container.enrichmentQueue.heavyQueueState
         .collectAsStateWithLifecycle(initialValue = HeavyQueueState.IDLE)
 
-    suspend fun refreshVaultData() {
+    /** [includeVault] = false skips the (unpaged) Vault list, for the pending poll while it is off screen. */
+    suspend fun refreshVaultData(includeVault: Boolean = true) {
         spaces = container.repository.listSpaces()
         // Drop filters/scopes pointing at a deleted Space and pick up renamed/recolored ones.
         if (vaultSelectedSpaceId != null && spaces.none { it.id == vaultSelectedSpaceId }) {
             vaultSelectedSpaceId = null
         }
         askScopeSpace = askScopeSpace?.let { scoped -> spaces.firstOrNull { it.id == scoped.id } }
-        streamMemories = container.repository.listMemories()
-        vaultMemories = container.repository.listMemories(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter)
+        streamMemories = container.repository.listRecentMemories(streamLimit)
+        if (includeVault) {
+            vaultMemories = container.repository.listMemories(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter)
+        }
         vaultStats = container.repository.getVaultStats()
     }
 
@@ -179,6 +186,19 @@ fun KistApp(
         vaultStats = container.repository.getVaultStats()
     }
 
+    // The pending poll skips the Vault list while it is off screen; catch up when it opens.
+    LaunchedEffect(activeTab) {
+        if (activeTab == KistTab.VAULT) {
+            vaultMemories = container.repository.listMemories(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter)
+        }
+    }
+
+    LaunchedEffect(streamLimit) {
+        if (streamLimit > StreamPaging.PAGE_SIZE) {
+            streamMemories = container.repository.listRecentMemories(streamLimit)
+        }
+    }
+
     LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter) {
         vaultMemories = container.repository.listMemories(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter)
     }
@@ -194,7 +214,7 @@ fun KistApp(
         if (!hasPendingMemories) return@LaunchedEffect
         while (true) {
             delay(PENDING_POLL_MS)
-            refreshVaultData()
+            refreshVaultData(includeVault = activeTab == KistTab.VAULT)
         }
     }
 
@@ -284,6 +304,8 @@ fun KistApp(
                 when (activeTab) {
                     KistTab.STREAM -> StreamScreen(
                         memories = streamMemories,
+                        loadedLimit = streamLimit,
+                        onLoadMore = { streamLimit = StreamPaging.nextLimit(streamLimit) },
                         draftText = draftText,
                         draftMediaUri = draftMediaUri,
                         enginePillLabel = enginePillLabel,
