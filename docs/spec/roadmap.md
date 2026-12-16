@@ -43,9 +43,9 @@
 
 - [x] **3.1 Memory & Space Editing:** Edit/delete memories (preserving raw/derived separation), edit Space name/description/color, and delete Spaces (safely moving affected items back to `Inbox`).
   - Text edits live in the `memory_user_edits` overlay (schema v3, ADR 0008); the Inspector shows original vs. edit with **Revert**. Deleting a memory removes its media copy. Space editing via the `EDIT <CODE>` chip in Vault.
-- [ ] **3.2 Full-Screen Media Viewer:** Pinch-to-zoom full-resolution viewer when tapping photo or receipt thumbnails in cards and `MemoryInspectorSheet`.
-- [ ] **3.3 Home Screen Quick-Capture Widget:** Lightweight `AppWidgetProvider` / `Glance` widget launching directly into Stream composer or camera capture.
-- [ ] **3.4 Enrichment Queue Controls:** Toggle in **Local Engine** to restrict heavy VLM enrichment to charging/idle constraints in `WorkManager`, plus a manual **Enrich pending** trigger.
+- [x] **3.2 Full-Screen Media Viewer:** Pinch-to-zoom full-resolution viewer when tapping photo or receipt thumbnails in cards and `MemoryInspectorSheet`. *(`FullScreenMediaViewer`: EXIF-upright decode capped at 4096 px, pinch/pan/double-tap via pure `ImageViewportMath`. Opens from photo-card thumbnails and the Inspector image; receipt cards carry no thumbnail, so receipt scans open from the Inspector.)*
+- [x] **3.3 Home Screen Quick-Capture Widget:** Lightweight `AppWidgetProvider` / `Glance` widget launching directly into Stream composer or camera capture. *(Platform `RemoteViews` 4x1 strip — no Glance dependency — with `NOTE` / `PHOTO` / `RECEIPT` deep links.)*
+- [x] **3.4 Enrichment Queue Controls:** Toggle in **Local Engine** to restrict heavy VLM enrichment to charging/idle constraints in `WorkManager`, plus a manual **Enrich pending** trigger. *(`EnrichmentQueue` + `HeavyEnrichmentWorker`; decisions in pure `EnrichmentQueuePolicy`.)*
 
 ---
 

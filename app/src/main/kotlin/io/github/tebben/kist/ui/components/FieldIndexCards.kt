@@ -150,11 +150,12 @@ fun MemoryCardView(
     mediaFile: File?,
     showTags: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenMedia: (() -> Unit)? = null
 ) {
     when (record.raw.kind) {
         MemoryKind.RECEIPT -> ReceiptCard(record, showTags, onClick, modifier)
-        MemoryKind.PHOTO -> PhotoContactCard(record, mediaFile, showTags, onClick, modifier)
+        MemoryKind.PHOTO -> PhotoContactCard(record, mediaFile, showTags, onClick, onOpenMedia, modifier)
         MemoryKind.FACT -> FactIndexCard(record, showTags, onClick, modifier)
     }
 }
@@ -165,6 +166,7 @@ private fun PhotoContactCard(
     mediaFile: File?,
     showTags: Boolean,
     onClick: () -> Unit,
+    onOpenMedia: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
@@ -183,6 +185,7 @@ private fun PhotoContactCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(132.dp)
+                        .clickable(onClick = onOpenMedia ?: onClick)
                 )
                 HorizontalDivider(thickness = 1.dp, color = colors.border)
             }

@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Kist</string>
+    <string name="widget_quick_capture_label">Kist quick capture</string>
+    <string name="widget_quick_capture_description">Jump straight into a new note, photo, or receipt capture.</string>
+    <string name="widget_action_note">NOTE</string>
+    <string name="widget_action_photo">PHOTO</string>
+    <string name="widget_action_receipt">RECEIPT</string>
 </resources>

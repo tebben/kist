@@ -26,6 +26,12 @@ Enrichment runs in two passes (ADR 0007) so the mutually exclusive heavy models 
 1. **Index pass:** `OcrEngine` (receipts) → deterministic `ReceiptFactExtractor` facts → embedding `SpaceClassifier` → `EmbeddingEngine` → status `INDEXED` / `OCR_INDEXED`. Results are searchable immediately.
 2. **AI pass (only when a Gemma 4 bundle is installed & selected):** `MemoryLlmEnricher` runs `describeImage` for photos, then one `generate` call returning `SUMMARY / TAGS / SPACE` lines. Summary + caption go to `derived_enrichments.summary`, tags merge into `tags_json`, an LLM-chosen existing Space overrides the embedding route unless the user locked it, and status becomes `LLM_INDEXED`. Raw memories and receipt `structured_facts` are never modified.
 
+**Enrichment queue controls (roadmap 3.4).** The index pass always runs immediately. **Local Engine → Enrichment Queue** chooses when the AI pass runs (`EnrichmentQueue`, decisions in pure `EnrichmentQueuePolicy`):
+
+- `IMMEDIATE` (default): right after capture/edit, inline.
+- `CHARGING + IDLE`: deferred to `HeavyEnrichmentWorker` (unique work `kist-heavy-enrichment`, `requiresCharging` + `requiresDeviceIdle`). WorkManager stops it when the phone is unplugged or woken and re-runs it later; each run sweeps the whole backlog (`INDEXED` / `OCR_INDEXED`), including captures made mid-run. Switching back to `IMMEDIATE` releases a parked backlog as an unconstrained job.
+- **Enrich pending now** runs both passes over the backlog in the app scope, ignoring the restriction.
+
 ## 2. Query & Grounded Answer Flow (`HybridRecallPipeline`)
 
 1. **Dual Retrieval (scoped by optional `spaceId`):**
