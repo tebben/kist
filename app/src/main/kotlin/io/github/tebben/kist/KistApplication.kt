@@ -5,8 +5,8 @@ import io.github.tebben.kist.core.data.EnrichmentQueue
 import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.data.KistRepositoryProvider
 
-/** Application entry holding the single app-scoped [KistContainer]. */
-class KistApplication : Application(), KistRepositoryProvider {
+/** Application entry holding the single app-scoped [KistContainer]. Open so JVM screenshot tests can set up WorkManager first. */
+open class KistApplication : Application(), KistRepositoryProvider {
 
     lateinit var container: KistContainer
         private set
