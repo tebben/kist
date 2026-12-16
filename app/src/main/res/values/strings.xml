@@ -5,7 +5,7 @@
     <string name="process_text_label">Save to Kist</string>
     <string name="widget_quick_capture_label">Kist quick capture</string>
     <string name="widget_quick_capture_description">Jump straight into a new note, camera shot, or image from your gallery.</string>
-    <string name="widget_action_note">NOTE</string>
-    <string name="widget_action_camera">CAMERA</string>
-    <string name="widget_action_gallery">IMAGE</string>
+    <string name="widget_action_note">note</string>
+    <string name="widget_action_camera">cam</string>
+    <string name="widget_action_gallery">img</string>
 </resources>
