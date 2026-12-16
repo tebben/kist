@@ -319,6 +319,15 @@ private fun MemorySlot(
     }
 }
 
+/** Four-to-five letter type codes for the slot column, like labels on a hardware panel. */
+private fun shortType(type: MediaType): String = when (type) {
+    MediaType.PHOTO -> "PHOTO"
+    MediaType.SCREENSHOT -> "SCRN"
+    MediaType.RECEIPT -> "RCPT"
+    MediaType.TICKET -> "TCKT"
+    MediaType.DOCUMENT -> "DOC"
+}
+
 /** `MEM·005` -> `005`. */
 private fun slotNumber(code: String): String = code.substringAfterLast('·').substringAfterLast(' ').ifBlank { code }
 
@@ -334,7 +343,7 @@ private fun PhotoContactCard(
     val colors = LocalKistColors.current
     MemorySlot(
         record = record,
-        typeLabel = record.derived.mediaType?.label ?: "IMAGE",
+        typeLabel = record.derived.mediaType?.let(::shortType) ?: "IMAGE",
         onClick = onClick,
         modifier = modifier,
         trailing = if (mediaFile != null) {
@@ -380,7 +389,7 @@ private fun ReceiptCard(
     val colors = LocalKistColors.current
     MemorySlot(
         record = record,
-        typeLabel = if (record.raw.kind == MemoryKind.FILE) "RCPT·PDF" else "RECEIPT",
+        typeLabel = if (record.raw.kind == MemoryKind.FILE) "RCPT·PDF" else "RCPT",
         onClick = onClick,
         modifier = modifier,
         shape = rememberPerforatedReceiptShape(),
@@ -392,7 +401,8 @@ private fun ReceiptCard(
             color = colors.ink,
             fontWeight = FontWeight.Bold
         )
-        if (record.derived.structuredFacts != null && record.raw.text.isNotBlank()) {
+        val facts = record.derived.structuredFacts
+        if (facts != null && record.raw.text.isNotBlank() && !facts.contains(record.raw.text.trim())) {
             Text(
                 text = record.raw.text,
                 style = MaterialTheme.typography.labelSmall,

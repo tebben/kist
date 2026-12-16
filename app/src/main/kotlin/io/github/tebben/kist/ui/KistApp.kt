@@ -65,6 +65,8 @@ import io.github.tebben.kist.ui.components.EngineLed
 import io.github.tebben.kist.ui.components.FullScreenMediaViewer
 import io.github.tebben.kist.ui.components.InstrumentDisplay
 import io.github.tebben.kist.ui.components.KeyCap
+import io.github.tebben.kist.ui.components.TickerLine
+import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.ui.components.LocalAiPassState
 import io.github.tebben.kist.ui.components.MemoryInspectorSheet
 import io.github.tebben.kist.ui.components.StreamGlyph
@@ -88,6 +90,33 @@ enum class KistTab(val label: String) {
     STREAM("Stream"),
     VAULT("Vault"),
     ASK("Ask")
+}
+
+/** Stream ticker: the soonest upcoming date in your memories, else the last thing you saved. */
+private fun streamTicker(memories: List<MemoryRecord>): TickerLine {
+    val today = LocalDate.now()
+    val next = memories
+        .flatMap { record -> EventDate.upcoming(record.derived.eventDates, today).map { it to record } }
+        .minByOrNull { it.first }
+    if (next != null) {
+        val (date, record) = next
+        val days = java.time.temporal.ChronoUnit.DAYS.between(today, date.date)
+        val whenLabel = when (days) {
+            0L -> "today"
+            1L -> "tomorrow"
+            else -> "in $days d"
+        }
+        return TickerLine("NEXT", "${tickerTitle(record.raw.text)} · $whenLabel ${date.time?.toString() ?: ""}".trimEnd())
+    }
+    val last = memories.firstOrNull() ?: return TickerLine("EMPTY", "Drop your first memory below")
+    return TickerLine("SAVED", "${last.raw.code} · ${last.raw.capturedTime}")
+}
+
+/** Short ticker title: the text up to its first comma or date, cut on a word boundary. */
+private fun tickerTitle(text: String): String {
+    val head = text.split(',', '\n').first().replace(Regex("""\s+(on|at)?\s*\d{4}-\d{2}-\d{2}.*$"""), "").trim()
+    if (head.length <= 24) return head
+    return head.take(24).substringBeforeLast(' ').trimEnd() + "…"
 }
 
 /** Function colour per tab: orange = capture, yellow = find, blue = ask. */
@@ -352,20 +381,25 @@ fun KistApp(
                     else -> null
                 }
                 InstrumentDisplay(
-                    mode = activeTab.label,
                     modeColor = activeTab.color(),
-                    index = activeTab.ordinal + 1,
-                    readouts = when (activeTab) {
-                        KistTab.STREAM -> listOf("MEM %03d".format(vaultStats.memoryCount), "${spaces.size} SP")
-                        KistTab.VAULT -> listOf(
-                            if (vaultSearchQuery.isBlank()) "%03d SHOWN".format(vaultResult.records.size)
-                            else "%02d HITS".format(vaultResult.records.size),
-                            spaces.firstOrNull { it.id == vaultSelectedSpaceId }?.code ?: "ALL"
-                        )
-                        KistTab.ASK -> listOf("Q%02d".format(askResults.size), askScopeSpace?.code ?: "ALL")
-                    },
-                    clock = remember(activeTab, askResults.size, streamMemories.size) {
-                        java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                    ticker = when (activeTab) {
+                        KistTab.STREAM -> streamTicker(streamMemories)
+                        KistTab.VAULT -> when {
+                            vaultSearchQuery.isNotBlank() -> TickerLine(
+                                "FIND",
+                                "${vaultResult.records.size} hits for \u201c${vaultSearchQuery.trim()}\u201d"
+                            )
+                            else -> TickerLine(
+                                "VAULT",
+                                "%03d memories · %d spaces".format(vaultStats.memoryCount, spaces.size)
+                            )
+                        }
+                        KistTab.ASK -> askResults.lastOrNull()?.let { last ->
+                            TickerLine(
+                                "Q%02d".format(askResults.size),
+                                last.result.question + (last.result.citations.firstOrNull()?.let { " → ${it.memoryCode}" } ?: "")
+                            )
+                        } ?: TickerLine("ASK", "Scope ${askScopeSpace?.name ?: "all spaces"} · answers cite sources")
                     },
                     engineLabel = enginePillLabel,
                     engineLed = when {
