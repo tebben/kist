@@ -701,6 +701,7 @@ fun KistApp(
                                 inspectedMemory = container.repository.getRecordsByIds(listOf(memoryId)).firstOrNull()
                             }
                         },
+                        loadSourceRecords = { ids -> container.repository.getRecordsByIds(ids) },
                         resolveMediaFile = container::resolveMediaFile
                     )
                 }
