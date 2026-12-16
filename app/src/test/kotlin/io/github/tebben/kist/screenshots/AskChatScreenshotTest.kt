@@ -132,7 +132,7 @@ class AskChatScreenshotTest {
             AnsweredAsk(
                 AskResult(
                     question = "When is the dentist?",
-                    answer = "Dentist appointment 2026-12-22 at 09:30, Dr. van Dijk, Stationsstraat 12 (2026-12-16) [MEM·002]",
+                    answer = "Dentist appointment 2026-12-22 at 09:30, Dr. van Dijk, Stationsstraat 12 [MEM·002]",
                     citations = listOf(cite(2, "Dentist appointment 2026-12-22 at 09:30, Dr. van Dijk", "2026-12-16")),
                     usedDateMath = false,
                     usedModelId = "extractive-local-stub"
