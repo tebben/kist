@@ -28,4 +28,12 @@ Visual aesthetic inspired by Dieter Rams / Teenage Engineering pocket instrument
 - **Corner Radii:** `8.dp`–`10.dp` on cards, chips, and composer boxes
 - **Borders:** Strictly uniform `1.dp` hairline border around every card (no colored left-border stripes)
 - **Receipt Edge:** `PerforatedBottomShape` (`5.dp` sawtooth teeth) along the bottom edge of receipt cards
-- **Typography:** Sans Bold/Regular for titles and body copy; `FontFamily.Monospace` for `MEM·XXX` IDs, ISO 8601 dates (`YYYY-MM-DD`), 24-hour times (`HH:mm`), decimal-comma sizes/prices (`1,6 GB`, `€ 649,00`), and Space labels
+- **Typography:** Page headings (`headlineSmall`) in bundled **Geist Mono** (`res/font/geist_mono.ttf`, weight `550`, `19.sp`, SIL OFL 1.1 — see `third_party/fonts/geist-mono/OFL.txt`), set **lowercase** for tab pages (`stream`, `vault`, `ask`) like TE hardware labels; Sans Bold/Regular for card titles and body copy; `FontFamily.Monospace` for `MEM·XXX` IDs, ISO 8601 dates (`YYYY-MM-DD`), 24-hour times (`HH:mm`), decimal-comma sizes/prices (`1,6 GB`, `€ 649,00`), and Space labels
+
+## 3. Brand Mark
+
+- **Mark:** 5×7 dot-matrix `K` (TE-style LED display). Lit pixels in `ink`, unlit pixels faintly visible in `border`, and exactly one lit `signal` pixel (bottom-right, "one memory").
+- **Pixel map** (`#` lit, `*` signal, `.` unlit): `#...#` / `#..#.` / `#.#..` / `##...` / `#.#..` / `#..#.` / `#...*`
+- **In-app:** `KistMarkTile` (`ui/components/KistIcons.kt`): `30.dp` dark display window (`#18191C`, launcher palette in both themes) with a `1.dp` `border` hairline and the mark at `60%` height, placed `10.dp` before the page heading in the Stream, Vault, and Ask headers (the heading names the current page, not the app).
+- **Launcher:** adaptive icon with `#18191C` background, `ic_launcher_foreground.xml` (lit `#FAF9F6`, unlit `#2A2D33`, signal `#FF5A2A`), and `ic_launcher_monochrome.xml` for Android 13+ themed icons (lit + signal pixels only).
+- **Rules:** no texture, wear, or gradients; orange stays a single pixel, never a fill.
