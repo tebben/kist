@@ -33,7 +33,7 @@ import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlin.math.roundToInt
 
 /**
- * Kist Dev only (ADR 0015): type a query, see what each embedding model's own vectors find. Text hits and photo
+ * Kist Dev only (ADR 0016): type a query, see what each embedding model's own vectors find. Text hits and photo
  * hits are listed apart with raw cosine scores; a struck-through photo is one Vault search would leave out.
  */
 @Composable

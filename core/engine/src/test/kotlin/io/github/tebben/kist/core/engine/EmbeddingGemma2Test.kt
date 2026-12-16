@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ADR 0015: EmbeddingGemma 2 prompts, clipping, and routing between two selectable embedding models. */
+/** ADR 0016: EmbeddingGemma 2 prompts, clipping, and routing between two selectable embedding models. */
 class EmbeddingGemma2Test {
 
     private class FakeEngine(

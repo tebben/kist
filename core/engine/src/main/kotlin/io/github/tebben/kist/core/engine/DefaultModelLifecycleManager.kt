@@ -112,7 +112,7 @@ class DefaultModelLifecycleManager(
 
     /**
      * Runs [block] with [modelId]'s runtime loaded next to whatever its role has selected, without changing the
-     * selection or unloading the selected model (the Kist Dev search compare, ADR 0015). Only for
+     * selection or unloading the selected model (the Kist Dev search compare, ADR 0016). Only for
      * [ModelMemoryTier.WARM] models. A runtime that was not loaded before is unloaded again afterwards.
      * Returns `null` when the model is not installed or fails to load.
      */

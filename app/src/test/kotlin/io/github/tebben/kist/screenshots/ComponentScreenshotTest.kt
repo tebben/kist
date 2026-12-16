@@ -117,7 +117,7 @@ open class ComponentScreenshotTest {
         }
     }
 
-    /** ADR 0015: the experimental EmbeddingGemma 2 card next to the default, and the Kist Dev search compare. */
+    /** ADR 0016: the experimental EmbeddingGemma 2 card next to the default, and the Kist Dev search compare. */
     @Test
     fun searchModelsAndCompare() = render("26_search_models") {
         val colors = LocalKistColors.current

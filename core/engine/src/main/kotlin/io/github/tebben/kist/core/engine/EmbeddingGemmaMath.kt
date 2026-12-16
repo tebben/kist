@@ -76,7 +76,7 @@ object EmbeddingGemmaPostProcessor {
 }
 
 /**
- * Task prompts for EmbeddingGemma 2 (ADR 0015), from Google's LiteRT-LM embedding guide: trim the text, then
+ * Task prompts for EmbeddingGemma 2 (ADR 0016), from Google's LiteRT-LM embedding guide: trim the text, then
  * prepend the task. They differ from version 1, so the two models' prompts must never be mixed. Images get no
  * prompt; the vision encoder places them in the same space as these texts.
  */

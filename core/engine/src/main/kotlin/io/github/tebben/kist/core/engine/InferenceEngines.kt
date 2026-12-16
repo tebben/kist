@@ -210,7 +210,7 @@ object ModelCatalog {
                 )
             )
         ),
-        // ADR 0015: experimental. Text and photos in one 768-dim space, 4K-token reads; EmbeddingGemma 300M stays
+        // ADR 0016: experimental. Text and photos in one 768-dim space, 4K-token reads; EmbeddingGemma 300M stays
         // the default until it is compared on this phone. The text+vision bundle leaves out the audio encoder.
         LocalModelInfo(
             id = EMBEDDING_GEMMA_2_ID,

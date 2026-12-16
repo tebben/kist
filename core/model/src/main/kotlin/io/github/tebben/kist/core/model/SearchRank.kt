@@ -8,7 +8,7 @@ package io.github.tebben.kist.core.model
  *   keyword (FTS) and meaning (vector) lists; a hit found by only one of them tops out at `0.5`.
  * @property keywordMatch the memory matched the query words in the FTS index.
  * @property semanticScore cosine similarity from the vector index, or `null` when it was not a vector hit.
- * @property photoScore query-to-image similarity when the photo itself matched (ADR 0015), else `null`.
+ * @property photoScore query-to-image similarity when the photo itself matched (ADR 0016), else `null`.
  */
 data class SearchRank(
     val position: Int,

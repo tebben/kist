@@ -120,7 +120,7 @@ class KistRepositoryPerfTest {
         val indexes = db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'index'", null)
             .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
         assertTrue(indexes.toString(), "idx_raw_memories_captured" in indexes && "idx_derived_status" in indexes)
-        // v8 (ADR 0015): the old vector is kept as a TEXT vector, and a second model can sit beside it.
+        // v8 (ADR 0016): the old vector is kept as a TEXT vector, and a second model can sit beside it.
         val vectors = db.rawQuery("SELECT memory_id, model_id, kind, dimensions FROM memory_vectors", null).use { c ->
             buildList { while (c.moveToNext()) add(listOf(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3))) }
         }

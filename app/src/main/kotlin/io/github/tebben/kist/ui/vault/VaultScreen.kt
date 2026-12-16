@@ -482,7 +482,7 @@ private fun SearchRankStrip(rank: SearchRank) {
         Spacer(Modifier.weight(1f))
         MatchSourceTag(label = "FTS", active = rank.keywordMatch)
         MatchSourceTag(label = "VEC", active = rank.semanticScore != null)
-        // ADR 0015: only a model that reads images finds photos by their pixels; no tag at all otherwise.
+        // ADR 0016: only a model that reads images finds photos by their pixels; no tag at all otherwise.
         if (rank.photoScore != null) MatchSourceTag(label = "PIX", active = true)
     }
 }

@@ -38,7 +38,7 @@ object HybridRanker {
      * Fuses ordered lexical [ftsIds] and dense semantic [vectorHits] via
      * Reciprocal Rank Fusion (`1.0 / (k + rank)`), ordered descending by fused score.
      *
-     * [imageHits] (ADR 0015) are text-to-photo similarities from a multimodal embedder. They count as a third list
+     * [imageHits] (ADR 0016) are text-to-photo similarities from a multimodal embedder. They count as a third list
      * by rank only: their cosines run lower than text-to-text ones, so mixing them into [vectorHits] by score
      * would bury every photo.
      */
@@ -76,14 +76,14 @@ object HybridRanker {
     }
 }
 
-/** What a stored vector was made from (ADR 0015): the memory's text, or its image pixels. */
+/** What a stored vector was made from (ADR 0016): the memory's text, or its image pixels. */
 enum class VectorKind { TEXT, IMAGE }
 
 /** Memories with a text vector, and photos with an image vector, from one embedding model. */
 data class VectorCoverage(val textVectors: Int, val imageVectors: Int)
 
 /**
- * Picks the photo hits worth fusing (ADR 0015). Every image has *some* similarity to any query, so the top of the
+ * Picks the photo hits worth fusing (ADR 0016). Every image has *some* similarity to any query, so the top of the
  * list is only kept when it is above [minScore], and the rest only while they stay within [margin] of the best:
  * a query that matches one photo well does not drag in every photo that is vaguely close.
  */
