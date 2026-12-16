@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.ask
 
+import io.github.tebben.kist.core.model.KistClock
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -64,7 +65,6 @@ import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import java.io.File
 import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
@@ -585,7 +585,7 @@ private const val CLOCK_GAP_MS = 10 * 60_000L
 private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 private fun formatClock(epochMs: Long): String =
-    CLOCK.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
+    CLOCK.format(Instant.ofEpochMilli(epochMs).atZone(KistClock.clock.zone))
 
 private val SUGGESTIONS = listOf(
     "When is my next appointment?",
