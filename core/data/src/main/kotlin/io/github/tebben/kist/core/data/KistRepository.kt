@@ -35,8 +35,11 @@ import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.QueryTokenizer
 import io.github.tebben.kist.core.model.RankedHit
 import io.github.tebben.kist.core.model.RawMemory
+import io.github.tebben.kist.core.model.SearchRank
+import io.github.tebben.kist.core.model.SearchRanking
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.VaultFilter
+import io.github.tebben.kist.core.model.VaultSearchResult
 import io.github.tebben.kist.core.model.VaultStats
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -708,6 +711,14 @@ class KistRepository(
     }
 
     /**
+     * Stream window: the newest [limit] memories, newest first. The Stream grows [limit] page by page
+     * while scrolling, so a vault with thousands of memories never loads (or re-polls) all of them.
+     */
+    suspend fun listRecentMemories(limit: Int): List<MemoryRecord> = withContext(ioDispatcher) {
+        queryOrderedRecords(spaceId = null, limit = limit.coerceAtLeast(1))
+    }
+
+    /**
      * Stream / Vault listing: newest first, or hybrid-ranked for a [query]; narrowed by [filter]. The
      * [VaultFilter.UPCOMING] filter sorts by the soonest mentioned date instead.
      */
@@ -716,32 +727,65 @@ class KistRepository(
         spaceId: Long? = null,
         filter: VaultFilter? = null,
         today: LocalDate = LocalDate.now()
-    ): List<MemoryRecord> = withContext(ioDispatcher) {
-        val records = searchMemories(query, spaceId)
-        if (filter == null) return@withContext records
+    ): List<MemoryRecord> = searchVault(query, spaceId, filter, today = today).records
+
+    /**
+     * Vault search: newest first without a query, otherwise hybrid FTS + vector ranking with a
+     * [SearchRank] per hit so the UI can show the rank and why it matched.
+     *
+     * Browsing (no query) returns at most [limit] memories so a vault with thousands of entries is
+     * read a page at a time; the SQL `LIMIT` applies directly unless a [filter] has to look at every row
+     * first. Ranked hits are already capped by the FTS and vector candidate limits.
+     */
+    suspend fun searchVault(
+        query: String = "",
+        spaceId: Long? = null,
+        filter: VaultFilter? = null,
+        limit: Int? = null,
+        today: LocalDate = LocalDate.now()
+    ): VaultSearchResult = withContext(ioDispatcher) {
+        val window = limit?.coerceAtLeast(1)
+        if (query.isBlank()) {
+            if (filter == null) {
+                return@withContext VaultSearchResult(queryOrderedRecords(spaceId, window))
+            }
+            val filtered = applyVaultFilter(queryOrderedRecords(spaceId), filter, today)
+            return@withContext VaultSearchResult(if (window != null) filtered.take(window) else filtered)
+        }
+
+        val (records, ranks) = rankedSearch(query, spaceId)
+        if (filter == null) return@withContext VaultSearchResult(records, ranks, rankedByRelevance = ranks.isNotEmpty())
+        VaultSearchResult(
+            records = applyVaultFilter(records, filter, today),
+            ranks = ranks,
+            // UPCOMING re-sorts by date, so rank numbers would no longer read top-down.
+            rankedByRelevance = filter != VaultFilter.UPCOMING && ranks.isNotEmpty()
+        )
+    }
+
+    private fun applyVaultFilter(records: List<MemoryRecord>, filter: VaultFilter, today: LocalDate): List<MemoryRecord> {
         val filtered = records.filter { filter.matches(it, today) }
-        if (filter == VaultFilter.UPCOMING) {
+        return if (filter == VaultFilter.UPCOMING) {
             filtered.sortedBy { EventDate.upcoming(it.derived.eventDates, today).first() }
         } else {
             filtered
         }
     }
 
-    private suspend fun searchMemories(query: String, spaceId: Long?): List<MemoryRecord> =
+    private suspend fun rankedSearch(
+        query: String,
+        spaceId: Long?
+    ): Pair<List<MemoryRecord>, Map<Long, SearchRank>> =
         withContext(ioDispatcher) {
             val trimmed = query.trim()
-            if (trimmed.isEmpty()) {
-                return@withContext queryOrderedRecords(spaceId)
-            }
-
             val queryVec = embeddingEngine.embedQuery(trimmed)
             val ftsIds = searchFtsIds(trimmed, spaceId, limit = 30)
             val vecHits = scoreAllVectors(queryVec, spaceId, limit = 30)
-            val rankedIds = HybridRanker.fuseReciprocalRank(ftsIds, vecHits).map { it.memoryId }
-            if (rankedIds.isEmpty()) return@withContext emptyList()
+            val ranked = SearchRanking.rank(ftsIds, vecHits)
+            if (ranked.isEmpty()) return@withContext emptyList<MemoryRecord>() to emptyMap()
 
-            val byId = getRecordsByIds(rankedIds).associateBy { it.raw.id }
-            rankedIds.mapNotNull { byId[it] }
+            val byId = getRecordsByIds(ranked.map { it.first }).associateBy { it.raw.id }
+            ranked.mapNotNull { byId[it.first] } to ranked.toMap()
         }
 
     suspend fun getVaultStats(): VaultStats = withContext(ioDispatcher) {
@@ -883,11 +927,12 @@ class KistRepository(
         return "$base$index"
     }
 
-    private fun queryOrderedRecords(spaceId: Long?): List<MemoryRecord> {
+    private fun queryOrderedRecords(spaceId: Long?, limit: Int? = null): List<MemoryRecord> {
         val sql = buildString {
             append(BASE_RECORD_SELECT)
             if (spaceId != null) append(" WHERE d.space_id = ? ")
             append(" ORDER BY r.captured_date DESC, r.captured_time DESC, r.id DESC")
+            if (limit != null) append(" LIMIT $limit")
         }
         val args = if (spaceId != null) arrayOf(spaceId.toString()) else null
         val list = mutableListOf<MemoryRecord>()
