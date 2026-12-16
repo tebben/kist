@@ -146,4 +146,54 @@ class MemoryLlmEnricherTest {
         )
         assertNull(LlmEnrichmentPrompts.captionPrompt(MediaType.RECEIPT, "TOTAAL 11,67"))
     }
+
+    @Test
+    fun `photo with a typed note asks for what the image adds without repeating the note`() {
+        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(input(MemoryKind.PHOTO), caption = "A plate of pasta.")
+
+        assertTrue(prompt.contains(LlmEnrichmentPrompts.ATTACHMENT_SUMMARY_RULE))
+        assertTrue(prompt.contains("User's note (context only): Dinner in Napoli"))
+        assertTrue(prompt.contains("Photo: A plate of pasta."))
+    }
+
+    @Test
+    fun `plain note keeps the plain summary rule`() {
+        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(input(MemoryKind.FACT), caption = null)
+
+        assertTrue(prompt.contains(LlmEnrichmentPrompts.PLAIN_SUMMARY_RULE))
+        assertFalse(prompt.contains(LlmEnrichmentPrompts.ATTACHMENT_SUMMARY_RULE))
+        assertTrue(prompt.contains("Note: Dinner in Napoli"))
+    }
+
+    @Test
+    fun `capture placeholder is left out of the prompt`() {
+        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(
+            input(MemoryKind.PHOTO).copy(rawText = "Captured photo"),
+            caption = "A plate of pasta."
+        )
+
+        assertFalse(prompt.contains("Captured photo"))
+        assertTrue(prompt.contains(LlmEnrichmentPrompts.PLAIN_SUMMARY_RULE))
+    }
+
+    @Test
+    fun `summary that only restates the note is dropped but the caption is kept`() = runBlocking {
+        val llm = ScriptedLlm(reply = "SUMMARY: Dinner in Napoli.\nTAGS: pasta, napoli\nSPACE: TRAVEL")
+        val enricher = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true })
+
+        val result = enricher.enrich(input(MemoryKind.PHOTO, imagePath = "/vault/media/p.jpg"))!!
+
+        assertNull(result.summary)
+        assertEquals("A plate of spaghetti alle vongole on a terrace.", result.caption)
+        assertEquals(listOf("#pasta", "#napoli"), result.tags)
+    }
+
+    @Test
+    fun `restatesNote matches whole words only`() {
+        assertTrue(LlmEnrichmentParser.restatesNote("dinner in NAPOLI!", "Dinner in Napoli"))
+        assertTrue(LlmEnrichmentParser.restatesNote("Napoli", "Dinner in Napoli"))
+        assertFalse(LlmEnrichmentParser.restatesNote("Nap", "Dinner in Napoli"))
+        assertFalse(LlmEnrichmentParser.restatesNote("Spaghetti alle vongole at Da Michele.", "Dinner in Napoli"))
+        assertFalse(LlmEnrichmentParser.restatesNote("Dinner in Napoli", null))
+    }
 }
