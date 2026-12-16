@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,6 +40,8 @@ import io.github.tebben.kist.widget.QuickCaptureRequest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.StreamPaging
 import io.github.tebben.kist.ui.components.CameraGlyph
 import io.github.tebben.kist.ui.components.CloseGlyph
 import io.github.tebben.kist.ui.components.FileGlyph
@@ -61,6 +65,7 @@ import io.github.tebben.kist.ui.components.MemoryCardView
 import io.github.tebben.kist.ui.components.SendArrowGlyph
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.io.File
 
 @Composable
@@ -86,7 +91,10 @@ fun StreamScreen(
     reindexCount: Int = 0,
     isReindexing: Boolean = false,
     onReindex: () -> Unit = {},
-    onDismissReindex: () -> Unit = {}
+    onDismissReindex: () -> Unit = {},
+    /** Size of the loaded window; the Stream asks for the next page as the user nears its end. */
+    loadedLimit: Int = Int.MAX_VALUE,
+    onLoadMore: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val context = LocalContext.current
@@ -167,7 +175,24 @@ fun StreamScreen(
         }
         HorizontalDivider(thickness = 1.dp, color = colors.border)
 
+        val listState = rememberLazyListState()
+        val showsBanner = reindexCount > 0 || isReindexing
+        val currentMemoryCount by rememberUpdatedState(memories.size)
+        val currentLimit by rememberUpdatedState(loadedLimit)
+        val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+        LaunchedEffect(listState, showsBanner) {
+            snapshotFlow {
+                val lastItem = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                lastItem - if (showsBanner) 1 else 0
+            }
+                .distinctUntilChanged()
+                .collect { lastCard ->
+                    if (StreamPaging.shouldLoadMore(lastCard, currentMemoryCount, currentLimit)) currentOnLoadMore()
+                }
+        }
+
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -207,7 +232,11 @@ fun StreamScreen(
                     }
                 }
             } else {
-                items(memories, key = { it.raw.id }) { record ->
+                items(
+                    items = memories,
+                    key = { it.raw.id },
+                    contentType = { it.raw.kind }
+                ) { record ->
                     MemoryCardView(
                         record = record,
                         mediaFile = resolveMediaFile(record.raw.mediaRelPath),

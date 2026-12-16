@@ -1,6 +1,5 @@
 package io.github.tebben.kist.ui.components
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,9 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -50,8 +47,6 @@ import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
 
@@ -491,13 +486,9 @@ fun TagRow(tags: List<String>) {
 
 @Composable
 fun LocalMemoryThumbnail(file: File, modifier: Modifier = Modifier) {
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = file.absolutePath) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap()
-            }.getOrNull()
-        }
+    val cacheKey = ThumbnailCache.keyFor(file)
+    val bitmap by produceState(initialValue = ThumbnailCache.get(cacheKey), key1 = cacheKey) {
+        if (value == null) value = ThumbnailCache.load(file, cacheKey)
     }
     val colors = LocalKistColors.current
     if (bitmap != null) {
