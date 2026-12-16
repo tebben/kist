@@ -47,6 +47,20 @@ object LlmEnrichmentParser {
         return text.trim().trim('"').trim()
     }
 
+    /**
+     * True when [summary] says nothing beyond [source] (the user's note or the image caption): equal after
+     * normalizing case, punctuation, and spacing, or wholly contained in it.
+     */
+    fun restatesNote(summary: String, source: String?): Boolean {
+        val s = normalizeForEcho(summary)
+        val n = source?.let(::normalizeForEcho).orEmpty()
+        if (s.isEmpty() || n.isEmpty()) return false
+        return " $n ".contains(" $s ")
+    }
+
+    private fun normalizeForEcho(text: String): String =
+        text.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+
     /** Normalizes a caption to a single tidy sentence-ish line. */
     fun cleanCaption(raw: String): String? {
         val firstMeaningful = cleanModelText(raw)
