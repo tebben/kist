@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -173,7 +175,6 @@ private fun progressLabel(record: MemoryRecord): String? {
 private fun ProgressLine(record: MemoryRecord) {
     val label = progressLabel(record) ?: return
     Row(
-        modifier = Modifier.padding(bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -235,6 +236,92 @@ fun MemoryCardView(
     }
 }
 
+/**
+ * K.01 memory slot: a sampler-style row. Left: the big slot number and the type, separated by a hairline
+ * from the content (date/time, Space, live progress, text). Media slots add a square thumbnail on the right.
+ */
+@Composable
+private fun MemorySlot(
+    record: MemoryRecord,
+    typeLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(5.dp),
+    bottomInset: Dp = 0.dp,
+    trailing: (@Composable () -> Unit)? = null,
+    body: @Composable () -> Unit
+) {
+    val colors = LocalKistColors.current
+    val progress = progressLabel(record)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = colors.card,
+        border = BorderStroke(1.dp, if (progress != null) colors.signal.copy(alpha = 0.6f) else colors.border)
+    ) {
+        Row(modifier = Modifier.height(IntrinsicSize.Min).padding(bottom = bottomInset)) {
+            Column(
+                modifier = Modifier
+                    .width(58.dp)
+                    .padding(start = 10.dp, top = 9.dp, bottom = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = slotNumber(record.raw.code),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = if (progress != null) colors.signal else colors.ink
+                )
+                Text(
+                    text = typeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip
+                )
+            }
+            Box(Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = buildString {
+                            append(record.raw.capturedDate)
+                            append("  ")
+                            append(record.raw.capturedTime)
+                            record.raw.exifLocation?.let { append(" · ").append(it) }
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    SpaceInlineMarker(record.space)
+                }
+                ProgressLine(record)
+                body()
+            }
+            if (trailing != null) {
+                Box(Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+                trailing()
+            }
+        }
+    }
+}
+
+/** `MEM·005` -> `005`. */
+private fun slotNumber(code: String): String = code.substringAfterLast('·').substringAfterLast(' ').ifBlank { code }
+
 @Composable
 private fun PhotoContactCard(
     record: MemoryRecord,
@@ -245,67 +332,31 @@ private fun PhotoContactCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        color = colors.card,
-        border = BorderStroke(1.dp, colors.border)
-    ) {
-        Column {
-            if (mediaFile != null) {
+    MemorySlot(
+        record = record,
+        typeLabel = record.derived.mediaType?.label ?: "IMAGE",
+        onClick = onClick,
+        modifier = modifier,
+        trailing = if (mediaFile != null) {
+            {
                 LocalMemoryThumbnail(
                     file = mediaFile,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(132.dp)
+                        .width(84.dp)
+                        .fillMaxHeight()
                         .clickable(onClick = onOpenMedia ?: onClick)
                 )
-                HorizontalDivider(thickness = 1.dp, color = colors.border)
             }
-            Column(modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val stamp = buildString {
-                        append(record.raw.code)
-                        append(" · ")
-                        // Not-yet-detected images have no derived type yet; show no label until they do.
-                        record.derived.mediaType?.let { append(it.label).append(" · ") }
-                        append(record.raw.capturedDate)
-                        append(" ")
-                        append(record.raw.capturedTime)
-                        record.raw.exifLocation?.let {
-                            append(" · ")
-                            append(it)
-                        }
-                    }
-                    Text(
-                        text = stamp,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    SpaceInlineMarker(record.space)
-                }
-                Spacer(Modifier.height(5.dp))
-                ProgressLine(record)
-                Text(
-                    text = imageCardText(record),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.ink
-                )
-                if (showTags && record.derived.tags.isNotEmpty()) {
-                    TagRow(record.derived.tags)
-                }
-            }
-        }
+        } else null
+    ) {
+        Text(
+            text = imageCardText(record),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.ink,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (showTags && record.derived.tags.isNotEmpty()) TagRow(record.derived.tags)
     }
 }
 
@@ -327,62 +378,28 @@ private fun ReceiptCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    val shape = rememberPerforatedReceiptShape()
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = shape,
-        color = colors.card,
-        border = BorderStroke(1.dp, colors.border)
+    MemorySlot(
+        record = record,
+        typeLabel = if (record.raw.kind == MemoryKind.FILE) "RCPT·PDF" else "RECEIPT",
+        onClick = onClick,
+        modifier = modifier,
+        shape = rememberPerforatedReceiptShape(),
+        bottomInset = 4.dp
     ) {
-        Column(
-            modifier = Modifier
-                .padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV)
-                .padding(bottom = 5.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val receiptProgress = progressLabel(record)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (receiptProgress != null) ProcessingMeter()
-                    Text(
-                        text = buildString {
-                            append("${record.raw.code} · RECEIPT · ")
-                            if (record.raw.kind == MemoryKind.FILE) append("PDF · ")
-                            append(receiptProgress ?: statusLabel(record.derived.status))
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted
-                    )
-                }
-                SpaceInlineMarker(record.space)
-            }
-            Spacer(Modifier.height(5.dp))
+        Text(
+            text = record.derived.structuredFacts ?: record.raw.text,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.ink,
+            fontWeight = FontWeight.Bold
+        )
+        if (record.derived.structuredFacts != null && record.raw.text.isNotBlank()) {
             Text(
-                text = record.derived.structuredFacts ?: record.raw.text,
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.ink,
-                fontWeight = FontWeight.Bold
+                text = record.raw.text,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted
             )
-            if (record.derived.structuredFacts != null && record.raw.text.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "${record.raw.capturedDate} · ${record.raw.text}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted
-                )
-            }
-            if (showTags && record.derived.tags.isNotEmpty()) {
-                TagRow(record.derived.tags)
-            }
         }
+        if (showTags && record.derived.tags.isNotEmpty()) TagRow(record.derived.tags)
     }
 }
 
@@ -394,43 +411,13 @@ private fun FactIndexCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        color = colors.card,
-        border = BorderStroke(1.dp, colors.border)
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.recessed.copy(alpha = 0.45f))
-                    .padding(horizontal = KistSpacing.cardPadH, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${record.raw.code} · FACT · ${record.raw.capturedDate}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted
-                )
-                SpaceInlineMarker(record.space)
-            }
-            HorizontalDivider(thickness = 1.dp, color = colors.border)
-            Column(modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV)) {
-                ProgressLine(record)
-                Text(
-                    text = record.raw.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.ink
-                )
-                if (showTags && record.derived.tags.isNotEmpty()) {
-                    TagRow(record.derived.tags)
-                }
-            }
-        }
+    MemorySlot(record = record, typeLabel = "FACT", onClick = onClick, modifier = modifier) {
+        Text(
+            text = record.raw.text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.ink
+        )
+        if (showTags && record.derived.tags.isNotEmpty()) TagRow(record.derived.tags)
     }
 }
 
@@ -443,57 +430,30 @@ private fun FileIndexCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    Surface(
+    MemorySlot(
+        record = record,
+        typeLabel = record.raw.mediaExtension?.uppercase() ?: "DOC",
+        onClick = onClick,
         modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        color = colors.card,
-        border = BorderStroke(1.dp, colors.border)
     ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.recessed.copy(alpha = 0.45f))
-                    .padding(horizontal = KistSpacing.cardPadH, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val ext = record.raw.mediaExtension?.uppercase()
-                Text(
-                    text = listOfNotNull(record.raw.code, "DOCUMENT", ext, record.raw.capturedDate).joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted
-                )
-                SpaceInlineMarker(record.space)
-            }
-            HorizontalDivider(thickness = 1.dp, color = colors.border)
-            Column(modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV)) {
-                ProgressLine(record)
-                record.raw.mediaName?.let { name ->
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.ink,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(3.dp))
-                }
-                Text(
-                    text = fileCardText(record),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.ink,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (showTags && record.derived.tags.isNotEmpty()) {
-                    TagRow(record.derived.tags)
-                }
-            }
+        record.raw.mediaName?.let { name ->
+            Text(
+                text = name,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.ink,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
+        Text(
+            text = fileCardText(record),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.ink,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (showTags && record.derived.tags.isNotEmpty()) TagRow(record.derived.tags)
     }
 }
 
@@ -513,16 +473,16 @@ private fun fileCardText(record: MemoryRecord): String {
 fun TagRow(tags: List<String>) {
     val colors = LocalKistColors.current
     FlowRow(
-        modifier = Modifier.padding(top = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.padding(top = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         tags.forEach { tag ->
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.recessed)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .border(1.dp, colors.border, RoundedCornerShape(3.dp))
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
             ) {
                 Text(
                     text = tag,
@@ -560,12 +520,4 @@ fun LocalMemoryThumbnail(file: File, modifier: Modifier = Modifier) {
             )
         }
     }
-}
-
-private fun statusLabel(status: EnrichmentStatus): String = when (status) {
-    EnrichmentStatus.PENDING -> "INDEXING"
-    EnrichmentStatus.INDEXED -> "INDEXED"
-    EnrichmentStatus.OCR_INDEXED -> "OCR + INDEXED"
-    EnrichmentStatus.LLM_INDEXED -> "AI + INDEXED"
-    EnrichmentStatus.FAILED -> "RETRY"
 }

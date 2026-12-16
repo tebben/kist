@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -94,19 +96,12 @@ fun AskScreen(
     }
 
     Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
-        AskHeader(
-            spaces = spaces,
-            selectedScopeSpace = selectedScopeSpace,
-            exchangeCount = answers.size,
-            onSelectScope = onSelectScope
-        )
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
 
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = KistSpacing.screenPad, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(26.dp)
+            contentPadding = PaddingValues(horizontal = KistSpacing.screenPad, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             if (answers.isEmpty() && pendingAsk == null) {
                 item(key = "empty") {
@@ -148,8 +143,10 @@ fun AskScreen(
             }
         }
 
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
         Composer(
+            spaces = spaces,
+            selectedScopeSpace = selectedScopeSpace,
+            onSelectScope = onSelectScope,
             queryText = queryText,
             isQuerying = isQuerying,
             onQueryTextChange = onQueryTextChange,
@@ -158,75 +155,58 @@ fun AskScreen(
     }
 }
 
+/** Scope selector key: which Space Ask searches. Lives on the composer row, next to the send key. */
 @Composable
-private fun AskHeader(
+private fun ScopeKey(
     spaces: List<Space>,
     selectedScopeSpace: Space?,
-    exchangeCount: Int,
     onSelectScope: (Space?) -> Unit
 ) {
     val colors = LocalKistColors.current
     var scopeMenuExpanded by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = KistSpacing.screenPad, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Box {
         Row(
+            modifier = Modifier
+                .height(46.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.card)
+                .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                .clickable { scopeMenuExpanded = true }
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            KistMarkTile(borderColor = colors.border)
-            Text(
-                text = "ask",
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.ink
-            )
-            if (exchangeCount > 0) {
+            if (selectedScopeSpace != null) {
+                SpaceInlineMarker(selectedScopeSpace)
+            } else {
                 Text(
-                    text = "%02d".format(exchangeCount),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted
-                )
-            }
-        }
-        Box {
-            Surface(
-                modifier = Modifier.clickable { scopeMenuExpanded = true },
-                shape = RoundedCornerShape(7.dp),
-                color = colors.card,
-                border = BorderStroke(1.dp, colors.border)
-            ) {
-                Text(
-                    text = "${selectedScopeSpace?.code ?: "ALL SPACES"} ▾",
+                    text = "ALL",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.ink,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    fontWeight = FontWeight.Bold
                 )
             }
-            DropdownMenu(
-                expanded = scopeMenuExpanded,
-                onDismissRequest = { scopeMenuExpanded = false }
-            ) {
+            Text(text = "▾", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+        }
+        DropdownMenu(
+            expanded = scopeMenuExpanded,
+            onDismissRequest = { scopeMenuExpanded = false }
+        ) {
+            DropdownMenuItem(
+                text = { Text("ALL SPACES", style = MaterialTheme.typography.labelSmall) },
+                onClick = {
+                    scopeMenuExpanded = false
+                    onSelectScope(null)
+                }
+            )
+            spaces.forEach { space ->
                 DropdownMenuItem(
-                    text = { Text("ALL SPACES", style = MaterialTheme.typography.labelSmall) },
+                    text = { Text("${space.code} · ${space.name}", style = MaterialTheme.typography.labelSmall) },
                     onClick = {
                         scopeMenuExpanded = false
-                        onSelectScope(null)
+                        onSelectScope(space)
                     }
                 )
-                spaces.forEach { space ->
-                    DropdownMenuItem(
-                        text = { Text("${space.code} · ${space.name}", style = MaterialTheme.typography.labelSmall) },
-                        onClick = {
-                            scopeMenuExpanded = false
-                            onSelectScope(space)
-                        }
-                    )
-                }
             }
         }
     }
@@ -258,14 +238,13 @@ private fun Exchange(
                 modifier = Modifier
                     .widthIn(max = 320.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(colors.recessed)
-                    .border(1.dp, colors.border, RoundedCornerShape(4.dp))
+                    .background(colors.ask)
                     .padding(horizontal = 12.dp, vertical = 9.dp)
             ) {
                 Text(
                     text = question,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.ink,
+                    color = colors.onKey,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -277,7 +256,7 @@ private fun Exchange(
         ) {
             TurnLabel(
                 text = "KIST · $replyLabel",
-                led = if (working) colors.signal else colors.ledGreen,
+                led = if (working) colors.signal else colors.ask,
                 blinking = working
             )
             Column(
@@ -435,7 +414,7 @@ private fun EvidenceRow(
                 Text(
                     text = "${citation.memoryCode} · ${citation.capturedDate}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.signal
+                    color = colors.ask
                 )
                 SpaceInlineMarker(citation.space)
             }
@@ -497,7 +476,7 @@ private fun EmptyTranscript(onPickSuggestion: (String) -> Unit) {
                 Text(
                     text = "›",
                     style = MaterialTheme.typography.labelMedium,
-                    color = colors.signal,
+                    color = colors.ask,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
@@ -514,6 +493,9 @@ private fun EmptyTranscript(onPickSuggestion: (String) -> Unit) {
 /** Bottom input bar: `›` prompt glyph, multi-line field, square orange send key. No microphone. */
 @Composable
 private fun Composer(
+    spaces: List<Space>,
+    selectedScopeSpace: Space?,
+    onSelectScope: (Space?) -> Unit,
     queryText: String,
     isQuerying: Boolean,
     onQueryTextChange: (String) -> Unit,
@@ -525,24 +507,26 @@ private fun Composer(
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.canvas)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = KistSpacing.screenPad, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        ScopeKey(spaces, selectedScopeSpace, onSelectScope)
         Row(
             modifier = Modifier
                 .weight(1f)
+                .heightIn(min = 46.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(colors.recessed)
                 .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.Top,
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "›",
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (isQuerying) colors.muted else colors.signal,
+                color = if (isQuerying) colors.muted else colors.ask,
                 fontWeight = FontWeight.Bold
             )
             Box(modifier = Modifier.weight(1f)) {
@@ -557,7 +541,7 @@ private fun Composer(
                     value = queryText,
                     onValueChange = onQueryTextChange,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
-                    cursorBrush = SolidColor(colors.signal),
+                    cursorBrush = SolidColor(colors.ask),
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
                         imeAction = ImeAction.Send
@@ -572,14 +556,14 @@ private fun Composer(
         }
         Box(
             modifier = Modifier
-                .size(43.dp)
+                .size(46.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(if (canQuery) colors.signal else colors.recessed)
-                .border(1.dp, if (canQuery) colors.signal else colors.border, RoundedCornerShape(8.dp))
+                .background(if (canQuery) colors.ask else colors.card)
+                .border(1.dp, if (canQuery) colors.ask else colors.border, RoundedCornerShape(8.dp))
                 .clickable(enabled = canQuery) { onSubmitQuery(queryText) },
             contentAlignment = Alignment.Center
         ) {
-            SendArrowGlyph(color = if (canQuery) colors.onSignal else colors.muted, size = 16.dp)
+            SendArrowGlyph(color = if (canQuery) colors.onKey else colors.muted, size = 16.dp)
         }
     }
 }

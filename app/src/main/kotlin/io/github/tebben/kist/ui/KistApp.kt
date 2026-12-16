@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,7 +61,10 @@ import io.github.tebben.kist.ui.ask.AskScreen
 import io.github.tebben.kist.ui.ask.PendingAsk
 import io.github.tebben.kist.ui.components.AiPassState
 import io.github.tebben.kist.ui.components.AskGlyph
+import io.github.tebben.kist.ui.components.EngineLed
 import io.github.tebben.kist.ui.components.FullScreenMediaViewer
+import io.github.tebben.kist.ui.components.InstrumentDisplay
+import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.components.LocalAiPassState
 import io.github.tebben.kist.ui.components.MemoryInspectorSheet
 import io.github.tebben.kist.ui.components.StreamGlyph
@@ -84,6 +88,56 @@ enum class KistTab(val label: String) {
     STREAM("Stream"),
     VAULT("Vault"),
     ASK("Ask")
+}
+
+/** Function colour per tab: orange = capture, yellow = find, blue = ask. */
+@Composable
+fun KistTab.color(): Color {
+    val c = LocalKistColors.current
+    return when (this) {
+        KistTab.STREAM -> c.signal
+        KistTab.VAULT -> c.find
+        KistTab.ASK -> c.ask
+    }
+}
+
+/**
+ * K.01 keybed: three keycaps instead of a tab bar. The active key is filled with its function colour;
+ * the others keep a small LED in theirs, so the colour code is learnt by just looking at the bar.
+ */
+@Composable
+private fun Keybed(activeTab: KistTab, onSelect: (KistTab) -> Unit) {
+    val colors = LocalKistColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.canvas)
+            .navigationBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        KistTab.entries.forEach { tab ->
+            KeyCap(
+                color = tab.color(),
+                armed = tab == activeTab,
+                onClick = { onSelect(tab) },
+                number = "${tab.ordinal + 1}",
+                modifier = Modifier.weight(1f).height(54.dp)
+            ) { ink ->
+                when (tab) {
+                    KistTab.STREAM -> StreamGlyph(color = ink, size = 17.dp)
+                    KistTab.VAULT -> VaultGlyph(color = ink, size = 17.dp)
+                    KistTab.ASK -> AskGlyph(color = ink, size = 17.dp)
+                }
+                Text(
+                    text = tab.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ink,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -275,47 +329,7 @@ fun KistApp(
             containerColor = colors.canvas,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.card)
-                        .navigationBarsPadding()
-                ) {
-                    HorizontalDivider(thickness = 1.dp, color = colors.border)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(62.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        KistTab.entries.forEach { tab ->
-                            val selected = tab == activeTab
-                            val tint = if (selected) colors.signal else colors.muted
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(62.dp)
-                                    .clickable { activeTab = tab },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                // Breathing room between glyph and label so they read as one key, not a stack.
-                                verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
-                            ) {
-                                when (tab) {
-                                    KistTab.STREAM -> StreamGlyph(color = tint, size = 20.dp)
-                                    KistTab.VAULT -> VaultGlyph(color = tint, size = 20.dp)
-                                    KistTab.ASK -> AskGlyph(color = tint, size = 20.dp)
-                                }
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tint,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
+                Keybed(activeTab = activeTab, onSelect = { activeTab = it })
             }
         ) { innerPadding ->
             // Reserve bottomBar height, consume it from window insets, then apply imePadding()
@@ -328,6 +342,43 @@ fun KistApp(
                     .consumeWindowInsets(innerPadding)
                     .imePadding()
             ) {
+              Column(Modifier.fillMaxSize()) {
+                val busyLabel = when {
+                    isQuerying -> "RECALL"
+                    hasPendingMemories -> "READING"
+                    aiInFlight.isNotEmpty() || isEnrichingNow || heavyQueueState == HeavyQueueState.RUNNING -> "AI PASS"
+                    isReindexing -> "RE-INDEX"
+                    isEngineDownloading -> "DOWNLOAD"
+                    else -> null
+                }
+                InstrumentDisplay(
+                    mode = activeTab.label,
+                    modeColor = activeTab.color(),
+                    index = activeTab.ordinal + 1,
+                    readouts = when (activeTab) {
+                        KistTab.STREAM -> listOf("MEM %03d".format(vaultStats.memoryCount), "${spaces.size} SP")
+                        KistTab.VAULT -> listOf(
+                            if (vaultSearchQuery.isBlank()) "%03d SHOWN".format(vaultResult.records.size)
+                            else "%02d HITS".format(vaultResult.records.size),
+                            spaces.firstOrNull { it.id == vaultSelectedSpaceId }?.code ?: "ALL"
+                        )
+                        KistTab.ASK -> listOf("Q%02d".format(askResults.size), askScopeSpace?.code ?: "ALL")
+                    },
+                    clock = remember(activeTab, askResults.size, streamMemories.size) {
+                        java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                    },
+                    engineLabel = enginePillLabel,
+                    engineLed = when {
+                        isEngineDownloading -> EngineLed.BUSY
+                        hasActiveEngine -> EngineLed.READY
+                        else -> EngineLed.IDLE
+                    },
+                    busy = busyLabel != null,
+                    busyLabel = busyLabel,
+                    onOpenEngine = { showEngineSheet = true },
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+                )
+              Box(Modifier.weight(1f)) {
                 when (activeTab) {
                     KistTab.STREAM -> StreamScreen(
                         memories = streamMemories,
@@ -462,6 +513,8 @@ fun KistApp(
                         resolveMediaFile = container::resolveMediaFile
                     )
                 }
+              }
+              }
             }
         }
     }

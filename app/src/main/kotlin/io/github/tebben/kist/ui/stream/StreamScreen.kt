@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -69,8 +70,7 @@ import io.github.tebben.kist.ui.components.CameraGlyph
 import io.github.tebben.kist.ui.components.CloseGlyph
 import io.github.tebben.kist.ui.components.FileGlyph
 import io.github.tebben.kist.ui.components.GalleryGlyph
-import io.github.tebben.kist.ui.components.KistMarkTile
-import io.github.tebben.kist.ui.components.LocalEngineStatusPill
+import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.components.MemoryCardView
 import io.github.tebben.kist.ui.components.SendArrowGlyph
 import io.github.tebben.kist.ui.theme.KistSpacing
@@ -158,32 +158,6 @@ fun StreamScreen(
     }
 
     Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = KistSpacing.screenPad, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                KistMarkTile(borderColor = colors.border)
-                Text(
-                    text = "stream",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.ink
-                )
-            }
-            LocalEngineStatusPill(
-                label = enginePillLabel,
-                isDownloading = isEngineDownloading,
-                isLoaded = hasActiveEngine,
-                onClick = onOpenEngine
-            )
-        }
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
 
         val listState = rememberLazyListState()
         val showsBanner = reindexCount > 0 || isReindexing
@@ -259,95 +233,85 @@ fun StreamScreen(
         }
 
         // Quick Capture Instrument Bar (no mic/voice button in v1)
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.canvas)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = KistSpacing.screenPad, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (draftMediaUri != null) {
                 AttachmentTray(uri = draftMediaUri, onRemove = { onDraftMediaChange(null) })
             }
 
             val canSend = draftText.isNotBlank() || draftMediaUri != null
-            Row(
+            // Capture deck: a recessed tape-label field over a row of keys. Every key here writes to the
+            // archive, so they all carry the capture colour; SAVE fills orange once there is something to save.
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(colors.recessed)
-                    .border(1.dp, colors.border, RoundedCornerShape(10.dp))
-                    .padding(start = 14.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    if (draftText.isEmpty()) {
-                        Text(
-                            text = "Drop a fact, photo, or file...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.muted
-                        )
-                    }
-                    BasicTextField(
-                        value = draftText,
-                        onValueChange = onDraftTextChange,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
-                        cursorBrush = SolidColor(colors.signal),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Send
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onSend = { if (canSend) onSubmitCapture() }
-                        ),
-                        maxLines = 4,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(composerFocus)
+                if (draftText.isEmpty()) {
+                    Text(
+                        text = "Drop a fact, photo, or file...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.muted
                     )
                 }
-
-                Box(
+                BasicTextField(
+                    value = draftText,
+                    onValueChange = onDraftTextChange,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
+                    cursorBrush = SolidColor(colors.signal),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Send
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSend = { if (canSend) onSubmitCapture() }
+                    ),
+                    maxLines = 4,
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .clickable { launchCamera() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    CameraGlyph(color = colors.muted, size = 18.dp)
+                        .fillMaxWidth()
+                        .focusRequester(composerFocus)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val keyMod = Modifier.weight(1f).height(44.dp)
+                KeyCap(color = colors.signal, armed = false, onClick = { launchCamera() }, modifier = keyMod, showLed = false) { ink ->
+                    CameraGlyph(color = ink, size = 16.dp)
+                    Text("cam", style = MaterialTheme.typography.labelMedium, color = ink)
                 }
-
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .clickable { launchGallery() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    GalleryGlyph(color = if (draftMediaUri != null) colors.signal else colors.muted, size = 18.dp)
+                KeyCap(color = colors.signal, armed = false, onClick = { launchGallery() }, modifier = keyMod, showLed = false) { ink ->
+                    GalleryGlyph(color = if (draftMediaUri != null) colors.signal else ink, size = 16.dp)
+                    Text("img", style = MaterialTheme.typography.labelMedium, color = ink)
                 }
-
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .clickable { filePicker.launch(ATTACHABLE_FILE_MIMES) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    FileGlyph(color = colors.muted, size = 18.dp)
+                KeyCap(
+                    color = colors.signal,
+                    armed = false,
+                    onClick = { filePicker.launch(ATTACHABLE_FILE_MIMES) },
+                    modifier = keyMod,
+                    showLed = false
+                ) { ink ->
+                    FileGlyph(color = ink, size = 16.dp)
+                    Text("file", style = MaterialTheme.typography.labelMedium, color = ink)
                 }
-
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (canSend) colors.signal else colors.border)
-                        .clickable(enabled = canSend, onClick = onSubmitCapture),
-                    contentAlignment = Alignment.Center
-                ) {
-                    SendArrowGlyph(color = colors.onSignal, size = 16.dp)
+                KeyCap(
+                    color = colors.signal,
+                    armed = canSend,
+                    enabled = canSend,
+                    onClick = onSubmitCapture,
+                    modifier = Modifier.weight(1.6f).height(44.dp)
+                ) { ink ->
+                    Text("save", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
+                    SendArrowGlyph(color = ink, size = 14.dp)
                 }
             }
         }
