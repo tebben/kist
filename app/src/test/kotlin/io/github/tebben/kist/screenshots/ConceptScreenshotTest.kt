@@ -73,7 +73,7 @@ class ConceptScreenshotTest {
                 "the house and the statues only make sense slowly. Also mentioned Jonathan Strange & Mr Norrell " +
                 "as the longer follow-up, and that the audiobook narrated by Chiwetel Ejiofor is excellent."
         )
-        image("Screenshot_20261215_0911.png", "Boarding pass KL 1234 to Lisbon, gate D7", MediaType.SCREENSHOT, screenshotBitmap())
+        image("Screenshot_20261215_0911.png", "Boarding pass KL 1234 to Lisbon, gate D7", MediaType.TICKET, screenshotBitmap())
         // Jump the id sequence so the newest slots show 4-digit numbers (MEM·1021 and up).
         app.container.dbHelper.writableDatabase.execSQL(
             "UPDATE sqlite_sequence SET seq = 1020 WHERE name = 'raw_memories'"

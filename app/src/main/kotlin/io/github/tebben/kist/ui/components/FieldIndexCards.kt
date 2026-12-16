@@ -40,6 +40,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.runtime.remember
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -234,8 +245,37 @@ fun MemoryCardView(
     when {
         record.mediaType == null -> FactIndexCard(record, showTags, onClick, modifier)
         record.mediaType == MediaType.RECEIPT -> ReceiptCard(record, showTags, onClick, modifier)
-        record.raw.kind == MemoryKind.FILE -> FileIndexCard(record, showTags, onClick, modifier)
-        else -> PhotoContactCard(record, mediaFile, showTags, onClick, onOpenMedia, modifier)
+        record.raw.kind == MemoryKind.FILE -> FileIndexCard(record, showTags, onClick, modifier, slotShapeFor(record))
+        else -> PhotoContactCard(record, mediaFile, showTags, onClick, onOpenMedia, modifier, slotShapeFor(record))
+    }
+}
+
+/** Tickets get the tear-off stub silhouette; every other media slot the plain machined corner. */
+@Composable
+private fun slotShapeFor(record: MemoryRecord): Shape =
+    if (record.mediaType == MediaType.TICKET) rememberTicketStubShape() else RoundedCornerShape(5.dp)
+
+/**
+ * Ticket stub: a 5.dp rounded slot with two half-circle notches punched into the top and bottom edges,
+ * lined up with the hairline between the number column and the content, like a tear-off ticket.
+ */
+@Composable
+fun rememberTicketStubShape(notchX: Dp = 64.dp, notchRadius: Dp = 7.dp, corner: Dp = 5.dp): Shape {
+    val density = LocalDensity.current
+    return remember(density, notchX, notchRadius, corner) {
+        val x = with(density) { notchX.toPx() }
+        val r = with(density) { notchRadius.toPx() }
+        val c = with(density) { corner.toPx() }
+        object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                val body = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(c))) }
+                val notches = Path().apply {
+                    addOval(Rect(center = Offset(x, 0f), radius = r))
+                    addOval(Rect(center = Offset(x, size.height), radius = r))
+                }
+                return Outline.Generic(Path.combine(PathOperation.Difference, body, notches))
+            }
+        }
     }
 }
 
@@ -391,11 +431,13 @@ private fun PhotoContactCard(
     showTags: Boolean,
     onClick: () -> Unit,
     onOpenMedia: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(5.dp)
 ) {
     val colors = LocalKistColors.current
     MemorySlot(
         record = record,
+        shape = shape,
         typeLabel = record.derived.mediaType?.let(::shortType) ?: "IMAGE",
         onClick = onClick,
         modifier = modifier,
@@ -492,11 +534,13 @@ private fun FileIndexCard(
     record: MemoryRecord,
     showTags: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(5.dp)
 ) {
     val colors = LocalKistColors.current
     MemorySlot(
         record = record,
+        shape = shape,
         typeLabel = listOfNotNull(record.derived.mediaType?.let(::shortType) ?: "DOC", record.raw.mediaExtension?.uppercase())
             .distinct().joinToString(" · "),
         onClick = onClick,
