@@ -15,14 +15,14 @@ class SummaryLanguageSetting(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private val _language = MutableStateFlow(SummaryLanguage.fromName(prefs.getString(KEY_LANGUAGE, null)))
+    private val _language = MutableStateFlow(SummaryLanguage.fromStored(prefs.getString(KEY_LANGUAGE, null)))
     val language: StateFlow<SummaryLanguage> = _language.asStateFlow()
 
     val current: SummaryLanguage get() = _language.value
 
     fun set(language: SummaryLanguage) {
         if (language == _language.value) return
-        prefs.edit().putString(KEY_LANGUAGE, language.name).apply()
+        prefs.edit().putString(KEY_LANGUAGE, language.storedValue).apply()
         _language.value = language
     }
 

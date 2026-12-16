@@ -5,124 +5,99 @@ import io.github.tebben.kist.core.model.MemoryKind
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SummaryLanguageTest {
 
+    private val dutch = SummaryLanguage.Fixed(SummaryLanguages.byCode("nl")!!)
+    private val german = SummaryLanguage.Fixed(SummaryLanguages.byCode("de")!!)
+
     @Test
-    fun `guesses Dutch and English notes`() {
-        assertEquals(WritingLanguage.DUTCH, LanguageGuess.detect("Verjaardag van Marieke bij oma, cadeau is een boek"))
-        assertEquals(WritingLanguage.DUTCH, LanguageGuess.detect("Ik heb de fiets naar de winkel gebracht"))
-        assertEquals(WritingLanguage.ENGLISH, LanguageGuess.detect("Dinner with Sanne at the new place in Zwolle"))
-        assertEquals(WritingLanguage.ENGLISH, LanguageGuess.detect("Remember to call the dentist about my crown"))
+    fun `stored value round-trips and unknown values fall back to English`() {
+        assertEquals(SummaryLanguage.Auto, SummaryLanguage.fromStored("auto"))
+        assertEquals(german, SummaryLanguage.fromStored("de"))
+        SummaryLanguages.ALL.forEach { option ->
+            val language = SummaryLanguage.Fixed(option)
+            assertEquals(language, SummaryLanguage.fromStored(language.storedValue))
+        }
+        assertEquals(SummaryLanguage.DEFAULT, SummaryLanguage.fromStored(null))
+        assertEquals(SummaryLanguage.DEFAULT, SummaryLanguage.fromStored("tlh"))
+        // Values written by the first build of this setting.
+        assertEquals(SummaryLanguage.DEFAULT, SummaryLanguage.fromStored("ENGLISH"))
+        assertEquals("en", SummaryLanguage.DEFAULT.storedValue)
     }
 
     @Test
-    fun `guesses receipt and document text`() {
-        assertEquals(WritingLanguage.DUTCH, LanguageGuess.detect("ALBERT HEIJN\nBROOD 2,49\nTOTAAL 11,67\nBETAALD PIN\nBTW 9%"))
-        assertEquals(WritingLanguage.ENGLISH, LanguageGuess.detect("TESCO\nBREAD 1.20\nSUBTOTAL 8.40\nTOTAL 8.40\nPAID CARD\nVAT"))
-        assertEquals(
-            WritingLanguage.DUTCH,
-            LanguageGuess.detect("Geachte heer Ebben, Betreft: factuur 2026-1234. Het bedrag van € 120,00 wordt op 2026-12-20 afgeschreven.")
-        )
+    fun `language list has unique codes and starts with English`() {
+        assertEquals(SummaryLanguages.ENGLISH, SummaryLanguages.ALL.first())
+        assertEquals(SummaryLanguages.ALL.size, SummaryLanguages.ALL.map { it.code }.toSet().size)
     }
 
     @Test
-    fun `stays undecided on short or mixed text`() {
-        assertNull(LanguageGuess.detect("Marieke"))
-        assertNull(LanguageGuess.detect("verjaardag"))
-        assertNull(LanguageGuess.detect("Batavus bike"))
-        assertNull(LanguageGuess.detect("meeting met de client about the planning"))
-        assertNull(LanguageGuess.detect(""))
-    }
+    fun `fixed language is named in caption and summary prompts`() {
+        val ocr = "Mietvertrag zwischen Vermieter und Mieter"
+        val caption = LlmEnrichmentPrompts.captionPrompt(MediaType.DOCUMENT, ocr, german)!!
+        assertTrue(caption.contains("Write in German, even when the image is in another language"))
+        assertTrue(caption.contains(ocr))
 
-    @Test
-    fun `fixed settings ignore the memory`() {
-        val dutchNote = "Ik heb de fiets naar de winkel gebracht"
-        assertEquals(WritingLanguage.ENGLISH, SummaryLanguagePolicy.resolve(SummaryLanguage.ENGLISH, dutchNote, null))
-        assertEquals(
-            WritingLanguage.DUTCH,
-            SummaryLanguagePolicy.resolve(SummaryLanguage.DUTCH, "Dinner with Sanne at the new place", null)
-        )
-    }
-
-    @Test
-    fun `auto follows the note, then the document text, then English`() {
-        val auto = SummaryLanguage.AUTO
-        val dutchOcr = "TOTAAL 11,67 BETAALD PIN BTW"
-        val englishOcr = "TOTAL 8.40 PAID CARD VAT"
-        assertEquals(WritingLanguage.DUTCH, SummaryLanguagePolicy.resolve(auto, "Ik heb de fiets naar de winkel gebracht", englishOcr))
-        assertEquals(WritingLanguage.ENGLISH, SummaryLanguagePolicy.resolve(auto, "Bought this for the trip to the coast", dutchOcr))
-        // A note too short to call falls through to the document text.
-        assertEquals(WritingLanguage.DUTCH, SummaryLanguagePolicy.resolve(auto, "Marieke", dutchOcr))
-        assertEquals(WritingLanguage.DUTCH, SummaryLanguagePolicy.resolve(auto, null, dutchOcr))
-        // A photo with no note and no text gets English.
-        assertEquals(WritingLanguage.ENGLISH, SummaryLanguagePolicy.resolve(auto, null, null))
-        assertEquals(WritingLanguage.ENGLISH, SummaryLanguagePolicy.resolve(auto, "Marieke", null))
-    }
-
-    @Test
-    fun `unknown stored setting falls back to English`() {
-        assertEquals(SummaryLanguage.ENGLISH, SummaryLanguage.fromName(null))
-        assertEquals(SummaryLanguage.ENGLISH, SummaryLanguage.fromName("KLINGON"))
-        assertEquals(SummaryLanguage.AUTO, SummaryLanguage.fromName("AUTO"))
-    }
-
-    @Test
-    fun `caption and summary prompts carry the language`() {
-        val ocr = "Huurovereenkomst tussen verhuurder en huurder"
-        val dutchCaption = LlmEnrichmentPrompts.captionPrompt(MediaType.DOCUMENT, ocr, WritingLanguage.DUTCH)!!
-        assertTrue(dutchCaption.contains("Write in Dutch (Nederlands)"))
-        assertTrue(dutchCaption.contains(ocr))
-        val photo = LlmEnrichmentPrompts.captionPrompt(MediaType.PHOTO, "Kalverstraat", WritingLanguage.ENGLISH)!!
-        assertTrue(photo.contains("Write in English"))
-        assertFalse("photos still get no OCR block", photo.contains("Kalverstraat"))
-
-        val input = LlmEnrichmentInput(
-            kind = MemoryKind.FACT,
-            rawText = "Verjaardag van Marieke bij oma",
-            capturedDate = "2026-12-16",
-            ocrText = null,
-            structuredFacts = null,
-            exifLocation = null,
-            imagePath = null,
-            candidateSpaces = emptyList()
-        )
-        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(input, caption = null, language = WritingLanguage.DUTCH)
-        assertTrue(prompt.contains("write SUMMARY and TAGS in Dutch (Nederlands)"))
+        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(fact("Verjaardag van Marieke bij oma"), null, dutch)
+        assertTrue(prompt.contains("write SUMMARY and TAGS in Dutch, even when the memory is in another language"))
         assertTrue(prompt.contains("Keep the labels SUMMARY, TAGS and SPACE in English"))
     }
 
     @Test
-    fun `enricher resolves the setting per memory`() = runBlocking {
-        val llm = RecordingLlm()
-        var setting = SummaryLanguage.AUTO
-        val enricher = MemoryLlmEnricher(
-            acquireEngine = { llm },
-            isEngineAvailable = { true },
-            summaryLanguage = { setting }
-        )
-        val photo = LlmEnrichmentInput(
-            kind = MemoryKind.PHOTO,
-            rawText = "Ik heb de fiets naar de winkel gebracht",
-            capturedDate = "2026-12-16",
+    fun `auto follows the note, then the text, then English, for any language`() {
+        val withNote = LlmEnrichmentPrompts.captionPrompt(
+            MediaType.PHOTO,
             ocrText = null,
-            structuredFacts = null,
-            exifLocation = null,
-            imagePath = "/vault/media/p.jpg",
-            candidateSpaces = emptyList()
-        )
-        enricher.enrich(photo)
-        assertTrue(llm.imagePrompts.last().contains("Write in Dutch"))
-        assertTrue(llm.prompts.last().contains("in Dutch (Nederlands)"))
+            language = SummaryLanguage.Auto,
+            note = "Anniversaire de Camille chez mamie"
+        )!!
+        assertTrue(withNote.contains("same language as this note from the user: \"Anniversaire de Camille chez mamie\""))
 
-        setting = SummaryLanguage.ENGLISH
+        val noNote = LlmEnrichmentPrompts.captionPrompt(MediaType.SCREENSHOT, "Zamówienie nr 123", SummaryLanguage.Auto)!!
+        assertTrue(noNote.contains("language of the readable text in the image; if there is no text, write in English"))
+
+        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(fact("Cena di Natale"), null, SummaryLanguage.Auto)
+        assertTrue(prompt.contains("in the language of the user's note; if there is no note"))
+        assertTrue(prompt.contains("if there is neither, in English"))
+    }
+
+    @Test
+    fun `photo caption still carries no OCR block`() {
+        val photo = LlmEnrichmentPrompts.captionPrompt(MediaType.PHOTO, "Kalverstraat", SummaryLanguage.DEFAULT)!!
+        assertTrue(photo.contains("Write in English"))
+        assertFalse(photo.contains("Kalverstraat"))
+    }
+
+    @Test
+    fun `enricher reads the setting per memory`() = runBlocking {
+        val llm = RecordingLlm()
+        var setting: SummaryLanguage = SummaryLanguage.Auto
+        val enricher = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true }, summaryLanguage = { setting })
+        val photo = fact("Ik heb de fiets naar de winkel gebracht").copy(kind = MemoryKind.PHOTO, imagePath = "/vault/media/p.jpg")
+
+        enricher.enrich(photo)
+        assertTrue(llm.imagePrompts.last().contains("same language as this note from the user: \"Ik heb de fiets"))
+        assertTrue(llm.prompts.last().contains("in the language of the user's note"))
+
+        setting = SummaryLanguage.DEFAULT
         enricher.enrich(photo)
         assertTrue(llm.imagePrompts.last().contains("Write in English"))
         assertTrue(llm.prompts.last().contains("write SUMMARY and TAGS in English"))
     }
+
+    private fun fact(note: String) = LlmEnrichmentInput(
+        kind = MemoryKind.FACT,
+        rawText = note,
+        capturedDate = "2026-12-16",
+        ocrText = null,
+        structuredFacts = null,
+        exifLocation = null,
+        imagePath = null,
+        candidateSpaces = emptyList()
+    )
 
     private class RecordingLlm : LlmEngine {
         override val modelId: String = ModelCatalog.GEMMA_4_E2B_ID

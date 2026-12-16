@@ -1,114 +1,106 @@
 package io.github.tebben.kist.core.engine
 
+/** A language Gemma can be told to write in: [englishName] goes in the prompt, [nativeName] on the key. */
+data class LanguageOption(val code: String, val englishName: String, val nativeName: String)
+
+/**
+ * Languages offered in the picker. Gemma 4 is trained on 140+ languages; this list keeps the ones it writes
+ * well and that are common in Europe, plus the largest world languages. Add a line to offer another one.
+ */
+object SummaryLanguages {
+    val ENGLISH = LanguageOption("en", "English", "English")
+
+    val ALL: List<LanguageOption> = listOf(
+        ENGLISH,
+        LanguageOption("nl", "Dutch", "Nederlands"),
+        LanguageOption("de", "German", "Deutsch"),
+        LanguageOption("fr", "French", "Français"),
+        LanguageOption("es", "Spanish", "Español"),
+        LanguageOption("it", "Italian", "Italiano"),
+        LanguageOption("pt", "Portuguese", "Português"),
+        LanguageOption("da", "Danish", "Dansk"),
+        LanguageOption("sv", "Swedish", "Svenska"),
+        LanguageOption("nb", "Norwegian", "Norsk"),
+        LanguageOption("fi", "Finnish", "Suomi"),
+        LanguageOption("pl", "Polish", "Polski"),
+        LanguageOption("cs", "Czech", "Čeština"),
+        LanguageOption("tr", "Turkish", "Türkçe"),
+        LanguageOption("el", "Greek", "Ελληνικά"),
+        LanguageOption("uk", "Ukrainian", "Українська"),
+        LanguageOption("ru", "Russian", "Русский"),
+        LanguageOption("ar", "Arabic", "العربية"),
+        LanguageOption("hi", "Hindi", "हिन्दी"),
+        LanguageOption("id", "Indonesian", "Bahasa Indonesia"),
+        LanguageOption("zh", "Chinese", "中文"),
+        LanguageOption("ja", "Japanese", "日本語"),
+        LanguageOption("ko", "Korean", "한국어")
+    )
+
+    fun byCode(code: String?): LanguageOption? = ALL.firstOrNull { it.code == code }
+}
+
 /**
  * Which language the AI pass writes captions, summaries and tags in (Local Engine → Enrichment Queue).
  * Only derived text follows it: the note, OCR and document text are always stored and indexed verbatim.
  */
-enum class SummaryLanguage {
-    /** Default: small on-device models (Gemma 4 E2B) write their most reliable text in English. */
-    ENGLISH,
+sealed interface SummaryLanguage {
 
-    /** Follow the memory: the user's note if it has a clear language, else OCR/document text, else English. */
-    AUTO,
-    DUTCH;
+    /** Value kept in preferences: `auto` or a language code. */
+    val storedValue: String
+
+    /** Follow the memory: the note's language, else the text in the image or document, else English. */
+    data object Auto : SummaryLanguage {
+        override val storedValue: String = AUTO_VALUE
+    }
+
+    data class Fixed(val option: LanguageOption) : SummaryLanguage {
+        override val storedValue: String get() = option.code
+    }
 
     companion object {
-        val DEFAULT = ENGLISH
+        const val AUTO_VALUE = "auto"
 
-        fun fromName(name: String?): SummaryLanguage = entries.firstOrNull { it.name == name } ?: DEFAULT
-    }
-}
+        /** Small on-device models (Gemma 4 E2B) write their most reliable text in English. */
+        val DEFAULT: SummaryLanguage = Fixed(SummaryLanguages.ENGLISH)
 
-/** A concrete language the model is told to write in. */
-enum class WritingLanguage(val promptName: String) {
-    ENGLISH("English"),
-    DUTCH("Dutch (Nederlands)");
-
-    /** One prompt line; "even when…" keeps Gemma from drifting into the source's language. */
-    val instruction: String
-        get() = "Write in $promptName, even when the memory is in another language. " +
-            "Keep names, numbers, dates and codes exactly as written."
-}
-
-object SummaryLanguagePolicy {
-
-    /**
-     * Resolves [setting] for one memory. For [SummaryLanguage.AUTO] the typed note decides when its language
-     * is clear; a short or mixed note falls through to [sourceText] (OCR or document text). A photo without
-     * any text falls back to English.
-     */
-    fun resolve(setting: SummaryLanguage, note: String?, sourceText: String?): WritingLanguage = when (setting) {
-        SummaryLanguage.ENGLISH -> WritingLanguage.ENGLISH
-        SummaryLanguage.DUTCH -> WritingLanguage.DUTCH
-        SummaryLanguage.AUTO ->
-            note?.let(LanguageGuess::detect)
-                ?: sourceText?.let(LanguageGuess::detect)
-                ?: WritingLanguage.ENGLISH
+        fun fromStored(value: String?): SummaryLanguage = when (value) {
+            AUTO_VALUE -> Auto
+            else -> SummaryLanguages.byCode(value)?.let(::Fixed) ?: DEFAULT
+        }
     }
 }
 
 /**
- * Tiny Dutch-vs-English guesser for [SummaryLanguage.AUTO]. Kist only has to tell these two apart, and
- * ML Kit language ID is a closed Google SDK (banned by the FOSS invariant), so a word-list score is enough:
- * common function words plus receipt/document vocabulary, with Dutch spelling (`ij`, `aa`, `uu`) as a weak
- * signal. Returns `null` when the text is too short or too mixed to call.
+ * Prompt lines for a [SummaryLanguage]. Auto is left to the model, which reads every language, instead
+ * of an on-device language detector: no extra dependency (ML Kit language ID is closed source) and no
+ * list of supported languages to keep up to date.
  */
-object LanguageGuess {
+object SummaryLanguagePrompts {
 
-    /** Minimum score for a verdict; one clear function word plus one more hint. */
-    const val MIN_SCORE = 2.0
+    private const val MAX_NOTE_HINT_CHARS = 200
 
-    /** The winner must beat the other language by this factor, so mixed notes stay undecided. */
-    const val MIN_RATIO = 1.5
+    private const val KEEP_VERBATIM = "Keep names, numbers, dates and codes exactly as written."
 
-    private const val SPELLING_WEIGHT = 0.5
+    /** Caption (vision) prompt line. With Auto the caption call cannot see the note, so a short excerpt is quoted. */
+    fun captionInstruction(language: SummaryLanguage, note: String?): String = when (language) {
+        is SummaryLanguage.Fixed ->
+            "Write in ${language.option.englishName}, even when the image is in another language. $KEEP_VERBATIM"
+        SummaryLanguage.Auto -> note?.takeIf { it.isNotBlank() }?.let {
+            "Write in the same language as this note from the user: \"${it.take(MAX_NOTE_HINT_CHARS)}\". $KEEP_VERBATIM"
+        } ?: "Write in the language of the readable text in the image; if there is no text, write in English. " +
+            KEEP_VERBATIM
+    }
 
-    /** Look at this much text at most; a long document's first part says enough. */
-    private const val MAX_CHARS = 2_000
-
-    private val dutchWords = setOf(
-        "de", "het", "een", "en", "van", "ik", "je", "jij", "wij", "we", "ze", "zij", "hij", "dat", "die", "dit",
-        "deze", "niet", "geen", "op", "te", "met", "voor", "zijn", "er", "maar", "om", "aan", "ook", "als", "bij",
-        "nog", "naar", "wat", "uit", "wel", "heb", "hebben", "heeft", "had", "ben", "bent", "wordt", "worden",
-        "werd", "kan", "kunnen", "moet", "moeten", "zal", "zou", "mijn", "onze", "ons", "jouw", "hun", "haar",
-        "hem", "over", "tot", "door", "na", "nu", "dan", "toen", "hier", "daar", "waar", "hoe", "waarom", "welke",
-        "gaat", "gaan", "ging", "morgen", "gisteren", "vandaag", "week", "jaar", "maand", "dag", "uur", "samen",
-        "totaal", "bedrag", "betaald", "btw", "factuur", "datum", "bon", "kassabon", "korting", "prijs", "aantal",
-        "omschrijving", "bedankt", "afrekenen", "wisselgeld", "pinnen", "klant", "geachte", "betreft", "vriendelijke",
-        "groet", "groeten"
-    )
-
-    private val englishWords = setOf(
-        "the", "a", "an", "and", "of", "to", "it", "that", "for", "on", "with", "as", "at", "by", "this", "from",
-        "are", "be", "been", "my", "our", "your", "their", "have", "has", "had", "not", "no", "or", "but", "i",
-        "you", "he", "she", "they", "we", "will", "would", "can", "could", "should", "must", "there", "here",
-        "what", "which", "who", "when", "where", "why", "how", "about", "into", "after", "before", "today",
-        "tomorrow", "yesterday", "week", "year", "month", "day", "hour", "together", "just", "got", "get",
-        "total", "amount", "paid", "vat", "invoice", "date", "receipt", "price", "subtotal", "tax", "change",
-        "qty", "description", "thank", "thanks", "customer", "dear", "regarding", "regards", "sincerely"
-    )
-
-    private val dutchSpelling = Regex("ij|aa|uu")
-    private val wordSplit = Regex("""[^\p{L}]+""")
-
-    fun detect(text: String): WritingLanguage? {
-        var dutch = 0.0
-        var english = 0.0
-        text.take(MAX_CHARS).lowercase().split(wordSplit).forEach { word ->
-            if (word.isEmpty()) return@forEach
-            val nl = word in dutchWords
-            val en = word in englishWords
-            when {
-                nl && en -> Unit // "week", "had", "we": says nothing
-                nl -> dutch += 1.0
-                en -> english += 1.0
-                word.length >= 4 && dutchSpelling.containsMatchIn(word) -> dutch += SPELLING_WEIGHT
-            }
+    /** Last lines of the SUMMARY / TAGS / SPACE prompt. */
+    fun summaryInstruction(language: SummaryLanguage): String {
+        val which = when (language) {
+            is SummaryLanguage.Fixed ->
+                "in ${language.option.englishName}, even when the memory is in another language"
+            SummaryLanguage.Auto ->
+                "in the language of the user's note; if there is no note, in the language of the OCR or document " +
+                    "text; if there is neither, in English"
         }
-        return when {
-            dutch >= MIN_SCORE && dutch >= english * MIN_RATIO -> WritingLanguage.DUTCH
-            english >= MIN_SCORE && english >= dutch * MIN_RATIO -> WritingLanguage.ENGLISH
-            else -> null
-        }
+        return "Language: write SUMMARY and TAGS $which. Keep the labels SUMMARY, TAGS and SPACE in English. " +
+            "Copy names exactly as written."
     }
 }
