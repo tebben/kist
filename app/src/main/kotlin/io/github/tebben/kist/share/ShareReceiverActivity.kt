@@ -49,6 +49,7 @@ import io.github.tebben.kist.core.model.DuplicateMatch
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.SharedText
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.KistTheme
 import io.github.tebben.kist.ui.theme.LocalKistColors
@@ -61,10 +62,10 @@ import kotlinx.coroutines.withContext
 data class SharePayload(val text: String, val uris: List<Uri>)
 
 /**
- * Share Sheet target that saves immediately, without opening Kist: each shared image or file becomes its own
- * memory (or one note for shared text), indexing starts in the app scope, and a small sheet shows the
- * detected type, possible duplicates, and an optional note field. **DONE** (or tapping outside) returns to
- * the app the user shared from; **OPEN KIST** jumps to the Stream.
+ * Share Sheet and text-selection target that saves immediately, without opening Kist: each shared image or
+ * file becomes its own memory (or one note for shared or highlighted text), indexing starts in the app scope,
+ * and a small sheet shows the detected type, possible duplicates, and an optional note field. **DONE** (or
+ * tapping outside) returns to the app the user shared from; **OPEN KIST** jumps to the Stream.
  */
 class ShareReceiverActivity : ComponentActivity() {
 
@@ -154,15 +155,17 @@ class ShareReceiverActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     private fun parse(intent: Intent?): SharePayload? {
         val action = intent?.action ?: return null
-        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return null
-        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
-        val body = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
-        // Browsers send the page title as subject and the URL as text; keep both, once.
-        val text = when {
-            subject.isEmpty() -> body
-            body.isEmpty() || body.contains(subject) -> body.ifEmpty { subject }
-            else -> "$subject\n$body"
+        if (action == Intent.ACTION_PROCESS_TEXT) {
+            // Text-selection toolbar: save the highlighted text as a note. Kist never hands text back, so the
+            // caller's selection stays untouched (no setResult) even when it is editable.
+            val selection = SharedText.fromSelection(intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT))
+            return if (selection.isEmpty()) null else SharePayload(selection, emptyList())
         }
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return null
+        val text = SharedText.fromShare(
+            subject = intent.getStringExtra(Intent.EXTRA_SUBJECT),
+            body = intent.getStringExtra(Intent.EXTRA_TEXT)
+        )
         val uris = if (action == Intent.ACTION_SEND_MULTIPLE) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
