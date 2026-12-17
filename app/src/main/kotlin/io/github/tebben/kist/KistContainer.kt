@@ -296,6 +296,7 @@ class KistContainer(context: Context) {
         val pressure = MemoryTrimMapper.fromTrimLevel(level) ?: return
         if (pressure == MemoryPressureLevel.MODERATE || pressure == MemoryPressureLevel.CRITICAL) {
             ThumbnailCache.clear()
+            repository.trimCaches()
         }
         appScope.launch {
             modelManager.onMemoryPressure(pressure)
@@ -304,6 +305,7 @@ class KistContainer(context: Context) {
 
     fun onLowMemory() {
         ThumbnailCache.clear()
+        repository.trimCaches()
         appScope.launch {
             modelManager.onMemoryPressure(MemoryPressureLevel.CRITICAL)
         }

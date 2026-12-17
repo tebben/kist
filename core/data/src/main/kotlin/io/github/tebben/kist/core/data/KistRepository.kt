@@ -746,21 +746,57 @@ class KistRepository(
         spaceId: Long?,
         limit: Int
     ): List<RankedHit> = withContext(ioDispatcher) {
-        val sql = buildString {
-            append("SELECT v.memory_id, v.vector_blob FROM ${KistDatabaseHelper.VECTOR_TABLE} v ")
-            if (spaceId != null) append("JOIN derived_enrichments d ON d.memory_id = v.memory_id ")
-            append("WHERE v.model_id = ? AND v.kind = ? ")
-            if (spaceId != null) append("AND d.space_id = ?")
-        }
-        val args = listOfNotNull(modelId, kind.name, spaceId?.toString()).toTypedArray()
+        val vectors = cachedVectors(modelId, kind)
+        val inSpace = spaceId?.let(::memoryIdsInSpace)
         val hits = mutableListOf<RankedHit>()
-        dbHelper.readableDatabase.rawQuery(sql, args).use { c ->
-            while (c.moveToNext()) {
-                val sim = HybridRanker.cosineSimilarity(queryVector, VectorCodec.fromBytes(c.getBlob(1)))
-                if (sim > MIN_VECTOR_SIMILARITY) hits += RankedHit(memoryId = c.getLong(0), score = sim.toDouble())
-            }
+        for (i in vectors.ids.indices) {
+            val id = vectors.ids[i]
+            if (inSpace != null && id !in inSpace) continue
+            val sim = HybridRanker.cosineSimilarity(queryVector, vectors.vectors[i])
+            if (sim > MIN_VECTOR_SIMILARITY) hits += RankedHit(memoryId = id, score = sim.toDouble())
         }
         hits.sortedByDescending { it.score }.take(limit)
+    }
+
+    /** Every [kind] vector of [modelId], decoded once and kept until the next write ([changes] moved on). */
+    private class VectorSet(val stamp: Long, val ids: LongArray, val vectors: Array<FloatArray>)
+
+    private val vectorCache = HashMap<String, VectorSet>()
+
+    /**
+     * Search used to read and decode every vector BLOB (3 KB each) on each query, twice with photo search and
+     * again for the map. The decoded set is now reused until any write bumps [changes]; the stamp is read before
+     * the query, so a write that lands mid-read only causes one extra reload.
+     */
+    private fun cachedVectors(modelId: String, kind: VectorKind): VectorSet {
+        val key = "$modelId|${kind.name}"
+        val stamp = _changes.value
+        synchronized(vectorCache) { vectorCache[key] }?.let { if (it.stamp == stamp) return it }
+        val ids = ArrayList<Long>()
+        val vectors = ArrayList<FloatArray>()
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT memory_id, vector_blob FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE model_id = ? AND kind = ?",
+            arrayOf(modelId, kind.name)
+        ).use { c ->
+            while (c.moveToNext()) {
+                ids += c.getLong(0)
+                vectors += VectorCodec.fromBytes(c.getBlob(1))
+            }
+        }
+        val set = VectorSet(stamp, ids.toLongArray(), vectors.toTypedArray())
+        synchronized(vectorCache) { vectorCache[key] = set }
+        return set
+    }
+
+    private fun memoryIdsInSpace(spaceId: Long): Set<Long> = dbHelper.readableDatabase.rawQuery(
+        "SELECT memory_id FROM derived_enrichments WHERE space_id = ?",
+        arrayOf(spaceId.toString())
+    ).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
+
+    /** Drops in-memory search caches; called when Android reports memory pressure. */
+    fun trimCaches() {
+        synchronized(vectorCache) { vectorCache.clear() }
+        synchronized(queryVectorCache) { queryVectorCache.clear() }
     }
 
     // endregion

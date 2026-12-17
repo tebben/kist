@@ -71,6 +71,9 @@ object ThumbnailCache {
                     } else {
                         MediaBitmapDecoder.decodeScaledUpright(file, maxSidePx)
                     }
+                    // Start the GPU upload now, off the main thread, so the first frame that shows the card
+                    // while scrolling does not pay for it.
+                    bitmap?.prepareToDraw()
                     val image = bitmap?.asImageBitmap()
                     if (image != null) {
                         synchronized(lock) {
