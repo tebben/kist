@@ -1,4 +1,4 @@
-# Data Model & SQLite Schema (`kist.db` · v9)
+# Data Model & SQLite Schema (`kist.db` · v10)
 
 Implemented in `core/data/.../KistDatabaseHelper.kt`.
 
@@ -117,6 +117,8 @@ CREATE VIRTUAL TABLE memory_fts USING fts4(
 CREATE INDEX idx_raw_memories_captured ON raw_memories(captured_date DESC, captured_time DESC, id DESC);
 CREATE INDEX idx_derived_status ON derived_enrichments(status);
 CREATE INDEX idx_derived_space ON derived_enrichments(space_id);
+CREATE INDEX idx_derived_sha ON derived_enrichments(media_sha256);   -- v10: same-file duplicate check
+CREATE INDEX idx_places_known ON memory_places(known_place_id);    -- v10: Vault known-place filter
 
 -- Reserved (currently unused) per-chat space permissions table
 CREATE TABLE chat_space_scopes (

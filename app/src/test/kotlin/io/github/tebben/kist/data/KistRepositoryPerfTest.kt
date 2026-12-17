@@ -10,6 +10,7 @@ import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
 import io.github.tebben.kist.core.engine.StubOcrEngine
+import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.core.model.VectorKind
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
 import kotlinx.coroutines.runBlocking
@@ -119,6 +120,41 @@ class KistRepositoryPerfTest {
 
         repo.deleteMemory(second)
         assertEquals(listOf(first), ids())
+    }
+
+    @Test
+    fun `filtered browsing in the database matches filtering every memory`() = runBlocking {
+        capture("boodschappen: melk, eieren")
+        capture("tandarts op 2099-03-14 om 09:30")
+        capture("verjaardag oma 2001-05-02")
+        val picked = capture("kassabon bakker")
+        val db = app.container.dbHelper.writableDatabase
+        db.execSQL("INSERT INTO memory_user_types (memory_id, media_type, set_at_iso) VALUES ($picked, 'RECEIPT', 'x')")
+        val kept = capture("pannenkoeken recept")
+        db.execSQL("INSERT INTO memory_user_types (memory_id, media_type, set_at_iso) VALUES ($kept, 'NOTE', 'x')")
+
+        val today = java.time.LocalDate.of(2026, 12, 17)
+        val all = repo.searchVault(today = today).records
+        for (filter in VaultFilter.entries) {
+            val expected = all.filter { filter.matches(it, today) }.map { it.raw.id }
+            val actual = repo.searchVault(filter = filter, today = today).records.map { it.raw.id }
+            // UPCOMING re-sorts by date; the rest keep the newest-first order.
+            if (filter == VaultFilter.UPCOMING) assertEquals(filter.name, expected.sorted(), actual.sorted())
+            else assertEquals(filter.name, expected, actual)
+        }
+        assertTrue(picked in repo.searchVault(filter = VaultFilter.RECEIPTS, today = today).records.map { it.raw.id })
+        assertTrue(kept in repo.searchVault(filter = VaultFilter.NOTES, today = today).records.map { it.raw.id })
+    }
+
+    @Test
+    fun `v10 indexes serve the duplicate check and the place filter`() {
+        val db = app.container.dbHelper.readableDatabase
+        fun plan(sql: String) = db.rawQuery("EXPLAIN QUERY PLAN $sql", null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(3)) } }.joinToString(" | ")
+        val sha = plan("SELECT memory_id FROM derived_enrichments WHERE media_sha256 = 'x' AND memory_id != 1")
+        assertTrue(sha, "idx_derived_sha" in sha)
+        val place = plan("SELECT memory_id FROM memory_places WHERE known_place_id = 1")
+        assertTrue(place, "idx_places_known" in place)
     }
 
     @Test
