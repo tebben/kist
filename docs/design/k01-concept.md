@@ -46,6 +46,7 @@ for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tr
   relative dates up to four weeks (`TODAY 19:42`, `YESTERDAY 09:07`, `3D AGO`, `2W AGO`) then `YYYY-MM-DD`.
   Type codes: PHOTO, SCRN, RCPT, TCKT, COOK, DOC. Tickets get a notched stub, receipts the sawtooth edge.
 - Vault search mode key cycles `MIX` / `FTS` / `VEC`.
+- A Vault search hit carries its rank inside the slot: five yellow score blocks under the `MEM` number (same place with or without a thumbnail) and lit or ghosted `FTS` / `VEC` / `PIX` words on the meta line. The list order is the rank, so there is no rank number.
 
 ## 6. Memory inspector
 The sheet sits apart from the app behind it: a 72 % black scrim and a plain 32.dp recessed lid band with the drag
