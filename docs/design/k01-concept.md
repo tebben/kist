@@ -9,7 +9,7 @@ a display on top, a work surface in the middle, a keybed at the bottom.
   `FIND 4 hits`, `Q01 When is the dentist? → MEM·002`, `SAVED MEM·005`) and the status words `AI OCR GPS LOCK`
   (green = ready, orange = working, white = on, ghosted = off; tap → Local Engine sheet).
   While anything processes, the ticker swaps for the level meter (`READING`, `AI PASS`, `RECALL`).
-- **Work surface**: memory *slots* instead of index cards. Big Geist Mono slot number (`005`) and type on the
+- **Work surface**: memory *slots* instead of index cards. Big Exo 2 Light slot number (`005`) and type on the
   left, a hairline, then date/time, Space and text. Media slots add an 84.dp thumbnail on the right.
 - **Keybed** (`Keybed` + `KeyCap`): three keycaps replace the tab bar; capture deck keys (`cam`, `img`,
   `file`, `save`) sit right above it on Stream; scope / field / send on Ask; filters / search on Vault.
@@ -27,8 +27,10 @@ Armed keys fill with their colour and switch to near-black ink (`onKey`); unarme
 Dark canvas goes deeper (`#0C0C0D`), with `#161618` slots and `#2C2C31` hairlines.
 
 ## 3. Type
-Geist Mono everywhere structural (labels, numbers, keys, readouts; 400–700 via the variable axis); sans only
-for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tracking.
+Geist Mono for labels, keys and meta lines (400–700 via the variable axis); **Exo 2 Light** with tabular figures
+for slot numbers, totals and page headings (`titleLarge`, `headlineSmall`), the thin readout look of TE hardware;
+sans only for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tracking. Both fonts are
+bundled under SIL OFL 1.1 (`third_party/fonts/`).
 
 ## 4. Motion
 - Activity meter: 40 bars, travelling waveform in orange whenever anything runs (reading, AI pass,
