@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.lock.AppLockState
 import io.github.tebben.kist.lock.LockTimeout
+import io.github.tebben.kist.ui.components.SlideSwitch
 import io.github.tebben.kist.ui.components.FieldNote
 import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.components.Led
@@ -69,20 +70,7 @@ fun AppLockCard(
             style = MaterialTheme.typography.bodyMedium,
             color = colors.muted
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(true to "on", false to "off").forEach { (value, label) ->
-                KeyCap(
-                    color = colors.signal,
-                    armed = state.enabled == value,
-                    onClick = { onSetEnabled(value) },
-                    enabled = state.deviceSecure || !value,
-                    modifier = Modifier.weight(1f).height(42.dp),
-                    showLed = false
-                ) { ink ->
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
+        SlideSwitch(on = state.enabled, onChange = onSetEnabled, canTurnOn = state.deviceSecure, name = "App lock")
 
         HorizontalDivider(thickness = 1.dp, color = colors.border)
         Text("LOCK AFTER LEAVING", style = MaterialTheme.typography.labelSmall, color = colors.muted)

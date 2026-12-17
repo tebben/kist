@@ -29,6 +29,7 @@ import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.PlaceStats
 import io.github.tebben.kist.ui.map.MapBase
+import io.github.tebben.kist.ui.components.SlideSwitch
 import io.github.tebben.kist.ui.components.FieldNote
 import io.github.tebben.kist.ui.components.FieldDialogActions
 import io.github.tebben.kist.ui.components.FieldLabel
@@ -108,7 +109,7 @@ fun PlacesCard(
             ledOn = state.recordLocation && state.hasPermission
         )
         Body("Saves where you are when you save a note or take a photo in Kist. It stays on this phone. Imported photos keep their own GPS tags.")
-        OnOffKeys(selected = state.recordLocation, onSelect = onSetRecordLocation)
+        SlideSwitch(on = state.recordLocation, onChange = onSetRecordLocation, name = "Record location")
         Text(
             "%d LOCATED · %d IN KNOWN PLACES".format(state.stats.locatedCount, state.stats.inKnownPlaceCount),
             style = MaterialTheme.typography.labelSmall,
@@ -143,10 +144,11 @@ fun PlacesCard(
                 "geocoder, which sends only the coordinates (two numbers) to its provider, Google on most phones. " +
                 "Never your notes, photos, text or files, and never anything inside a known place."
         )
-        OnOffKeys(
-            selected = state.geocoderEnabled,
-            onSelect = onSetGeocoder,
-            onEnabled = state.geocoderAvailable
+        SlideSwitch(
+            on = state.geocoderEnabled,
+            onChange = onSetGeocoder,
+            canTurnOn = state.geocoderAvailable,
+            name = "Street names"
         )
         if (state.geocoderEnabled && state.geocoderAvailable) {
             Row(
@@ -268,7 +270,7 @@ fun PlacesCard(
                 "OpenFreeMap (OpenStreetMap data, no account). It then sees which area you look at, never your " +
                 "memories or pins. Save an area from the Vault map to use it offline."
         )
-        OnOffKeys(selected = state.onlineTiles, onSelect = onSetOnlineTiles)
+        SlideSwitch(on = state.onlineTiles, onChange = onSetOnlineTiles, name = "Map tiles")
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -413,22 +415,3 @@ private fun Body(text: String) {
     Text(text = text, style = MaterialTheme.typography.bodyMedium, color = LocalKistColors.current.muted)
 }
 
-@Composable
-private fun OnOffKeys(selected: Boolean, onSelect: (Boolean) -> Unit, onEnabled: Boolean = true) {
-    val colors = LocalKistColors.current
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(true to "on", false to "off").forEach { (value, label) ->
-            KeyCap(
-                color = colors.signal,
-                armed = selected == value,
-                onClick = { onSelect(value) },
-                enabled = onEnabled || !value,
-                modifier = Modifier.weight(1f).height(42.dp),
-                showLed = false
-            ) { ink ->
-                Text(label, style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-    Spacer(Modifier.height(0.dp))
-}
