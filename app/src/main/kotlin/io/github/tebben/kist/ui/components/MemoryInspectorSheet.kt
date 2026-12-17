@@ -1,5 +1,7 @@
 package io.github.tebben.kist.ui.components
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.heightIn
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -122,7 +124,7 @@ private fun Modifier.sheetEdge(color: Color): Modifier = drawWithContent {
 
 /**
  * Memory Inspector bottom sheet: content, place, tags, actions, Space & Type controls up front, and a
- * collapsible ADR 0002 `DETAILS · SOURCE & INDEX` audit drawer at the bottom.
+ * collapsible ADR 0002 `DETAILS` spec row (source & index) at the bottom; the action keys stay pinned under the scroll.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -151,6 +153,8 @@ fun MemoryInspectorSheet(
     var isEditing by remember(record.raw.id) { mutableStateOf(false) }
     var confirmDelete by remember(record.raw.id) { mutableStateOf(false) }
     var detailsOpen by remember(record.raw.id) { mutableStateOf(false) }
+    // SPACE and TYPE are one-line spec rows; at most one of them is open to pick from.
+    var openPicker by remember(record.raw.id) { mutableStateOf<String?>(null) }
     var copied by remember(record.raw.id) { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
@@ -184,9 +188,10 @@ fun MemoryInspectorSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = 28.dp),
+                    .padding(bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 InspectorHeader(record)
@@ -269,51 +274,91 @@ fun MemoryInspectorSheet(
                         knownPlaces = knownPlaces,
                         onShowOnMap = onShowOnMap
                     )
-                    InspectorActionBar(
-                        hasMedia = mediaFile != null,
-                        hasUpcoming = upcoming.isNotEmpty(),
-                        copied = copied,
-                        onEdit = { isEditing = true },
-                        onOpenMedia = onOpenMedia,
-                        onAddToCalendar = { onAddToCalendar(upcoming.first()) },
-                        onCopy = {
-                            copyTextToClipboard(context, inspectorCopyText(record))
-                            copied = true
-                        },
-                        onDelete = { confirmDelete = true }
-                    )
                 }
 
                 if (duplicates.isNotEmpty()) DuplicatesCard(duplicates, onOpenMemory)
 
-                var sectionIndex = 1
-                fun nextNumber(): String = "%02d".format(sectionIndex++)
+                val hasType = MediaType.choicesFor(record.raw.kind).isNotEmpty()
+                // Numbers are fixed up front: a counter bumped while composing would drift on recomposition.
+                val typeNumber = 2
+                val datesNumber = if (hasType) 3 else 2
+                val detailsNumber = datesNumber + if (upcoming.size > 1) 1 else 0
+                val typeUserSet = record.raw.userMediaType != null || record.raw.userKeepsNote
 
-                AssignSpaceCard(
-                    number = nextNumber(),
-                    record = record,
-                    spaces = spaces,
-                    onAssignSpace = onAssignSpace
-                )
-                if (MediaType.choicesFor(record.raw.kind).isNotEmpty()) {
-                    MediaTypeCard(
-                        number = nextNumber(),
-                        record = record,
-                        onSetMediaType = onSetMediaType
-                    )
+                SpecIndexCard {
+                    SpecIndexRow(
+                        number = "01",
+                        label = "SPACE",
+                        led = Color(record.space.colorHex),
+                        value = record.space.name,
+                        open = openPicker == PICK_SPACE,
+                        onToggle = { openPicker = if (openPicker == PICK_SPACE) null else PICK_SPACE }
+                    ) {
+                        SpaceChips(record, spaces) { id ->
+                            openPicker = null
+                            onAssignSpace(id)
+                        }
+                    }
+                    if (hasType) {
+                        SpecRule()
+                        SpecIndexRow(
+                            number = "%02d".format(typeNumber),
+                            label = "TYPE",
+                            led = if (typeUserSet) colors.signal else colors.muted,
+                            value = typeValue(record),
+                            note = if (typeUserSet) "SET BY YOU" else null,
+                            open = openPicker == PICK_TYPE,
+                            onToggle = { openPicker = if (openPicker == PICK_TYPE) null else PICK_TYPE },
+                            trailing = if (typeUserSet) {
+                                { FieldTextAction(label = "RESET", color = colors.signal, onClick = { onSetMediaType(null, false) }) }
+                            } else null
+                        ) {
+                            TypeChips(record) { type, keepAsNote ->
+                                openPicker = null
+                                onSetMediaType(type, keepAsNote)
+                            }
+                        }
+                    }
+                    if (upcoming.size > 1) {
+                        SpecRule()
+                        SpecIndexRow(
+                            number = "%02d".format(datesNumber),
+                            label = "DATES",
+                            led = colors.ledGreen,
+                            value = null,
+                            note = "${upcoming.size} UPCOMING",
+                            open = true,
+                            onToggle = null
+                        ) { UpcomingDates(upcoming, onAddToCalendar) }
+                    }
+                    SpecRule()
+                    SpecIndexRow(
+                        number = "%02d".format(detailsNumber),
+                        label = "DETAILS",
+                        led = colors.ledGreen,
+                        value = null,
+                        note = "SOURCE & INDEX",
+                        open = detailsOpen,
+                        onToggle = { detailsOpen = !detailsOpen }
+                    ) { DetailsContent(record) }
                 }
-                if (upcoming.size > 1) {
-                    UpcomingDatesCard(
-                        number = nextNumber(),
-                        dates = upcoming,
-                        onAddToCalendar = onAddToCalendar
-                    )
-                }
-                DetailsFoldCard(
-                    number = nextNumber(),
-                    record = record,
-                    open = detailsOpen,
-                    onToggle = { detailsOpen = !detailsOpen }
+            }
+            // The action keys stay put under the scrolling sheet, within thumb reach.
+            if (!isEditing) {
+                HorizontalDivider(thickness = 1.dp, color = colors.border)
+                InspectorActionBar(
+                    hasMedia = mediaFile != null,
+                    hasUpcoming = upcoming.isNotEmpty(),
+                    copied = copied,
+                    onEdit = { isEditing = true },
+                    onOpenMedia = onOpenMedia,
+                    onAddToCalendar = { onAddToCalendar(upcoming.first()) },
+                    onCopy = {
+                        copyTextToClipboard(context, inspectorCopyText(record))
+                        copied = true
+                    },
+                    onDelete = { confirmDelete = true },
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 14.dp)
                 )
             }
         }
@@ -554,10 +599,11 @@ private fun InspectorActionBar(
     onOpenMedia: () -> Unit,
     onAddToCalendar: () -> Unit,
     onCopy: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         KeyCap(color = colors.signal, armed = false, onClick = onEdit, modifier = Modifier.weight(1f).height(44.dp)) { ink ->
             Text("edit", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
@@ -760,113 +806,77 @@ private fun EditTextCard(initialText: String, onSave: (String) -> Unit, onCancel
  * and `INDEX · RE-INDEXABLE`) one tap away without cluttering everyday reading or Inbox triage.
  */
 @Composable
-private fun DetailsFoldCard(number: String, record: MemoryRecord, open: Boolean, onToggle: () -> Unit) {
+private fun DetailsContent(record: MemoryRecord) {
     val colors = LocalKistColors.current
-    InspectorCard {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onToggle)
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(text = number, style = MaterialTheme.typography.labelSmall, color = colors.muted)
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Led(color = colors.ledGreen, size = 5.dp)
             Text(
-                text = "DETAILS · SOURCE & INDEX",
+                text = "SOURCE · IMMUTABLE",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.ink,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = if (open) "▴" else "▾",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.muted
+                fontWeight = FontWeight.Bold
             )
         }
+        if (record.raw.isEdited) {
+            SpecRow("ORIGINAL", record.raw.rawText, valueMono = false, valueColor = colors.muted)
+        }
+        SpecRow("CAPTURED", "${record.raw.capturedDate} ${record.raw.capturedTime}")
+        record.raw.mediaName?.let { SpecRow("FILE", it) }
+        record.location?.let { location ->
+            val source = when (location.source) {
+                LocationSource.EXIF -> "GPS IN PHOTO"
+                LocationSource.DEVICE -> "PHONE" + (location.accuracyMeters?.let { " ± " + GeoMath.formatDistance(it) } ?: "")
+            }
+            SpecRow(
+                "GPS",
+                GeoMath.formatCoordinates(location.latitude, location.longitude) + " · " + source,
+                valueColor = colors.muted
+            )
+        }
+        // Tells "the photo had no GPS" apart from "Kist lost it" when a place is missing.
+        if (record.location == null && record.raw.kind != MemoryKind.FACT && record.raw.kind != MemoryKind.FILE) {
+            SpecRow("GPS", "NONE IN PHOTO", valueColor = colors.muted)
+        }
+        SpecRow("ASSET", record.raw.mediaRelPath ?: "text-only", valueColor = colors.muted)
 
-        if (open) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.card)
-                    .border(1.dp, colors.border, RoundedCornerShape(6.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Led(color = colors.ledGreen, size = 5.dp)
-                    Text(
-                        text = "SOURCE · IMMUTABLE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.ink,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                if (record.raw.isEdited) {
-                    SpecRow("ORIGINAL", record.raw.rawText, valueMono = false, valueColor = colors.muted)
-                }
-                SpecRow("CAPTURED", "${record.raw.capturedDate} ${record.raw.capturedTime}")
-                record.raw.mediaName?.let { SpecRow("FILE", it) }
-                record.location?.let { location ->
-                    val source = when (location.source) {
-                        LocationSource.EXIF -> "GPS IN PHOTO"
-                        LocationSource.DEVICE -> "PHONE" + (location.accuracyMeters?.let { " ± " + GeoMath.formatDistance(it) } ?: "")
-                    }
-                    SpecRow(
-                        "GPS",
-                        GeoMath.formatCoordinates(location.latitude, location.longitude) + " · " + source,
-                        valueColor = colors.muted
-                    )
-                }
-                // Tells "the photo had no GPS" apart from "Kist lost it" when a place is missing.
-                if (record.location == null && record.raw.kind != MemoryKind.FACT && record.raw.kind != MemoryKind.FILE) {
-                    SpecRow("GPS", "NONE IN PHOTO", valueColor = colors.muted)
-                }
-                SpecRow("ASSET", record.raw.mediaRelPath ?: "text-only", valueColor = colors.muted)
+        HorizontalDivider(thickness = 1.dp, color = colors.border, modifier = Modifier.padding(vertical = 2.dp))
 
-                HorizontalDivider(thickness = 1.dp, color = colors.border, modifier = Modifier.padding(vertical = 2.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Led(color = colors.signal, size = 5.dp)
-                        Text(
-                            text = "INDEX · RE-INDEXABLE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.ink,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    if (record.derived.isSpaceUserLocked) {
-                        Text(text = "SPACE LOCKED", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-                    }
-                }
-                record.derived.mediaType?.let { SpecRow("DETECTED", it.label) }
-                if (record.mediaType == MediaType.RECEIPT) {
-                    record.derived.structuredFacts?.takeIf { it.isNotBlank() }?.let { SpecRow("FACTS", it) }
-                }
-                if (record.derived.status == EnrichmentStatus.LLM_INDEXED) {
-                    record.derived.summary?.takeIf { it.isNotBlank() }?.let {
-                        SpecRow("SUMMARY", MemoryMarkdown.toPlainText(it), valueMono = false)
-                    }
-                }
-                if (record.derived.eventDates.isNotEmpty()) {
-                    SpecRow("DATES", record.derived.eventDates.joinToString(" · ") { it.label })
-                }
-                record.derived.ocrText?.takeIf { it.isNotBlank() }?.let { ocr ->
-                    // A file's text comes from its text layer, not OCR; both open in full on tap.
-                    FullTextSpecRow(if (record.raw.kind == MemoryKind.FILE) "TEXT" else "OCR", ocr)
-                }
-                SpecRow("PIPELINE", "v${record.derived.pipelineVersion} · ${record.derived.modelId}", valueColor = colors.muted)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Led(color = colors.signal, size = 5.dp)
+                Text(
+                    text = "INDEX · RE-INDEXABLE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.ink,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (record.derived.isSpaceUserLocked) {
+                Text(text = "SPACE LOCKED", style = MaterialTheme.typography.labelSmall, color = colors.muted)
             }
         }
+        record.derived.mediaType?.let { SpecRow("DETECTED", it.label) }
+        if (record.mediaType == MediaType.RECEIPT) {
+            record.derived.structuredFacts?.takeIf { it.isNotBlank() }?.let { SpecRow("FACTS", it) }
+        }
+        if (record.derived.status == EnrichmentStatus.LLM_INDEXED) {
+            record.derived.summary?.takeIf { it.isNotBlank() }?.let {
+                SpecRow("SUMMARY", MemoryMarkdown.toPlainText(it), valueMono = false)
+            }
+        }
+        if (record.derived.eventDates.isNotEmpty()) {
+            SpecRow("DATES", record.derived.eventDates.joinToString(" · ") { it.label })
+        }
+        record.derived.ocrText?.takeIf { it.isNotBlank() }?.let { ocr ->
+            // A file's text comes from its text layer, not OCR; both open in full on tap.
+            FullTextSpecRow(if (record.raw.kind == MemoryKind.FILE) "TEXT" else "OCR", ocr)
+        }
+        SpecRow("PIPELINE", "v${record.derived.pipelineVersion} · ${record.derived.modelId}", valueColor = colors.muted)
     }
 }
 
@@ -876,48 +886,137 @@ private fun DetailsFoldCard(number: String, record: MemoryRecord, open: Boolean,
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MediaTypeCard(number: String, record: MemoryRecord, onSetMediaType: (MediaType?, Boolean) -> Unit) {
-    val colors = LocalKistColors.current
+private fun TypeChips(record: MemoryRecord, onSetMediaType: (MediaType?, Boolean) -> Unit) {
     val userType = record.raw.userMediaType
     val keepsNote = record.raw.userKeepsNote
-    val userSet = userType != null || keepsNote
-    InspectorCard {
-        CardTitle(
-            number = number,
-            text = if (userSet) "TYPE · SET BY YOU" else "TYPE · AUTO",
-            color = if (userSet) colors.signal else colors.muted,
-            trailing = if (userSet) {
-                { FieldTextAction(label = "RESET", color = colors.signal, onClick = { onSetMediaType(null, false) }) }
-            } else null
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (record.raw.kind == MemoryKind.FACT) {
+            InspectorChip(
+                label = "NOTE",
+                selected = record.mediaType == null,
+                onClick = { if (!keepsNote) onSetMediaType(null, true) }
+            )
+        }
+        MediaType.choicesFor(record.raw.kind).forEach { type ->
+            InspectorChip(
+                label = type.label,
+                selected = record.mediaType == type,
+                onClick = { if (userType != type) onSetMediaType(type, false) }
+            )
+        }
+    }
+}
+
+/** `RECEIPT` -> `Receipt`; a note or file without a detected type reads `Note` / `Document`. */
+private fun typeValue(record: MemoryRecord): String {
+    val label = record.mediaType?.label ?: if (record.raw.kind == MemoryKind.FILE) "DOCUMENT" else "NOTE"
+    return label.lowercase().replaceFirstChar { it.uppercase() }
+}
+
+private const val PICK_SPACE = "space"
+private const val PICK_TYPE = "type"
+
+/** One hairline box holding the numbered spec rows (SPACE, TYPE, DATES, DETAILS). */
+@Composable
+private fun SpecIndexCard(content: @Composable ColumnScope.() -> Unit) {
+    val colors = LocalKistColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.card)
+            .border(1.dp, colors.border, RoundedCornerShape(6.dp)),
+        content = content
+    )
+}
+
+@Composable
+private fun SpecRule() {
+    HorizontalDivider(thickness = 1.dp, color = LocalKistColors.current.border)
+}
+
+/**
+ * Numbered spec row, like a line in a TE manual: `01 SPACE ■ Inbox ▾`. The current value reads off the closed
+ * row; opening it shows [content] (the chips to pick from, or the details). [onToggle] `null` keeps it open.
+ */
+@Composable
+private fun SpecIndexRow(
+    number: String,
+    label: String,
+    led: Color,
+    value: String?,
+    open: Boolean,
+    onToggle: (() -> Unit)?,
+    note: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val colors = LocalKistColors.current
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (onToggle != null) Modifier.clickable(onClick = onToggle) else Modifier)
+                .heightIn(min = 40.dp)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (record.raw.kind == MemoryKind.FACT) {
-                InspectorChip(
-                    label = "NOTE",
-                    selected = record.mediaType == null,
-                    onClick = { if (!keepsNote) onSetMediaType(null, true) }
+            Text(
+                text = number,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (open && onToggle != null) colors.signal else colors.muted
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ink,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(58.dp)
+            )
+            Led(color = led, size = 5.dp)
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (value != null) {
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                if (note != null) {
+                    Text(text = note, style = MaterialTheme.typography.labelSmall, color = colors.muted, maxLines = 1)
+                }
+            }
+            trailing?.invoke()
+            if (onToggle != null) {
+                Text(
+                    text = if (open) "▴" else "▾",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.muted
                 )
             }
-            MediaType.choicesFor(record.raw.kind).forEach { type ->
-                InspectorChip(
-                    label = type.label,
-                    selected = record.mediaType == type,
-                    onClick = { if (userType != type) onSetMediaType(type, false) }
-                )
-            }
+        }
+        if (open) {
+            Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { content() }
         }
     }
 }
 
 /** Future dates mentioned in the memory, each handed to the calendar app on tap (no calendar permission). */
 @Composable
-private fun UpcomingDatesCard(number: String, dates: List<EventDate>, onAddToCalendar: (EventDate) -> Unit) {
+private fun UpcomingDates(dates: List<EventDate>, onAddToCalendar: (EventDate) -> Unit) {
     val colors = LocalKistColors.current
-    InspectorCard {
-        CardTitle(number = number, text = "DATES · UPCOMING", color = colors.ledGreen)
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         dates.forEach { date ->
             Text(
                 text = "${date.label} · ADD TO CALENDAR ↗",
@@ -969,40 +1068,37 @@ private fun InspectorChip(label: String, selected: Boolean, onClick: () -> Unit)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AssignSpaceCard(number: String, record: MemoryRecord, spaces: List<Space>, onAssignSpace: (Long) -> Unit) {
+private fun SpaceChips(record: MemoryRecord, spaces: List<Space>, onAssignSpace: (Long) -> Unit) {
     val colors = LocalKistColors.current
-    InspectorCard {
-        CardTitle(number = number, text = "SPACE", color = Color(record.space.colorHex))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            spaces.forEach { space ->
-                val selected = space.id == record.space.id
-                Surface(
-                    modifier = Modifier.clickable { onAssignSpace(space.id) },
-                    shape = RoundedCornerShape(4.dp),
-                    color = if (selected) colors.signal else colors.card,
-                    border = BorderStroke(1.dp, if (selected) colors.signal else colors.border)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        spaces.forEach { space ->
+            val selected = space.id == record.space.id
+            Surface(
+                modifier = Modifier.clickable { onAssignSpace(space.id) },
+                shape = RoundedCornerShape(4.dp),
+                color = if (selected) colors.signal else colors.card,
+                border = BorderStroke(1.dp, if (selected) colors.signal else colors.border)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(RoundedCornerShape(1.5.dp))
-                                .background(Color(space.colorHex))
-                        )
-                        Text(
-                            text = space.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selected) colors.onKey else colors.ink
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(RoundedCornerShape(1.5.dp))
+                            .background(Color(space.colorHex))
+                    )
+                    Text(
+                        text = space.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) colors.onKey else colors.ink
+                    )
                 }
             }
         }

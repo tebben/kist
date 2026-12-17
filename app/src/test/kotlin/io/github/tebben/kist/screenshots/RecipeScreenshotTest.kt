@@ -57,7 +57,7 @@ class RecipeScreenshotTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             shot("dark_01_stream_recipes")
             composeRule.onNodeWithText("Lasagne van oma", substring = true).performClick()
-            composeRule.onNodeWithText("TYPE · AUTO").performScrollTo()
+            composeRule.onNodeWithText("TYPE").performScrollTo().performClick()
             shot("dark_02_inspector_recipe_note")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
