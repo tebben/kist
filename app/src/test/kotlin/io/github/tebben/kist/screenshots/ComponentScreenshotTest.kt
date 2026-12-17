@@ -57,10 +57,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import io.github.tebben.kist.core.model.VectorCoverage
-import io.github.tebben.kist.ui.engine.CompareColumn
-import io.github.tebben.kist.ui.engine.CompareHit
-import io.github.tebben.kist.ui.engine.SearchCompareCard
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -104,7 +100,7 @@ open class ComponentScreenshotTest {
         ) {
             Text("MODEL ACTION STATES", style = MaterialTheme.typography.labelMedium, color = colors.muted)
             listOf(
-                model("EmbeddingGemma 300M", ModelRole.EMBEDDING, ModelStatus.NOT_DOWNLOADED, badge = "RECOMMENDED"),
+                model("EmbeddingGemma 2", ModelRole.EMBEDDING, ModelStatus.NOT_DOWNLOADED, badge = "RECOMMENDED"),
                 model(
                     "PaddleOCR Mobile", ModelRole.OCR, ModelStatus.DOWNLOADING,
                     progress = ModelTransferProgress(9_000_000, 21_400_000, "det.onnx", 1, 3)
@@ -117,9 +113,9 @@ open class ComponentScreenshotTest {
         }
     }
 
-    /** ADR 0016: the experimental EmbeddingGemma 2 card next to the default, and the Kist Dev search compare. */
+    /** ADR 0016: EmbeddingGemma 2 as the sole search model card in Local Engine. */
     @Test
-    fun searchModelsAndCompare() = render("26_search_models") {
+    fun searchModelCard() = render("26_search_models") {
         val colors = LocalKistColors.current
         Column(
             modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
@@ -127,44 +123,8 @@ open class ComponentScreenshotTest {
         ) {
             val catalog = io.github.tebben.kist.core.engine.ModelCatalog
             ModelSpecCard(
-                catalog.findById(catalog.EMBEDDING_GEMMA_ID)!!.copy(status = ModelStatus.ACTIVE, isSelectedForRole = true),
+                catalog.findById(catalog.EMBEDDING_GEMMA_2_ID)!!.copy(status = ModelStatus.ACTIVE, isSelectedForRole = true),
                 {}, {}, {}, {}, {}, {}, {}
-            )
-            ModelSpecCard(
-                catalog.findById(catalog.EMBEDDING_GEMMA_2_ID)!!.copy(status = ModelStatus.DOWNLOADED),
-                {}, {}, {}, {}, {}, {}, {}
-            )
-            SearchCompareCard(
-                columns = listOf(
-                    CompareColumn(
-                        modelId = catalog.EMBEDDING_GEMMA_ID,
-                        displayName = "EmbeddingGemma 300M",
-                        coverage = VectorCoverage(412, 0),
-                        textHits = listOf(
-                            CompareHit(88, "MEM·088 · Fietsenmaker: band geplakt, € 12,50", 0.512),
-                            CompareHit(301, "MEM·301 · Route naar Leiden langs de Vecht", 0.388)
-                        ),
-                        photoHits = emptyList(),
-                        queryMs = 41
-                    ),
-                    CompareColumn(
-                        modelId = catalog.EMBEDDING_GEMMA_2_ID,
-                        displayName = "EmbeddingGemma 2",
-                        coverage = VectorCoverage(412, 157),
-                        textHits = listOf(
-                            CompareHit(88, "MEM·088 · Fietsenmaker: band geplakt, € 12,50", 0.547),
-                            CompareHit(214, "MEM·214 · A bicycle leaning against a canal railing", 0.431)
-                        ),
-                        photoHits = listOf(
-                            CompareHit(214, "MEM·214 · A bicycle leaning against a canal railing", 0.291),
-                            CompareHit(377, "MEM·377 · Zaterdag in het Vondelpark", 0.268),
-                            CompareHit(120, "MEM·120 · Market stall in Haarlem", 0.198, kept = false)
-                        ),
-                        queryMs = 63
-                    )
-                ),
-                isRunning = false,
-                onCompare = {}
             )
         }
     }
@@ -360,8 +320,12 @@ open class ComponentScreenshotTest {
         id = name,
         displayName = name,
         role = role,
-        runtimeLabel = if (role == ModelRole.LLM_VISION) "LiteRT-LM" else "ONNX",
-        sizeBytes = if (role == ModelRole.LLM_VISION) 2_600_000_000 else 216_000_000,
+        runtimeLabel = if (role == ModelRole.OCR) "ONNX" else "LiteRT-LM",
+        sizeBytes = when (role) {
+            ModelRole.LLM_VISION -> 2_600_000_000
+            ModelRole.EMBEDDING -> 388_000_000
+            ModelRole.OCR -> 21_400_000
+        },
         license = "Apache 2.0",
         details = "On-device model for ${role.name.lowercase().replace('_', ' ')}.",
         status = status,

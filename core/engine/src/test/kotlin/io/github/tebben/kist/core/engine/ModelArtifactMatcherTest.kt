@@ -23,18 +23,16 @@ class ModelArtifactMatcherTest {
     }
 
     @Test
-    fun `matches EmbeddingGemma multi-file onnx bundle artifacts`() {
-        val embedding = ModelCatalog.findById("embeddinggemma-300m-q4")!!
+    fun `matches EmbeddingGemma 2 single litertlm bundle artifact`() {
+        val embedding = ModelCatalog.findById(ModelCatalog.EMBEDDING_GEMMA_2_ID)!!
 
-        val onnx = ModelArtifactMatcher.match(embedding, "embeddinggemma_q4.onnx")
-        assertEquals("model_q4.onnx", (onnx as ArtifactMatchResult.Matched).spec.localFileName)
+        val exact = ModelArtifactMatcher.match(embedding, "embeddinggemma-2-text-vision-440m.litertlm")
+        assertEquals("embeddinggemma-2-text-vision-440m.litertlm", (exact as ArtifactMatchResult.Matched).spec.localFileName)
 
-        val data = ModelArtifactMatcher.match(embedding, "model_q4.onnx_data")
-        assertEquals("model_q4.onnx_data", (data as ArtifactMatchResult.Matched).spec.localFileName)
+        val renamed = ModelArtifactMatcher.match(embedding, "eg2-custom.litertlm")
+        assertEquals("embeddinggemma-2-text-vision-440m.litertlm", (renamed as ArtifactMatchResult.Matched).spec.localFileName)
 
-        val tok = ModelArtifactMatcher.match(embedding, "tokenizer.json")
-        assertEquals("tokenizer.json", (tok as ArtifactMatchResult.Matched).spec.localFileName)
-
+        assertTrue(ModelArtifactMatcher.match(embedding, "model_q4.onnx") is ArtifactMatchResult.Rejected)
         assertTrue(ModelArtifactMatcher.match(embedding, "weights.bin") is ArtifactMatchResult.Rejected)
     }
 

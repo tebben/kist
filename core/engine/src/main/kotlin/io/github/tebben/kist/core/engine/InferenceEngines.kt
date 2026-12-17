@@ -43,7 +43,7 @@ interface LlmEngine {
     suspend fun warmUp() = Unit
 }
 
-/** On-device text/multimodal vector embedding engine (e.g. EmbeddingGemma 300M). */
+/** On-device text/multimodal vector embedding engine (EmbeddingGemma 2). */
 interface EmbeddingEngine {
     /** Model that would embed a call made right now (may be a fallback while real weights are cold). */
     val modelId: String
@@ -127,9 +127,11 @@ interface ModelLifecycleManager {
 object ModelCatalog {
     const val GEMMA_4_E2B_ID = "gemma-4-e2b-litertlm"
     const val GEMMA_4_E4B_ID = "gemma-4-e4b-litertlm"
-    const val EMBEDDING_GEMMA_ID = "embeddinggemma-300m-q4"
     const val EMBEDDING_GEMMA_2_ID = "embeddinggemma-2-text-vision-440m"
     const val PADDLE_OCR_ID = "paddleocr-v5-mobile"
+
+    /** Model IDs removed from the catalog; cleaned from `filesDir/models/` on startup so storage is reclaimed. */
+    val retiredModelIds: List<String> = listOf("embeddinggemma-300m-q4")
 
     val defaultModels: List<LocalModelInfo> = listOf(
         LocalModelInfo(
@@ -176,42 +178,8 @@ object ModelCatalog {
                 )
             )
         ),
-        LocalModelInfo(
-            id = EMBEDDING_GEMMA_ID,
-            displayName = "EmbeddingGemma 300M",
-            role = ModelRole.EMBEDDING,
-            runtimeLabel = "ONNX · 256-dim",
-            sizeBytes = 216_000_000L,
-            license = "Open Weights",
-            details = "Multilingual meaning search (256-dim); stays warm in ~200 MB RAM.",
-            status = ModelStatus.NOT_DOWNLOADED,
-            memoryTier = ModelMemoryTier.WARM,
-            requiresHfToken = false,
-            recommendationBadge = "RECOMMENDED",
-            isRuntimeWired = true,
-            artifacts = listOf(
-                ModelArtifactSpec(
-                    localFileName = "model_q4.onnx",
-                    downloadUrl = "https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX/resolve/main/onnx/model_q4.onnx",
-                    expectedBytes = 1_200_000L,
-                    allowedExtensions = setOf("onnx")
-                ),
-                ModelArtifactSpec(
-                    localFileName = "model_q4.onnx_data",
-                    downloadUrl = "https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX/resolve/main/onnx/model_q4.onnx_data",
-                    expectedBytes = 197_000_000L,
-                    allowedExtensions = setOf("onnx_data")
-                ),
-                ModelArtifactSpec(
-                    localFileName = "tokenizer.json",
-                    downloadUrl = "https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX/resolve/main/tokenizer.json",
-                    expectedBytes = 18_000_000L,
-                    allowedExtensions = setOf("json")
-                )
-            )
-        ),
-        // ADR 0016: experimental. Text and photos in one 768-dim space, 4K-token reads; EmbeddingGemma 300M stays
-        // the default until it is compared on this phone. The text+vision bundle leaves out the audio encoder.
+        // ADR 0016: text and photos in one 768-dim space, 4K-token reads; replaces EmbeddingGemma 300M.
+        // The text+vision bundle leaves out the audio encoder Kist has no use for.
         LocalModelInfo(
             id = EMBEDDING_GEMMA_2_ID,
             displayName = "EmbeddingGemma 2",
@@ -219,12 +187,11 @@ object ModelCatalog {
             runtimeLabel = "LiteRT-LM · 768-dim · photos",
             sizeBytes = 388_000_000L,
             license = "Apache 2.0",
-            details = "Experimental. Also finds photos by what they show, and reads long notes and PDFs " +
-                "(about 3 000 words). Needs a vector update after switching.",
+            details = "Multilingual meaning & photo search (768-dim, up to ~3 000 words); finds photos by what they show.",
             status = ModelStatus.NOT_DOWNLOADED,
             memoryTier = ModelMemoryTier.WARM,
             requiresHfToken = false,
-            recommendationBadge = "EXPERIMENTAL",
+            recommendationBadge = "RECOMMENDED",
             isRuntimeWired = true,
             artifacts = listOf(
                 ModelArtifactSpec(

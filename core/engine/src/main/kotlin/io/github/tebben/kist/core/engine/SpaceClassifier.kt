@@ -29,11 +29,12 @@ class InboxDefaultSpaceClassifier : SpaceClassifier {
 /**
  * Routes captures dynamically against user-created Space names + descriptions using
  * vector cosine similarity from [embeddingEngine]. Falls back to [fallbackSpaceId] when no
- * custom Space reaches [minSimilarity].
+ * custom Space reaches [minSimilarity] (defaults to model-calibrated thresholds: `0,65` for
+ * EmbeddingGemma 2 whose cosine floor sits higher, `0,18` for the keyword-hash fallback).
  */
 class EmbeddingSpaceClassifier(
     private val embeddingEngine: EmbeddingEngine,
-    private val minSimilarity: Float = 0.18f
+    private val minSimilarity: Float? = null
 ) : SpaceClassifier {
 
     override suspend fun classifySpaceId(
@@ -52,9 +53,10 @@ class EmbeddingSpaceClassifier(
             else -> text
         }
         val memoryVec = embeddingEngine.embedDocument(kindContext)
+        val threshold = minSimilarity ?: defaultThresholdFor(embeddingEngine.modelId)
 
         var bestSpaceId = fallbackSpaceId
-        var bestScore = minSimilarity
+        var bestScore = threshold
         for (space in candidates) {
             val spacePrompt = "${space.name} ${space.description}".trim()
             if (spacePrompt.isEmpty()) continue
@@ -66,5 +68,17 @@ class EmbeddingSpaceClassifier(
             }
         }
         return bestSpaceId
+    }
+
+    companion object {
+        const val FALLBACK_MIN_SIMILARITY = 0.18f
+        const val EMBEDDING_GEMMA_2_MIN_SIMILARITY = 0.65f
+
+        internal fun defaultThresholdFor(modelId: String): Float =
+            if (modelId == ModelCatalog.EMBEDDING_GEMMA_2_ID) {
+                EMBEDDING_GEMMA_2_MIN_SIMILARITY
+            } else {
+                FALLBACK_MIN_SIMILARITY
+            }
     }
 }

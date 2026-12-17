@@ -301,10 +301,9 @@ class KistDatabaseHelper(context: Context) :
     }
 
     /**
-     * One row per memory, embedding model and [VectorKind] (ADR 0016), so vectors from EmbeddingGemma 300M and the
-     * experimental EmbeddingGemma 2 live side by side: switching models never overwrites the other's vectors, and
-     * switching back needs no re-embed. `kind` is `TEXT` (the memory's words) or `IMAGE` (the photo's pixels, only
-     * from a model that reads images). Like every derived table it can be rebuilt from `raw_memories`.
+     * One row per memory, embedding model and [VectorKind] (ADR 0016), isolating vectors from different models
+     * (e.g. fallback hash vs EmbeddingGemma 2). `kind` is `TEXT` (the memory's words) or `IMAGE` (the photo's pixels).
+     * Like every derived table it can be rebuilt from `raw_memories`.
      */
     private fun createVectorTable(db: SQLiteDatabase, name: String) {
         db.execSQL(

@@ -4,61 +4,36 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Routes embeddings to the selected real model in [primaries] (EmbeddingGemma 300M, or the experimental
- * EmbeddingGemma 2 of ADR 0016) with lazy warm loading and automatic fallback to [fallback] when real weights are
- * unavailable or explicitly unloaded.
+ * Routes embeddings to the real [primary] model (EmbeddingGemma 2, ADR 0016) with lazy warm loading and automatic
+ * fallback to [fallback] when real weights are unavailable or explicitly unloaded.
  *
- * [selectedPrimaryId] names the model picked in Local Engine; `null` (nothing installed) means the first primary.
  * [isPrimaryAvailable] answers, without loading anything, whether [ensurePrimaryLoaded] is expected to succeed
- * for a model (weights installed, not unloaded by the user, no load error). It drives [indexModelId].
+ * (weights installed, not unloaded by the user, no load error). It drives [indexModelId] and [supportsImages].
  */
 class DelegatingEmbeddingEngine(
-    private val primaries: Map<String, EmbeddingEngine>,
+    private val primary: EmbeddingEngine,
     private val fallback: EmbeddingEngine,
-    private val selectedPrimaryId: () -> String?,
-    private val ensurePrimaryLoaded: suspend (String) -> Boolean,
-    private val isPrimaryAvailable: (String) -> Boolean = { false }
+    private val ensurePrimaryLoaded: suspend () -> Boolean,
+    private val isPrimaryAvailable: () -> Boolean = { false }
 ) : EmbeddingEngine {
-
-    /** Single-model form (EmbeddingGemma 300M only). */
-    constructor(
-        primary: EmbeddingEngine,
-        fallback: EmbeddingEngine,
-        ensurePrimaryLoaded: suspend () -> Boolean,
-        isPrimaryAvailable: () -> Boolean = { false }
-    ) : this(
-        primaries = mapOf(primary.modelId to primary),
-        fallback = fallback,
-        selectedPrimaryId = { primary.modelId },
-        ensurePrimaryLoaded = { ensurePrimaryLoaded() },
-        isPrimaryAvailable = { isPrimaryAvailable() }
-    )
-
-    init {
-        require(primaries.isNotEmpty()) { "at least one primary embedding engine is required" }
-    }
 
     private val resolveMutex = Mutex()
 
-    /** The real model new vectors are meant for; may still be cold. */
-    private val primary: EmbeddingEngine
-        get() = selectedPrimaryId()?.let { primaries[it] } ?: primaries.values.first()
-
     override val modelId: String
-        get() = primary.let { if (it.isReady) it.modelId else fallback.modelId }
+        get() = if (primary.isReady) primary.modelId else fallback.modelId
 
     override val dimensions: Int
-        get() = primary.let { if (it.isReady) it.dimensions else fallback.dimensions }
+        get() = if (primary.isReady) primary.dimensions else fallback.dimensions
 
     override val isReady: Boolean
         get() = primary.isReady || fallback.isReady
 
     override val indexModelId: String
-        get() = primary.let { if (it.isReady || isPrimaryAvailable(it.modelId)) it.modelId else fallback.modelId }
+        get() = if (primary.isReady || isPrimaryAvailable()) primary.modelId else fallback.modelId
 
-    /** True when the selected model reads images and is installed; the hash fallback never does. */
+    /** True when the real model reads images and is installed; the hash fallback never does. */
     override val supportsImages: Boolean
-        get() = primary.let { it.supportsImages && (it.isReady || isPrimaryAvailable(it.modelId)) }
+        get() = primary.supportsImages && (primary.isReady || isPrimaryAvailable())
 
     override suspend fun embedDocument(text: String): FloatArray =
         try {
@@ -86,16 +61,15 @@ class DelegatingEmbeddingEngine(
     }
 
     override suspend fun unload() {
-        primaries.values.forEach { it.unload() }
+        primary.unload()
         fallback.unload()
     }
 
     private suspend fun resolveActiveEngine(): EmbeddingEngine {
-        val target = primary
-        if (target.isReady) return target
+        if (primary.isReady) return primary
         return resolveMutex.withLock {
-            if (target.isReady) return@withLock target
-            if (ensurePrimaryLoaded(target.modelId) && target.isReady) target else fallback
+            if (primary.isReady) return@withLock primary
+            if (ensurePrimaryLoaded() && primary.isReady) primary else fallback
         }
     }
 }
