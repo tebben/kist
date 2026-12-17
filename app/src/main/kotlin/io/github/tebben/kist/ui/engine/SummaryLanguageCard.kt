@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.engine.SummaryLanguage
 import io.github.tebben.kist.core.engine.SummaryLanguages
+import io.github.tebben.kist.ui.components.FieldNote
 import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.theme.LocalKistColors
 
@@ -100,11 +101,7 @@ fun SummaryLanguageCard(
                 }
             }
         }
-        Text(
-            text = "NOTES, OCR AND FILE TEXT STAY AS WRITTEN · RE-INDEX VAULT TO REWRITE OLDER SUMMARIES",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted
-        )
+        FieldNote("Notes, OCR and file text stay as written. Re-index the vault to rewrite older summaries.")
     }
 }
 

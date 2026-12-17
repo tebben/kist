@@ -70,6 +70,17 @@ fun FieldLabel(text: String) {
     Text(text = text, style = MaterialTheme.typography.labelSmall, color = LocalKistColors.current.muted)
 }
 
+/** Helper note under a control. Whole sentences read badly in caps mono, so these are sans and sentence case. */
+@Composable
+fun FieldNote(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = LocalKistColors.current.muted,
+        modifier = modifier
+    )
+}
+
 /** Plain uppercase text action (`EDIT`, `CANCEL`, `DELETE`). */
 @Composable
 fun FieldTextAction(
