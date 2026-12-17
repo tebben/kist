@@ -1,5 +1,10 @@
 package io.github.tebben.kist.ui.components
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import io.github.tebben.kist.core.model.SearchRank
+import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import io.github.tebben.kist.core.model.KistClock
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -286,6 +291,51 @@ fun rememberTicketStubShape(notchX: Dp = 64.dp, notchRadius: Dp = 7.dp, corner: 
 }
 
 /**
+ * Search rank of the slot being drawn, set by the Vault around each hit. A slot with a rank shows a
+ * five-block relevance meter under its number and which index found it (FTS / VEC / PIX) on its meta line.
+ */
+val LocalSearchRank = staticCompositionLocalOf<SearchRank?> { null }
+
+internal const val SCORE_BLOCKS = 5
+
+/** How many of the [SCORE_BLOCKS] light up for a 0..1 relevance; a hit always shows at least one. */
+internal fun litScoreBlocks(relevance: Double): Int =
+    (relevance * SCORE_BLOCKS).roundToInt().coerceIn(1, SCORE_BLOCKS)
+
+/** Relevance meter in the number column, so it sits in the same place with or without a thumbnail. */
+@Composable
+private fun ScoreBlocks(relevance: Double, modifier: Modifier = Modifier) {
+    val colors = LocalKistColors.current
+    val lit = litScoreBlocks(relevance)
+    Row(
+        modifier = modifier.semantics { contentDescription = "Match $lit of $SCORE_BLOCKS" },
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        repeat(SCORE_BLOCKS) { index ->
+            Box(
+                modifier = Modifier
+                    .size(width = 7.dp, height = 5.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(if (index < lit) colors.find else colors.border)
+            )
+        }
+    }
+}
+
+/** LCD-style index word on a hit's meta line: lit when that index found the memory, ghosted when not. */
+@Composable
+private fun MatchWord(label: String, lit: Boolean) {
+    val colors = LocalKistColors.current
+    Text(
+        text = label,
+        style = MetaStyle(),
+        fontWeight = FontWeight.Bold,
+        color = if (lit) colors.find else colors.border,
+        maxLines = 1
+    )
+}
+
+/**
  * K.01 memory slot: a sampler-style row. Left: the big slot number and the type, separated by a hairline
  * from the content (date/time, Space, live progress, text). Media slots add a square thumbnail on the right.
  */
@@ -302,6 +352,7 @@ private fun MemorySlot(
 ) {
     val colors = LocalKistColors.current
     val progress = progressLabel(record)
+    val rank = LocalSearchRank.current
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -331,6 +382,7 @@ private fun MemorySlot(
                     maxLines = 1,
                     softWrap = false
                 )
+                if (rank != null) ScoreBlocks(rank.relevance, Modifier.padding(top = 4.dp))
             }
             Box(Modifier.width(1.dp).fillMaxHeight().background(colors.border))
             Column(
@@ -359,6 +411,12 @@ private fun MemorySlot(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    if (rank != null) {
+                        MatchWord("FTS", lit = rank.keywordMatch)
+                        MatchWord("VEC", lit = rank.semanticScore != null)
+                        // ADR 0016: only a model that reads images finds photos by their pixels.
+                        if (rank.photoScore != null) MatchWord("PIX", lit = true)
+                    }
                 }
                 ProgressLine(record)
                 EventLine(record)

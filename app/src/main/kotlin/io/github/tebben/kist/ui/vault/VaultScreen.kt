@@ -1,5 +1,7 @@
 package io.github.tebben.kist.ui.vault
 
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.tebben.kist.ui.components.LocalSearchRank
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,7 +68,6 @@ import io.github.tebben.kist.ui.components.rememberScrollToDismissConnection
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import java.io.File
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
@@ -167,8 +168,7 @@ fun VaultScreen(
             }
             items(memories, key = { it.raw.id }, contentType = { it.raw.kind }) { record ->
                 val rank = searchRanks[record.raw.id]
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if (rank != null) SearchRankStrip(rank)
+                CompositionLocalProvider(LocalSearchRank provides rank) {
                     MemoryCardView(
                         record = record,
                         mediaFile = resolveMediaFile(record.raw.mediaRelPath),
@@ -495,63 +495,6 @@ private fun RankingHeader(hitCount: Int) {
     }
 }
 
-/**
- * Rank readout above a search hit: position, a segmented relevance meter, the score with a decimal
- * comma, and which index found it (FTS = words, VEC = meaning).
- */
-@Composable
-private fun SearchRankStrip(rank: SearchRank) {
-    val colors = LocalKistColors.current
-    val lit = (rank.relevance * RANK_METER_SEGMENTS).roundToInt().coerceIn(1, RANK_METER_SEGMENTS)
-    val accent = if (rank.position == 1) colors.find else colors.ink
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = "#" + rank.position.toString().padStart(2, '0'),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = accent
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            repeat(RANK_METER_SEGMENTS) { index ->
-                Box(
-                    modifier = Modifier
-                        .size(width = 5.dp, height = 9.dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(if (index < lit) accent else colors.border)
-                )
-            }
-        }
-        Text(
-            text = formatRelevance(rank.relevance),
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted
-        )
-        Spacer(Modifier.weight(1f))
-        MatchSourceTag(label = "FTS", active = rank.keywordMatch)
-        MatchSourceTag(label = "VEC", active = rank.semanticScore != null)
-        // ADR 0016: only a model that reads images finds photos by their pixels; no tag at all otherwise.
-        if (rank.photoScore != null) MatchSourceTag(label = "PIX", active = true)
-    }
-}
-
-@Composable
-private fun MatchSourceTag(label: String, active: Boolean) {
-    val colors = LocalKistColors.current
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        color = if (active) colors.ink else colors.border,
-        modifier = Modifier
-            .border(1.dp, if (active) colors.muted else colors.border, RoundedCornerShape(4.dp))
-            .padding(horizontal = 5.dp, vertical = 1.dp)
-    )
-}
-
 @Composable
 private fun VaultEmptyState(text: String) {
     val colors = LocalKistColors.current
@@ -571,11 +514,3 @@ private fun VaultEmptyState(text: String) {
         )
     }
 }
-
-/** `0.8234` -> `0,82` (European decimal comma). */
-private fun formatRelevance(relevance: Double): String {
-    val hundredths = (relevance.coerceIn(0.0, 1.0) * 100).roundToInt()
-    return "${hundredths / 100},${(hundredths % 100).toString().padStart(2, '0')}"
-}
-
-private const val RANK_METER_SEGMENTS = 8
