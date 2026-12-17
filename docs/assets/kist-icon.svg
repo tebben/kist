@@ -1,42 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="72" height="72" role="img" aria-label="Kist icon">
-  <rect x="18.5" y="18.5" width="71" height="71" rx="15" fill="#18191C" stroke="#2F333A" stroke-width="1"/>
-  <g fill="#2A2D33">
-    <circle cx="47" cy="33" r="2.7"/>
-    <circle cx="54" cy="33" r="2.7"/>
-    <circle cx="61" cy="33" r="2.7"/>
-    <circle cx="47" cy="40" r="2.7"/>
-    <circle cx="54" cy="40" r="2.7"/>
-    <circle cx="68" cy="40" r="2.7"/>
-    <circle cx="47" cy="47" r="2.7"/>
-    <circle cx="61" cy="47" r="2.7"/>
-    <circle cx="68" cy="47" r="2.7"/>
-    <circle cx="54" cy="54" r="2.7"/>
-    <circle cx="61" cy="54" r="2.7"/>
-    <circle cx="68" cy="54" r="2.7"/>
-    <circle cx="47" cy="61" r="2.7"/>
-    <circle cx="61" cy="61" r="2.7"/>
-    <circle cx="68" cy="61" r="2.7"/>
-    <circle cx="47" cy="68" r="2.7"/>
-    <circle cx="54" cy="68" r="2.7"/>
-    <circle cx="68" cy="68" r="2.7"/>
-    <circle cx="47" cy="75" r="2.7"/>
-    <circle cx="54" cy="75" r="2.7"/>
-    <circle cx="61" cy="75" r="2.7"/>
+  <rect x="18.5" y="18.5" width="71" height="71" rx="15" fill="#050506" stroke="#2C2C31" stroke-width="1"/>
+  <g fill="none" stroke="#EDEBE6" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="1.32" d="M50.36 32.10 L74.26 45.90 L57.64 55.50 L33.74 41.70 Z M33.74 62.10 L57.64 75.90 L57.64 55.50 L33.74 41.70 Z M74.26 66.30 L57.64 75.90 L57.64 55.50 L74.26 45.90 Z M33.74 47.70 L57.64 61.50 L74.26 51.90"/>
+    <path stroke-width="0.92" d="M55.14 34.86 L38.52 44.46 L38.52 64.86 M69.48 43.14 L52.86 52.74 L52.86 73.14"/>
   </g>
-  <g fill="#FAF9F6">
-    <circle cx="40" cy="33" r="2.7"/>
-    <circle cx="68" cy="33" r="2.7"/>
-    <circle cx="40" cy="40" r="2.7"/>
-    <circle cx="61" cy="40" r="2.7"/>
-    <circle cx="40" cy="47" r="2.7"/>
-    <circle cx="54" cy="47" r="2.7"/>
-    <circle cx="40" cy="54" r="2.7"/>
-    <circle cx="47" cy="54" r="2.7"/>
-    <circle cx="40" cy="61" r="2.7"/>
-    <circle cx="54" cy="61" r="2.7"/>
-    <circle cx="40" cy="68" r="2.7"/>
-    <circle cx="61" cy="68" r="2.7"/>
-    <circle cx="40" cy="75" r="2.7"/>
-  </g>
-  <circle cx="68" cy="75" r="2.7" fill="#FF5A2A"/>
+  <path fill="#FF5B1F" d="M68.29 52.95 L63.61 55.65 L63.61 62.85 L68.29 60.15 Z"/>
 </svg>
