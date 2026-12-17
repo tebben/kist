@@ -51,7 +51,7 @@ data class KistColorTokens(
     val displayMuted: Color = Color(0xFF7C7C84)
 )
 
-private val MatteStoneColors = KistColorTokens(
+internal val MatteStoneColors = KistColorTokens(
     canvas = Color(0xFFE6E4DF),
     card = Color(0xFFF4F3F0),
     recessed = Color(0xFFDAD7D0),
@@ -68,7 +68,7 @@ private val MatteStoneColors = KistColorTokens(
     ask = Color(0xFF2F74F0)
 )
 
-private val AnodizedGraphiteColors = KistColorTokens(
+internal val AnodizedGraphiteColors = KistColorTokens(
     canvas = Color(0xFF0C0C0D),
     card = Color(0xFF161618),
     recessed = Color(0xFF1F1F22),

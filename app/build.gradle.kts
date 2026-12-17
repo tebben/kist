@@ -134,6 +134,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     // Installs the baseline profile on sideloaded installs (no Play Store to do it).
     implementation(libs.androidx.profileinstaller)
+
+    // Map view and known-place picker (ADR 0017). Native renderer, BSD-2, no Play Services.
+    implementation(libs.maplibre.android)
     baselineProfile(project(":baselineprofile"))
 
     debugImplementation(libs.androidx.compose.ui.tooling)

@@ -1,6 +1,7 @@
 package io.github.tebben.kist.screenshots
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -82,8 +83,17 @@ class PlacesScreenshotTest {
             composeRule.onNodeWithText("FALLBACK", substring = true).performClick()
             composeRule.onNodeWithText("RECORD LOCATION").performScrollTo()
             shot("dark_04_engine_places_top")
-            composeRule.onNodeWithText("+ ADD PLACE WHERE I AM").performScrollTo()
+            composeRule.onNodeWithText("+ ADD PLACE ON MAP").performScrollTo()
             shot("dark_05_engine_places_bottom")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.onNodeWithText("Vault").performClick()
+            composeRule.onNodeWithContentDescription("Show map").performClick()
+            repeat(6) {
+                Thread.sleep(250)
+                composeRule.mainClock.advanceTimeBy(500)
+            }
+            shot("dark_06_vault_map")
         }
     }
 }

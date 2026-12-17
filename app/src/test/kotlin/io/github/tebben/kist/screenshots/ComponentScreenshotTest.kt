@@ -50,6 +50,10 @@ import io.github.tebben.kist.ui.engine.RestorePassphraseContent
 import io.github.tebben.kist.ui.engine.ModelSpecCard
 import io.github.tebben.kist.ui.engine.SummaryLanguageCard
 import io.github.tebben.kist.ui.engine.KnownPlaceForm
+import io.github.tebben.kist.ui.engine.KnownPlaceDraft
+import io.github.tebben.kist.ui.engine.KnownPlaceEditorContent
+import io.github.tebben.kist.ui.map.MapBase
+import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.ui.components.FieldDialogCard
 import io.github.tebben.kist.ui.stream.StreamScreen
 import io.github.tebben.kist.ui.theme.KistSpacing
@@ -306,6 +310,20 @@ open class ComponentScreenshotTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun knownPlaceEditor() = render("28_known_place_editor") {
+        KnownPlaceEditorContent(
+            draft = KnownPlaceDraft(id = 1, name = "Home", latitude = 51.0545, longitude = 3.7213, radiusMeters = 150),
+            otherPlaces = listOf(KnownPlace(2, "Work", 51.0380, 3.7100, 250)),
+            locatedPoints = listOf(51.0546 to 3.7215, 51.0541 to 3.7209, 51.0550 to 3.7220, 51.0480 to 3.7300, 51.0382 to 3.7102),
+            base = MapBase(useTiles = false, online = false),
+            onSave = { _, _, _, _ -> },
+            onDelete = {},
+            onDismiss = {},
+            onRequestMyLocation = {}
+        )
     }
 
     @Composable

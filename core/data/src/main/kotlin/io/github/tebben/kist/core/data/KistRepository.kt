@@ -576,13 +576,30 @@ class KistRepository(
             KnownPlace(id, clean, latitude, longitude, radius)
         }
 
-    suspend fun updateKnownPlace(id: Long, name: String, radiusMeters: Int): Boolean = withContext(ioDispatcher) {
+    /**
+     * Renames, resizes and (with [latitude] / [longitude], from the map picker) moves a known place. Callers then
+     * run [resolvePlaces] with `recheckKnownPlaces = true`, as after [addKnownPlace].
+     */
+    suspend fun updateKnownPlace(
+        id: Long,
+        name: String,
+        radiusMeters: Int,
+        latitude: Double? = null,
+        longitude: Double? = null
+    ): Boolean = withContext(ioDispatcher) {
+        val moved = latitude != null && longitude != null
+        require(!moved || GeoMath.isValid(latitude!!, longitude!!)) { "Invalid coordinates" }
         placeStore.updateKnownPlace(
             id,
             name.trim().ifEmpty { "Place" },
-            radiusMeters.coerceIn(KnownPlace.MIN_RADIUS_M, KnownPlace.MAX_RADIUS_M)
+            radiusMeters.coerceIn(KnownPlace.MIN_RADIUS_M, KnownPlace.MAX_RADIUS_M),
+            latitude.takeIf { moved },
+            longitude.takeIf { moved }
         ).also { if (it) notifyChanged() }
     }
+
+    /** Every recorded capture location (`latitude to longitude`), for the dots on the known-place picker. */
+    suspend fun locatedPoints(): List<Pair<Double, Double>> = withContext(ioDispatcher) { placeStore.locationPoints() }
 
     suspend fun deleteKnownPlace(id: Long): Boolean = withContext(ioDispatcher) {
         placeStore.deleteKnownPlace(id).also { if (it) notifyChanged() }
