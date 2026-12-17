@@ -1,5 +1,7 @@
 package io.github.tebben.kist.ui.vault
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.tebben.kist.ui.components.LocalSearchRank
 import androidx.compose.foundation.BorderStroke
@@ -112,6 +114,8 @@ fun VaultScreen(
     val colors = LocalKistColors.current
     var showCreateSpaceDialog by remember { mutableStateOf(false) }
     var editingSpace by remember { mutableStateOf<Space?>(null) }
+    // The dock shows two filter keys; the chips of one of them fold out above the keys while it is open.
+    var openFilter by remember { mutableStateOf<DockFilter?>(null) }
     val selectedSpace = spaces.firstOrNull { it.id == selectedSpaceId }
     val dismissKeyboard = rememberKeyboardDismiss()
     var isSearchFocused by remember { mutableStateOf(false) }
@@ -190,7 +194,7 @@ fun VaultScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Dynamic Space Filter Chips + "+ SPACE" button
-            Row(
+            if (openFilter == DockFilter.SPACES) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
@@ -201,14 +205,14 @@ fun VaultScreen(
                     label = "ALL",
                     dotColor = null,
                     selected = selectedSpaceId == null,
-                    onClick = { onSelectSpace(null) }
+                    onClick = { onSelectSpace(null); openFilter = null }
                 )
                 spaces.forEach { space ->
                     SpaceFilterChip(
                         label = space.code,
                         dotColor = Color(space.colorHex),
                         selected = selectedSpaceId == space.id,
-                        onClick = { onSelectSpace(space.id) }
+                        onClick = { onSelectSpace(space.id); openFilter = null }
                     )
                 }
                 if (selectedSpace != null) {
@@ -244,7 +248,7 @@ fun VaultScreen(
             }
 
             // Type / Upcoming filter: tapping the active chip clears it.
-            Row(
+            if (openFilter == DockFilter.TYPES) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
@@ -256,7 +260,10 @@ fun VaultScreen(
                         label = filter.label,
                         dotColor = null,
                         selected = selectedFilter == filter,
-                        onClick = { onSelectFilter(if (selectedFilter == filter) null else filter) }
+                        onClick = {
+                            onSelectFilter(if (selectedFilter == filter) null else filter)
+                            openFilter = null
+                        }
                     )
                 }
                 knownPlaces.forEach { place ->
@@ -264,9 +271,41 @@ fun VaultScreen(
                         label = "@" + place.name.uppercase(),
                         dotColor = null,
                         selected = selectedKnownPlaceId == place.id,
-                        onClick = { onSelectKnownPlace(if (selectedKnownPlaceId == place.id) null else place.id) }
+                        onClick = {
+                            onSelectKnownPlace(if (selectedKnownPlaceId == place.id) null else place.id)
+                            openFilter = null
+                        }
                     )
                 }
+            }
+
+            val selectedPlace = knownPlaces.firstOrNull { it.id == selectedKnownPlaceId }
+            val typeLabel = listOfNotNull(selectedFilter?.label, selectedPlace?.let { "@" + it.name.uppercase() })
+                .joinToString(" · ").ifEmpty { "ALL TYPES" }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = KistSpacing.screenPad),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterKey(
+                        label = selectedSpace?.code ?: "ALL SPACES",
+                        dotColor = selectedSpace?.let { Color(it.colorHex) },
+                        active = selectedSpace != null,
+                        open = openFilter == DockFilter.SPACES,
+                        onClick = { openFilter = if (openFilter == DockFilter.SPACES) null else DockFilter.SPACES },
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    FilterKey(
+                        label = typeLabel,
+                        dotColor = null,
+                        active = selectedFilter != null || selectedPlace != null,
+                        open = openFilter == DockFilter.TYPES,
+                        onClick = { openFilter = if (openFilter == DockFilter.TYPES) null else DockFilter.TYPES },
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                if (onToggleMapView != null) ListMapSwitch(isMapView = isMapView, onToggle = onToggleMapView)
             }
 
             Row(
@@ -281,7 +320,6 @@ fun VaultScreen(
                     modifier = Modifier.weight(1f)
                 )
                 SearchModeKey(mode = searchMode, onClick = { onSearchModeChange(searchMode.next()) })
-                if (onToggleMapView != null) MapViewKey(isMapView = isMapView, onClick = onToggleMapView)
             }
         }
     }
@@ -449,27 +487,79 @@ private fun SearchModeKey(mode: SearchMode, onClick: () -> Unit) {
     }
 }
 
-/** LIST / MAP switch: lit yellow (a find control) while the map is showing. */
+private enum class DockFilter { SPACES, TYPES }
+
+/**
+ * Filter key in the Vault dock: reads off the current pick (`ALL SPACES`, `■ TRIPS`, `RECEIPTS · @HOME`) and
+ * folds its chips out above the dock. Yellow while a filter is set, because it narrows what you find.
+ */
 @Composable
-private fun MapViewKey(isMapView: Boolean, onClick: () -> Unit) {
+private fun FilterKey(
+    label: String,
+    dotColor: Color?,
+    active: Boolean,
+    open: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val colors = LocalKistColors.current
-    Box(
-        modifier = Modifier
-            .width(58.dp)
-            .height(46.dp)
+    val ink = if (active) colors.onKey else colors.ink
+    Row(
+        modifier = modifier
+            .height(36.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (isMapView) colors.find else colors.card)
-            .border(1.dp, if (isMapView) colors.find else colors.border, RoundedCornerShape(8.dp))
-            .semantics { contentDescription = if (isMapView) "Show list" else "Show map" }
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+            .background(if (active) colors.find else colors.card)
+            .border(1.dp, if (active || open) colors.find else colors.border, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        if (dotColor != null) {
+            Box(Modifier.size(6.dp).clip(RoundedCornerShape(1.5.dp)).background(dotColor))
+        }
         Text(
-            text = "MAP",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isMapView) colors.onKey else colors.ink,
-            fontWeight = FontWeight.Bold
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
+        Text(text = if (open) "▴" else "▾", style = MaterialTheme.typography.labelSmall, color = ink)
+    }
+}
+
+/** LIST / MAP slide switch: the lit half is the view that is showing; one tap flips it. */
+@Composable
+private fun ListMapSwitch(isMapView: Boolean, onToggle: () -> Unit) {
+    val colors = LocalKistColors.current
+    Row(
+        modifier = Modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.card)
+            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+            .semantics { contentDescription = if (isMapView) "Show list" else "Show map" }
+            .clickable(onClick = onToggle)
+    ) {
+        listOf("LIST" to !isMapView, "MAP" to isMapView).forEach { (label, lit) ->
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(52.dp)
+                    .background(if (lit) colors.find else Color.Transparent),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (lit) colors.onKey else colors.muted
+                )
+            }
+        }
     }
 }
 

@@ -20,7 +20,7 @@ Give one primary user (Pixel 8 Pro) a zero-friction, 100% local pocket archive f
    - Configurable **Enrichment Queue** (`IMMEDIATE` or `CHARGING + IDLE` via `HeavyEnrichmentWorker`).
 3. **Archive & Hybrid Search (`Vault`):**
    - Ships with `Inbox` only (`INBOX`); users create, edit, and delete custom Spaces (`+ SPACE` / `EDIT`).
-   - Instant search bar with `MIX` / `FTS` / `VEC` mode key, Space chips, type and date filter chips (`NOTES`, `PHOTOS`, `SCREENSHOTS`, `RECEIPTS`, `TICKETS`, `RECIPES`, `DOCUMENTS`, `UPCOMING`), and `@PLACE` chips.
+   - Instant search bar with `MIX` / `FTS` / `VEC` mode key, a `LIST` / `MAP` switch, and two filter keys (`ALL SPACES ▾`, `ALL TYPES ▾`) that fold out the Space chips and the type and date filter chips (`NOTES`, `PHOTOS`, `SCREENSHOTS`, `RECEIPTS`, `TICKETS`, `RECIPES`, `DOCUMENTS`, `UPCOMING`), and `@PLACE` chips.
    - Tapping any memory opens the K.01 **Inspector Sheet** showing immutable raw capture vs. derived index, user edit and type overlays (ADR 0008, 0010), display-time Markdown with clickable links/dates (ADR 0015), full-screen media viewer (`FullScreenMediaViewer`), and calendar hand-off.
 4. **Grounded Recall (`Ask`):**
    - Optional Space scope selector (`ALL SPACES` or single space).
