@@ -118,6 +118,7 @@ class ConceptScreenshotTest {
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.onNodeWithText("OCR").performClick()
+            composeRule.onNodeWithText("DISPLAY").performClick()
             composeRule.onNodeWithText("panel").performClick()
             shot("09_engine_header_switch")
         }

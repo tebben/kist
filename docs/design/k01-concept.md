@@ -60,4 +60,6 @@ and `03 DETAILS · SOURCE & INDEX` holding immutable source metadata and rebuild
 TYPE shows the chips to pick from, one of the two at a time. The action keys (`edit` orange, `open`, `+ cal` green,
 `copy`, compact `del` red) stay pinned under the scrolling sheet.
 
-Not yet redesigned: Local Engine sheet and Save to Kist sheet (they only inherit the palette and type).
+Local Engine opens as an index: one closed row per numbered section with its live value on the right
+(`02 ■ SEMANTIC SEARCH  EMBEDDINGGEMMA 2 ▾`, `08 ■ SECURITY  APP LOCK ON ▾`, `11 ■ ARCHIVE INDEX  5 MEM · V4 ▾`).
+Tapping a row opens that section and closes the one that was open (`EngineSection` / `LocalEngineIndex`).

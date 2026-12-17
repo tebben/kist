@@ -81,6 +81,7 @@ class PlacesScreenshotTest {
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.onNodeWithText("OCR").performClick()
+            composeRule.onNodeWithText("PLACES").performScrollTo().performClick()
             composeRule.onNodeWithText("RECORD LOCATION").performScrollTo()
             shot("dark_04_engine_places_top")
             composeRule.onNodeWithText("+ ADD PLACE ON MAP").performScrollTo()

@@ -90,6 +90,7 @@ import io.github.tebben.kist.ui.components.MemoryInspectorSheet
 import io.github.tebben.kist.ui.components.StreamGlyph
 import io.github.tebben.kist.ui.components.VaultGlyph
 import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
+import io.github.tebben.kist.ui.engine.EngineSection
 import io.github.tebben.kist.ui.engine.AppLockCard
 import io.github.tebben.kist.ui.engine.BackupCard
 import io.github.tebben.kist.ui.engine.BackupDialogs
@@ -98,7 +99,6 @@ import io.github.tebben.kist.ui.engine.PlacesSection
 import io.github.tebben.kist.ui.stream.isInAppCameraUri
 import io.github.tebben.kist.location.CaptureLocationPrompt
 import io.github.tebben.kist.location.DeviceLocator
-import io.github.tebben.kist.ui.components.SectionHeader
 import io.github.tebben.kist.ui.engine.EnrichmentQueueUiState
 import io.github.tebben.kist.ui.engine.LocalEngineSheet
 import io.github.tebben.kist.ui.stream.StreamScreen
@@ -927,25 +927,26 @@ fun KistApp(
             onDismiss = { showEngineSheet = false },
             securitySection = {
                 val lockState by container.appLock.state.collectAsState()
-                SectionHeader(
+                EngineSection(
                     number = "08",
                     title = "SECURITY",
                     led = if (lockState.active) LocalKistColors.current.ledGreen else LocalKistColors.current.muted,
-                    tag = "APP LOCK"
-                )
-                AppLockCard(
-                    state = lockState,
-                    isDevBuild = BuildConfig.DEBUG,
-                    onSetEnabled = container.appLock::setEnabled,
-                    onSetTimeout = container.appLock::setTimeout
-                )
+                    value = if (lockState.active) "APP LOCK ON" else "APP LOCK OFF"
+                ) {
+                    AppLockCard(
+                        state = lockState,
+                        isDevBuild = BuildConfig.DEBUG,
+                        onSetEnabled = container.appLock::setEnabled,
+                        onSetTimeout = container.appLock::setTimeout
+                    )
+                }
             },
             placesSection = {
                 PlacesSection(container = container, onPlacesChanged = { scope.launch { refreshVaultData() } })
             },
             backupSection = {
                 val lastBackup by container.backupController.lastBackup.collectAsState()
-                SectionHeader(
+                EngineSection(
                     number = "10",
                     title = "BACKUP",
                     led = when {
@@ -953,14 +954,15 @@ fun KistApp(
                         lastBackup != null -> LocalKistColors.current.ledGreen
                         else -> LocalKistColors.current.muted
                     },
-                    tag = "ENCRYPTED"
-                )
-                BackupCard(
-                    lastBackup = lastBackup,
-                    busy = backupState is BackupUiState.Working,
-                    onExport = container.backupController::startExport,
-                    onRestore = { backupRestoreLauncher.launch(arrayOf("*/*")) }
-                )
+                    value = lastBackup?.let { "LAST " + it.atIso.take(10) } ?: "NO BACKUP YET"
+                ) {
+                    BackupCard(
+                        lastBackup = lastBackup,
+                        busy = backupState is BackupUiState.Working,
+                        onExport = container.backupController::startExport,
+                        onRestore = { backupRestoreLauncher.launch(arrayOf("*/*")) }
+                    )
+                }
             }
         )
     }
