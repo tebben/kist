@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -149,6 +150,12 @@ private fun streamTicker(memories: List<MemoryRecord>): TickerLine {
 
 private val TICKER_DATE_TAIL = Regex("""\s+(on|at)?\s*\d{4}-\d{2}-\d{2}.*$""")
 
+/** Reads [state] in its own recompose scope, so only [content] reruns when it changes. */
+@Composable
+private fun <T> ReadState(state: State<T>, content: @Composable (T) -> Unit) {
+    content(state.value)
+}
+
 /** Short ticker title: the text up to its first comma or date, cut on a word boundary. */
 private fun tickerTitle(text: String): String {
     val head = text.split(',', '\n').first().replace(TICKER_DATE_TAIL, "").trim()
@@ -230,7 +237,8 @@ fun KistApp(
     var streamJumpToId by remember { mutableStateOf<Long?>(null) }
     var vaultStats by remember { mutableStateOf(VaultStats(0, 0L, 1, 256)) }
 
-    var draftText by remember { mutableStateOf("") }
+    // Read only inside the Stream branch below (ReadState), so typing recomposes the Stream screen, not the header.
+    val draftTextState = remember { mutableStateOf("") }
     var draftMediaUri by remember { mutableStateOf<Uri?>(null) }
 
     var vaultSearchQuery by remember { mutableStateOf("") }
@@ -337,7 +345,7 @@ fun KistApp(
         )
         val searching = vaultSearchQuery.isNotBlank()
         val others = if (searching) {
-            container.repository.searchVault(spaceId = vaultSelectedSpaceId, knownPlaceId = vaultKnownPlaceId).records
+            container.repository.listLocatedMemories(spaceId = vaultSelectedSpaceId, knownPlaceId = vaultKnownPlaceId)
         } else {
             emptyList()
         }
@@ -598,7 +606,8 @@ fun KistApp(
                 }
               Box(Modifier.weight(1f)) {
                 when (activeTab) {
-                    KistTab.STREAM -> StreamScreen(
+                    KistTab.STREAM -> ReadState(draftTextState) { draftText ->
+                      StreamScreen(
                         memories = streamMemories,
                         loadedLimit = streamLimit,
                         onLoadMore = { streamLimit = StreamPaging.nextLimit(streamLimit) },
@@ -609,12 +618,12 @@ fun KistApp(
                         enginePillLabel = enginePillLabel,
                         isEngineDownloading = isEngineDownloading,
                         hasActiveEngine = hasActiveEngine,
-                        onDraftTextChange = { draftText = it },
+                        onDraftTextChange = { draftTextState.value = it },
                         onDraftMediaChange = { draftMediaUri = it },
                         onSubmitCapture = {
-                            val textSnapshot = draftText
+                            val textSnapshot = draftTextState.value
                             val uriSnapshot = draftMediaUri
-                            draftText = ""
+                            draftTextState.value = ""
                             draftMediaUri = null
                             scope.launch {
                                 // The repository decides image vs. file; enrichment detects photo/screenshot/receipt/document.
@@ -669,6 +678,7 @@ fun KistApp(
                             uiPrefs.edit().putBoolean(KEY_REINDEX_BANNER_DISMISSED, true).apply()
                         }
                     )
+                    }
 
                     KistTab.VAULT -> VaultScreen(
                         memories = vaultResult.records,
