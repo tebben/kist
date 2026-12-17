@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.engine
 
+import android.Manifest
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,6 +39,10 @@ fun PlacesSection(container: KistContainer, onPlacesChanged: () -> Unit) {
     val backfill by remember { GeocodeWorker.backfillProgress(container.appContext) }
         .collectAsStateWithLifecycle(initialValue = GeocodeWorker.Progress(false, 0, 0))
     var hasPermission by remember { mutableStateOf(container.deviceLocator.hasPermission()) }
+    var canReadSharedPhotoLocation by remember { mutableStateOf(container.mediaManager.canReadMediaLocation()) }
+    val mediaLocationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        canReadSharedPhotoLocation = granted
+    }
     var stats by remember { mutableStateOf(PlaceStats()) }
     var knownPlaces by remember { mutableStateOf<List<KnownPlace>>(emptyList()) }
     var suggestion by remember { mutableStateOf<SuggestedPlace?>(null) }
@@ -59,7 +64,10 @@ fun PlacesSection(container: KistContainer, onPlacesChanged: () -> Unit) {
         reload()
         if (offlineCount == 0) offlineCount = withContext(Dispatchers.IO) { container.offlinePlaceCount() }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hasPermission = container.deviceLocator.hasPermission() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasPermission = container.deviceLocator.hasPermission()
+        canReadSharedPhotoLocation = container.mediaManager.canReadMediaLocation()
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -100,6 +108,7 @@ fun PlacesSection(container: KistContainer, onPlacesChanged: () -> Unit) {
         state = PlacesUiState(
             recordLocation = settings.recordCaptureLocation,
             hasPermission = hasPermission,
+            canReadSharedPhotoLocation = canReadSharedPhotoLocation,
             geocoderEnabled = settings.geocoderEnabled,
             geocoderAvailable = container.geocoder.isAvailable,
             stats = stats,
@@ -117,6 +126,7 @@ fun PlacesSection(container: KistContainer, onPlacesChanged: () -> Unit) {
                 container.locationSettings.setRecordCaptureLocation(false)
             }
         },
+        onAllowSharedPhotoLocation = { mediaLocationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) },
         onSetGeocoder = { on ->
             container.locationSettings.setGeocoderEnabled(on)
             if (!on) GeocodeWorker.cancelBackfill(container.appContext)
