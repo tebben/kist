@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.EnrichmentStatus
+import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryMarkdown
@@ -72,6 +73,8 @@ import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import java.io.File
 import java.time.LocalDate
+import java.time.format.TextStyle as DateTextStyle
+import java.util.Locale
 import java.time.temporal.ChronoUnit
 import kotlin.math.max
 
@@ -358,6 +361,7 @@ private fun MemorySlot(
                     )
                 }
                 ProgressLine(record)
+                EventLine(record)
                 body()
             }
             if (trailing != null) {
@@ -366,6 +370,32 @@ private fun MemorySlot(
             }
         }
     }
+}
+
+/**
+ * Ticket slots: the date the ticket is for, next to the save stamp above it, so a concert saved in December
+ * reads `EVENT 2026-09-18 16:30 · FRI`. Order stays by save date; the line only labels the slot.
+ */
+@Composable
+private fun EventLine(record: MemoryRecord) {
+    val event = slotEventDate(record) ?: return
+    val colors = LocalKistColors.current
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text = "EVENT", style = MetaStyle(), color = colors.muted)
+        Text(
+            text = "${event.label} · ${event.date.dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale.ENGLISH).uppercase()}",
+            style = MetaStyle(),
+            color = colors.ink,
+            maxLines = 1
+        )
+    }
+}
+
+/** A ticket's event: its soonest upcoming date, else the latest one already past; `null` for other types. */
+internal fun slotEventDate(record: MemoryRecord, today: LocalDate = KistClock.today()): EventDate? {
+    if (record.mediaType != MediaType.TICKET) return null
+    val dates = record.derived.eventDates
+    return EventDate.upcoming(dates, today).firstOrNull() ?: dates.maxOrNull()
 }
 
 /** Stand-in for a thumbnail on file slots: a recessed tile with the file glyph and its extension. */

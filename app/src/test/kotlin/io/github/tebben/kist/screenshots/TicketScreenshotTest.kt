@@ -25,8 +25,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * E-ticket PDF in the Inspector, dark mode: the details fold lists the dates read off the ticket and opens the
- * whole text layer on tap (it used to stop at 8 lines without saying so). Robolectric has no PDF text layer,
+ * E-ticket PDF, dark mode: the Stream slot shows the event date under the save stamp, and the Inspector's
+ * details fold lists the dates read off the ticket and opens the whole text layer on tap (it used to stop at 8 lines without saying so). Robolectric has no PDF text layer,
  * so the seeded memory gets the ticket's text written into its derived row.
  */
 @RunWith(AndroidJUnit4::class)
@@ -69,6 +69,7 @@ class TicketScreenshotTest {
     fun ticketDetails() {
         seed()
         ActivityScenario.launch(MainActivity::class.java).use {
+            shot("dark_00_stream_ticket_event")
             composeRule.onNodeWithText("Duinpop live concert", substring = true).performClick()
             composeRule.onNodeWithText("DETAILS · SOURCE & INDEX").performScrollTo().performClick()
             composeRule.onNodeWithText("LINES", substring = true).performScrollTo()
