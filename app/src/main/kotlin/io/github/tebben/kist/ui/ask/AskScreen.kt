@@ -47,8 +47,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -65,6 +69,8 @@ import io.github.tebben.kist.ui.components.KistMarkTile
 import io.github.tebben.kist.ui.components.LocalMemoryThumbnail
 import io.github.tebben.kist.ui.components.SendArrowGlyph
 import io.github.tebben.kist.ui.components.SpaceInlineMarker
+import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
+import io.github.tebben.kist.ui.components.rememberScrollToDismissConnection
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import java.io.File
@@ -99,6 +105,12 @@ fun AskScreen(
 ) {
     val colors = LocalKistColors.current
     val listState = rememberLazyListState()
+    val dismissKeyboard = rememberKeyboardDismiss()
+    var isComposerFocused by remember { mutableStateOf(false) }
+    val scrollDismissConnection = rememberScrollToDismissConnection(
+        isInputFocused = { isComposerFocused },
+        onDismiss = dismissKeyboard
+    )
     val pendingQuestion = pendingAsk?.question
     LaunchedEffect(answers.size, pendingQuestion) {
         // One item per exchange, plus the pending exchange; follow the newest one like a chat log.
@@ -117,7 +129,10 @@ fun AskScreen(
 
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .nestedScroll(scrollDismissConnection),
             contentPadding = PaddingValues(horizontal = KistSpacing.screenPad, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -183,7 +198,9 @@ fun AskScreen(
             isQuerying = isQuerying,
             hasConversation = answers.isNotEmpty(),
             onQueryTextChange = onQueryTextChange,
-            onSubmitQuery = onSubmitQuery
+            onSubmitQuery = onSubmitQuery,
+            onFocusChanged = { isComposerFocused = it },
+            onDismissKeyboard = dismissKeyboard
         )
     }
 }
@@ -681,10 +698,18 @@ private fun Composer(
     isQuerying: Boolean,
     hasConversation: Boolean,
     onQueryTextChange: (String) -> Unit,
-    onSubmitQuery: (String) -> Unit
+    onSubmitQuery: (String) -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
+    onDismissKeyboard: () -> Unit
 ) {
     val colors = LocalKistColors.current
     val canQuery = queryText.isNotBlank() && !isQuerying
+    fun submitQuery() {
+        if (!canQuery) return
+        val question = queryText
+        onDismissKeyboard()
+        onSubmitQuery(question)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -733,10 +758,12 @@ private fun Composer(
                         imeAction = ImeAction.Send
                     ),
                     keyboardActions = KeyboardActions(
-                        onSend = { if (canQuery) onSubmitQuery(queryText) }
+                        onSend = { submitQuery() }
                     ),
                     maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { onFocusChanged(it.isFocused) }
                 )
             }
         }
@@ -746,7 +773,8 @@ private fun Composer(
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (canQuery) colors.ask else colors.card)
                 .border(1.dp, if (canQuery) colors.ask else colors.border, RoundedCornerShape(8.dp))
-                .clickable(enabled = canQuery) { onSubmitQuery(queryText) },
+                .semantics { contentDescription = "Send question" }
+                .clickable(enabled = canQuery, onClick = ::submitQuery),
             contentAlignment = Alignment.Center
         ) {
             SendArrowGlyph(color = if (canQuery) colors.onKey else colors.muted, size = 16.dp)

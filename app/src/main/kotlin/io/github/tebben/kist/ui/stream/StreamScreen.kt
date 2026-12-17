@@ -38,6 +38,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import io.github.tebben.kist.widget.QuickCaptureMode
 import io.github.tebben.kist.widget.QuickCaptureRequest
@@ -73,6 +75,8 @@ import io.github.tebben.kist.ui.components.GalleryGlyph
 import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.components.MemoryCardView
 import io.github.tebben.kist.ui.components.SendArrowGlyph
+import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
+import io.github.tebben.kist.ui.components.rememberScrollToDismissConnection
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -112,6 +116,12 @@ fun StreamScreen(
     var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     val composerFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val dismissKeyboard = rememberKeyboardDismiss()
+    var isComposerFocused by remember { mutableStateOf(false) }
+    val scrollDismissConnection = rememberScrollToDismissConnection(
+        isInputFocused = { isComposerFocused },
+        onDismiss = dismissKeyboard
+    )
 
     val galleryPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -179,7 +189,8 @@ fun StreamScreen(
             state = listState,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .nestedScroll(scrollDismissConnection),
             contentPadding = PaddingValues(
                 horizontal = KistSpacing.screenPad,
                 vertical = 14.dp
@@ -245,6 +256,11 @@ fun StreamScreen(
             }
 
             val canSend = draftText.isNotBlank() || draftMediaUri != null
+            fun submitCapture() {
+                if (!canSend) return
+                dismissKeyboard()
+                onSubmitCapture()
+            }
             // Capture deck: a recessed tape-label field over a row of keys. Every key here writes to the
             // archive, so they all carry the capture colour; SAVE fills orange once there is something to save.
             Box(
@@ -272,12 +288,13 @@ fun StreamScreen(
                         imeAction = ImeAction.Send
                     ),
                     keyboardActions = KeyboardActions(
-                        onSend = { if (canSend) onSubmitCapture() }
+                        onSend = { submitCapture() }
                     ),
                     maxLines = 4,
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(composerFocus)
+                        .onFocusChanged { isComposerFocused = it.isFocused }
                 )
             }
             Row(
@@ -307,7 +324,7 @@ fun StreamScreen(
                     color = colors.signal,
                     armed = canSend,
                     enabled = canSend,
-                    onClick = onSubmitCapture,
+                    onClick = ::submitCapture,
                     modifier = Modifier.weight(1.6f).height(44.dp)
                 ) { ink ->
                     Text("save", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)

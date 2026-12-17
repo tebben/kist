@@ -41,9 +41,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -58,6 +61,8 @@ import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.ui.components.AskGlyph
 import io.github.tebben.kist.ui.components.CloseGlyph
 import io.github.tebben.kist.ui.components.MemoryCardView
+import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
+import io.github.tebben.kist.ui.components.rememberScrollToDismissConnection
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import java.io.File
@@ -103,6 +108,12 @@ fun VaultScreen(
     var showCreateSpaceDialog by remember { mutableStateOf(false) }
     var editingSpace by remember { mutableStateOf<Space?>(null) }
     val selectedSpace = spaces.firstOrNull { it.id == selectedSpaceId }
+    val dismissKeyboard = rememberKeyboardDismiss()
+    var isSearchFocused by remember { mutableStateOf(false) }
+    val scrollDismissConnection = rememberScrollToDismissConnection(
+        isInputFocused = { isSearchFocused },
+        onDismiss = dismissKeyboard
+    )
 
     Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
 
@@ -120,7 +131,10 @@ fun VaultScreen(
         }
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .nestedScroll(scrollDismissConnection),
             contentPadding = PaddingValues(
                 start = KistSpacing.screenPad,
                 end = KistSpacing.screenPad,
@@ -256,6 +270,8 @@ fun VaultScreen(
                 VaultSearchField(
                     query = searchQuery,
                     onQueryChange = onSearchQueryChange,
+                    onFocusChanged = { isSearchFocused = it },
+                    onSearchSubmit = dismissKeyboard,
                     modifier = Modifier.weight(1f)
                 )
                 SearchModeKey(mode = searchMode, onClick = { onSearchModeChange(searchMode.next()) })
@@ -337,10 +353,11 @@ private fun SpaceFilterChip(
 private fun VaultSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
+    onSearchSubmit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    val focusManager = LocalFocusManager.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -368,14 +385,17 @@ private fun VaultSearchField(
                 cursorBrush = SolidColor(colors.find),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                modifier = Modifier.fillMaxWidth()
+                keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { onFocusChanged(it.isFocused) }
             )
         }
         if (query.isNotEmpty()) {
             Box(
                 modifier = Modifier
                     .size(24.dp)
+                    .semantics { contentDescription = "Clear search" }
                     .clickable { onQueryChange("") },
                 contentAlignment = Alignment.Center
             ) {
