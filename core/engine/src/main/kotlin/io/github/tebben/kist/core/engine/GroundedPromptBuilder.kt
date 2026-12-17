@@ -2,6 +2,7 @@ package io.github.tebben.kist.core.engine
 
 import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.EnrichmentStatus
+import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryRecord
 import java.time.LocalDate
 
@@ -74,7 +75,10 @@ object GroundedPromptBuilder {
             rec.derived.ocrText?.takeIf { it.isNotBlank() }?.let { ocr ->
                 appendLine("OCR: ${ocr.replace('\n', ' ').take(MAX_OCR_CHARS_PER_RECORD)}")
             }
-            rec.derived.structuredFacts?.takeIf { it.isNotBlank() }?.let { appendLine("Facts: $it") }
+            // Only receipts carry real facts (store, total, date, serials parsed from the OCR).
+            rec.derived.structuredFacts
+                ?.takeIf { rec.mediaType == MediaType.RECEIPT && it.isNotBlank() }
+                ?.let { appendLine("Receipt facts: $it") }
             if (rec.derived.status == EnrichmentStatus.LLM_INDEXED) {
                 rec.derived.summary?.takeIf { it.isNotBlank() }?.let { appendLine("AI summary: $it") }
             }
