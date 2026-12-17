@@ -116,7 +116,7 @@ class GeocodeWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
 
     companion object {
         const val BACKFILL_WORK_NAME = "kist-geocode-backfill"
-        private const val NEW_WORK_NAME = "kist-geocode-new"
+        const val NEW_WORK_NAME = "kist-geocode-new"
         private const val KEY_IDS = "memory_ids"
         private const val KEY_DONE = "done"
         private const val KEY_TOTAL = "total"
