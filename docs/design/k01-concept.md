@@ -40,7 +40,7 @@ for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tr
   or by tapping the dot matrix. The *panel* is the big LCD with the dot-matrix mode word and clock.
 - Slots: `MEM` + number at one size, all-caps 9,5.sp meta line (`■ INBOX  TODAY 19:42 · RCPT`), 3 text lines max,
   relative dates up to four weeks (`TODAY 19:42`, `YESTERDAY 09:07`, `3D AGO`, `2W AGO`) then `YYYY-MM-DD`.
-  Type codes: PHOTO, SCRN, RCPT, TCKT, DOC. Tickets get a notched stub, receipts the sawtooth edge.
+  Type codes: PHOTO, SCRN, RCPT, TCKT, COOK, DOC. Tickets get a notched stub, receipts the sawtooth edge.
 - Vault search mode key cycles `MIX` / `FTS` / `VEC`.
 
 ## 6. Memory inspector

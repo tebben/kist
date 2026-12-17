@@ -2,34 +2,39 @@
 
 ## Goal
 
-Give one primary user (Pixel 8 Pro) a zero-friction, 100% local pocket archive for **quick facts, dining/travel memories, receipts, and photos** that answers natural-language recall questions with verifiable links back to raw evidence.
+Give one primary user (Pixel 8 Pro) a zero-friction, 100% local pocket archive for **quick facts, dining/travel memories, tickets, recipes, receipts, and photos** that answers natural-language recall questions with verifiable links back to raw evidence.
 
 ---
 
 ## Core v1 Capabilities
 
 1. **Instant Capture (`Stream`):**
-   - Quick composer bar pinned at thumb reach: text note + Camera capture + Gallery image picker + small-file picker (PDF, `.txt`, `.md`) + Send. The Share Sheet takes the same. The user never labels an attachment; Kist detects photo, screenshot, receipt, or document (ADR 0009), so an emailed PDF invoice lands as a receipt.
-   - Android Share Sheet target (`ACTION_SEND` for `text/plain` and `image/*`) pre-fills or captures content straight into Kist; highlighted text in any app offers **Save to Kist** in the selection toolbar (`ACTION_PROCESS_TEXT`).
+   - Capture deck pinned at thumb reach: text note + Camera capture (`cam`) + Gallery image picker (`img`) + small-file picker (PDF, `.txt`, `.md` via `file`) + `save`, plus a home-screen quick-capture widget (`QuickCaptureWidgetProvider`).
+   - Android Share Sheet quick-save overlay (`ShareReceiverActivity` handling `ACTION_SEND` and `ACTION_SEND_MULTIPLE` for text, images, PDF, and Markdown/text files), plus **Save to Kist** in Android's text selection toolbar (`ACTION_PROCESS_TEXT`).
+   - Users never label an attachment; Kist detects `PHOTO`, `SCREENSHOT`, `RECEIPT`, `TICKET`, `RECIPE`, or `DOCUMENT` automatically (ADR 0009).
    - Saving writes to `raw_memories` + `filesDir/media/` in `< 100 ms` and schedules `WorkManager` enrichment (`EnrichmentWorker`) asynchronously.
 2. **Enrichment & Indexing (`WorkManager` + `:core:engine`):**
-   - Extracts EXIF capture timestamp (`YYYY-MM-DD HH:mm`) and optional GPS context on photos.
-   - Runs `OcrEngine` on every image to capture verbatim text (model numbers, totals, store names, chat and web text) and to detect the image type.
-   - Generates concise summaries, tags, space routing (`Travel & Food`, `Home & Gear`, `Family`, `Ideas`), and `768`-dim text + photo embeddings (`EmbeddingEngine`).
+   - Extracts EXIF capture timestamp (`YYYY-MM-DD HH:mm`) and optional GPS coordinates, enriched locally with bundled offline GeoNames towns and user-named Known Places (ADR 0013).
+   - Runs `PaddleOCR Mobile` on every image and reads text from PDF / `.txt` / `.md` files (`MediaTextReader`), extracts deterministic receipt facts (`ReceiptFactExtractor`), and runs Gemma 4 captions, summaries, and tags in the configured **Summary language**.
+   - Generates `768`-dim text vectors and `768`-dim photo pixel vectors via `EmbeddingGemma 2` (`4 096`-token window, ADR 0016).
+   - Configurable **Enrichment Queue** (`IMMEDIATE` or `CHARGING + IDLE` via `HeavyEnrichmentWorker`).
 3. **Archive & Hybrid Search (`Vault`):**
-   - Instant `FTS + VEC` search box + Space filter chips (`ALL`, `TRAVEL`, `HOME`, `FAMILY`, `IDEAS`).
-   - Tapping any memory opens the **Raw vs. Derived Inspector Sheet**.
+   - Ships with `Inbox` only (`INBOX`); users create, edit, and delete custom Spaces (`+ SPACE` / `EDIT`).
+   - Instant search bar with `MIX` / `FTS` / `VEC` mode key, Space chips, type and date filter chips (`NOTES`, `PHOTOS`, `SCREENSHOTS`, `RECEIPTS`, `TICKETS`, `RECIPES`, `DOCUMENTS`, `UPCOMING`), and `@PLACE` chips.
+   - Tapping any memory opens the K.01 **Inspector Sheet** showing immutable raw capture vs. derived index, user edit and type overlays (ADR 0008, 0010), display-time Markdown with clickable links/dates (ADR 0015), full-screen media viewer (`FullScreenMediaViewer`), and calendar hand-off.
 4. **Grounded Recall (`Ask`):**
    - Optional Space scope selector (`ALL SPACES` or single space).
-   - Runs `HybridRecallPipeline` (FTS4 + Vector RRF + deterministic `DateMath`), outputs concise Spotlight Answer Cards with `[MEM·XXX]` stamps and tappable Evidence Cards (`↗`).
-5. **Local Engine Sheet (`● LOCAL · GEMMA 4` top-bar pill):**
-   - Shows model catalog & load state (`Gemma 4 E2B`, `Gemma 4 E4B`, `EmbeddingGemma 2`, `PaddleOCR Mobile`), vault storage metrics, and **Re-index vault**.
+   - Runs `HybridRecallPipeline` (3-way FTS4 + text vector + photo pixel vector RRF, deterministic `DateMath`, and exact receipt spending via `SpendingAnalyzer`) across multi-turn conversations persisted in `ask_session.json`.
+   - Renders the K.01 **Ask Instrument Transcript** (ADR 0011): query slips (`YOU · HH:mm`), reply panels with plain-text answers, collapsed `SOURCE(S)` drawer expanding to K.01 memory slots, `+ NEW` to reset the active conversation, and `+ SAVE` to save an answer as a memory.
+5. **K.01 Display Header & Local Engine Sheet (ADR 0012):**
+   - Top **Display Header** (configurable `STRIP` or `PANEL`) shows a live activity ticker/level meter and engine LED; tapping opens the full-height **Local Engine** sheet.
+   - **Local Engine** manages the model catalog (`Gemma 4 E2B`, `Gemma 4 E4B`, `EmbeddingGemma 2`, `PaddleOCR Mobile`), vault storage stats, **Update search vectors**, **Re-index vault**, **Enrichment Queue**, **Summary language**, **Places**, **App lock**, and local encrypted **Backup** (`.kistbackup` export/restore, ADR 0014).
 
 ---
 
 ## Explicit v1 Exclusions (Out of Scope)
 
 - Hold-to-talk / voice notes / microphone UI.
-- Cloud backup or 2-way sync. (An encrypted local backup file the user saves anywhere, e.g. Proton Drive, shipped post-v1 as roadmap 4.2 / ADR 0014.)
+- Cloud backup or 2-way sync (the user-saved local encrypted `.kistbackup` export of ADR 0014 is offline/manual).
 - Multi-user accounts or cloud fallback inference.
 - Large multi-hundred-page PDF ingestion workflows.
