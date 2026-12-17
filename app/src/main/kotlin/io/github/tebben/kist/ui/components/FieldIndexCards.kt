@@ -1,5 +1,7 @@
 package io.github.tebben.kist.ui.components
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.staticCompositionLocalOf
 import io.github.tebben.kist.core.model.SearchRank
 import kotlin.math.roundToInt
@@ -254,17 +256,90 @@ fun MemoryCardView(
     onOpenMedia: (() -> Unit)? = null
 ) {
     when {
-        record.raw.kind == MemoryKind.FACT -> FactIndexCard(record, showTags, onClick, modifier)
+        record.raw.kind == MemoryKind.FACT -> FactIndexCard(record, showTags, onClick, modifier, slotShapeFor(record))
         record.mediaType == MediaType.RECEIPT -> ReceiptCard(record, showTags, onClick, modifier)
         record.raw.kind == MemoryKind.FILE -> FileIndexCard(record, showTags, onClick, modifier, slotShapeFor(record))
         else -> PhotoContactCard(record, mediaFile, showTags, onClick, onOpenMedia, modifier, slotShapeFor(record))
     }
 }
 
-/** Tickets get the tear-off stub silhouette; every other media slot the plain machined corner. */
+/**
+ * The slot's silhouette says what it holds: tickets a tear-off stub, recipes two ring-binder holes, other
+ * documents a folded corner (receipts get their sawtooth in [ReceiptCard]); everything else the plain corner.
+ */
 @Composable
-private fun slotShapeFor(record: MemoryRecord): Shape =
-    if (record.mediaType == MediaType.TICKET) rememberTicketStubShape() else RoundedCornerShape(5.dp)
+private fun slotShapeFor(record: MemoryRecord): Shape = when {
+    record.mediaType == MediaType.TICKET -> rememberTicketStubShape()
+    record.mediaType == MediaType.RECIPE -> rememberBinderShape()
+    hasDogEar(record) -> rememberDogEarShape()
+    else -> RoundedCornerShape(5.dp)
+}
+
+/** Documents (PDF, text, Markdown) that are not a ticket or recipe get the folded page corner. */
+internal fun hasDogEar(record: MemoryRecord): Boolean =
+    record.raw.kind == MemoryKind.FILE && record.mediaType != MediaType.TICKET &&
+        record.mediaType != MediaType.RECIPE && record.mediaType != MediaType.RECEIPT
+
+private val DOG_EAR = 13.dp
+
+/** Page with its top-right corner folded over: the corner is cut on the diagonal, [DogEarFold] draws the flap. */
+@Composable
+fun rememberDogEarShape(fold: Dp = DOG_EAR, corner: Dp = 5.dp): Shape {
+    val density = LocalDensity.current
+    return remember(density, fold, corner) {
+        val f = with(density) { fold.toPx() }
+        val c = with(density) { corner.toPx() }
+        object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                val body = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(c))) }
+                val cut = Path().apply {
+                    moveTo(size.width - f, 0f)
+                    lineTo(size.width, 0f)
+                    lineTo(size.width, f)
+                    close()
+                }
+                return Outline.Generic(Path.combine(PathOperation.Difference, body, cut))
+            }
+        }
+    }
+}
+
+/** The folded flap of a dog-eared slot: a small filled triangle with hairline edges in the cut corner. */
+@Composable
+private fun DogEarFold(modifier: Modifier = Modifier) {
+    val colors = LocalKistColors.current
+    Canvas(modifier.size(DOG_EAR)) {
+        val flap = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(0f, size.height)
+            lineTo(size.width, size.height)
+            close()
+        }
+        drawPath(flap, colors.card)
+        drawPath(flap, colors.border, style = Stroke(width = 1.dp.toPx()))
+    }
+}
+
+/** Recipe card: two half-round ring-binder holes punched into the left edge. */
+@Composable
+fun rememberBinderShape(holeRadius: Dp = 4.dp, inset: Dp = 16.dp, corner: Dp = 5.dp): Shape {
+    val density = LocalDensity.current
+    return remember(density, holeRadius, inset, corner) {
+        val r = with(density) { holeRadius.toPx() }
+        val y = with(density) { inset.toPx() }
+        val c = with(density) { corner.toPx() }
+        object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                val body = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(c))) }
+                val holes = Path().apply {
+                    addOval(Rect(center = Offset(0f, y), radius = r))
+                    addOval(Rect(center = Offset(0f, size.height - y), radius = r))
+                }
+                return Outline.Generic(Path.combine(PathOperation.Difference, body, holes))
+            }
+        }
+    }
+}
 
 /**
  * Ticket stub: a 5.dp rounded slot with two half-circle notches punched into the top and bottom edges,
@@ -347,6 +422,7 @@ private fun MemorySlot(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(5.dp),
     bottomInset: Dp = 0.dp,
+    dogEar: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
     body: @Composable () -> Unit
 ) {
@@ -361,6 +437,8 @@ private fun MemorySlot(
         color = colors.card,
         border = BorderStroke(1.dp, if (progress != null) colors.signal.copy(alpha = 0.6f) else colors.border)
     ) {
+        Box {
+        if (dogEar) DogEarFold(Modifier.align(Alignment.TopEnd))
         Row(modifier = Modifier.height(IntrinsicSize.Min).padding(bottom = bottomInset)) {
             Column(
                 modifier = Modifier
@@ -426,6 +504,7 @@ private fun MemorySlot(
                 Box(Modifier.width(1.dp).fillMaxHeight().background(colors.border))
                 trailing()
             }
+        }
         }
     }
 }
@@ -560,6 +639,25 @@ private fun PhotoContactCard(
     }
 }
 
+private val RECEIPT_AMOUNT = Regex("""^(?:[€$£]|CHF)?\s?\d{1,3}(?:[.\s]?\d{3})*,\d{2}$""")
+
+private val TRAILING_AMOUNT = Regex("""^([^\n]*\S)\s+((?:[€$£]|CHF)\s?\d{1,3}(?:[.\s]?\d{3})*,\d{2})$""")
+
+/**
+ * `Albert Heijn · € 23,47 · 2026-12-16` -> (`Albert Heijn · 2026-12-16`, `€ 23,47`). A line without an amount
+ * segment, or one that is only an amount, comes back unchanged with a `null` total.
+ */
+internal fun splitReceiptTotal(facts: String): Pair<String, String?> {
+    val parts = facts.split(" · ")
+    val index = parts.indexOfFirst { RECEIPT_AMOUNT.matches(it.trim()) }
+    if (index >= 0 && parts.size > 1) {
+        return parts.filterIndexed { i, _ -> i != index }.joinToString(" · ") to parts[index].trim()
+    }
+    // A one-line note that ends in a priced amount: `Albert Heijn groceries € 23,47`.
+    TRAILING_AMOUNT.matchEntire(facts.trim())?.let { return it.groupValues[1] to it.groupValues[2] }
+    return facts to null
+}
+
 /** User text when they typed some; otherwise the AI caption/summary instead of a "Captured image" placeholder. */
 private fun imageCardText(record: MemoryRecord): String {
     val text = record.raw.text
@@ -586,12 +684,26 @@ private fun ReceiptCard(
         shape = rememberPerforatedReceiptShape(),
         bottomInset = 4.dp
     ) {
-        Text(
-            text = record.derived.structuredFacts ?: record.raw.text,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.ink,
-            fontWeight = FontWeight.Bold
-        )
+        // The total reads off on the right like a till display; store and date stay on the left.
+        val (factsLine, total) = splitReceiptTotal(record.derived.structuredFacts ?: record.raw.text)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = factsLine,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.ink,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            if (total != null) {
+                Text(
+                    text = total,
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp),
+                    color = colors.ink,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
         val facts = record.derived.structuredFacts
         if (facts != null && record.raw.text.isNotBlank() && !facts.contains(record.raw.text.trim())) {
             Text(
@@ -609,11 +721,12 @@ private fun FactIndexCard(
     record: MemoryRecord,
     showTags: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(5.dp)
 ) {
     val colors = LocalKistColors.current
     // Plain notes carry no type code; a note that reads like a recipe shows COOK.
-    MemorySlot(record = record, typeLabel = record.mediaType?.let(::shortType), onClick = onClick, modifier = modifier) {
+    MemorySlot(record = record, shape = shape, typeLabel = record.mediaType?.let(::shortType), onClick = onClick, modifier = modifier) {
         Text(
             // Slots stay plain: markdown symbols dropped, list lines kept (`· melk`), cut at three lines.
             text = MemoryMarkdown.preview(record.raw.text),
@@ -643,6 +756,7 @@ private fun FileIndexCard(
             .distinct().joinToString(" · "),
         onClick = onClick,
         modifier = modifier,
+        dogEar = hasDogEar(record),
         trailing = { FileTile(record.raw.mediaExtension) }
     ) {
         record.raw.mediaName?.let { name ->

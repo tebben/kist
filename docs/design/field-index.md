@@ -30,6 +30,7 @@ Visual aesthetic inspired by Dieter Rams / Teenage Engineering pocket instrument
 - **Corner Radii:** `8.dp`–`10.dp` on cards, chips, and composer boxes
 - **Borders:** Strictly uniform `1.dp` hairline border around every card (no colored left-border stripes)
 - **Receipt Edge:** `PerforatedBottomShape` (`5.dp` sawtooth teeth) along the bottom edge of receipt cards
+- **Recipe Holes / Document Corner:** `rememberBinderShape` (two `4.dp` half-round holes in the left edge of recipe slots) and `rememberDogEarShape` (`13.dp` folded top-right corner on document slots)
 - **Typography:** Page headings (`headlineSmall`) in bundled **Geist Mono** (`res/font/geist_mono.ttf`, weight `550`, `19.sp`, SIL OFL 1.1 — see `third_party/fonts/geist-mono/OFL.txt`), set **lowercase** for tab pages (`stream`, `vault`, `ask`) like TE hardware labels; Sans Bold/Regular for card titles and body copy; `FontFamily.Monospace` for `MEM·XXX` IDs, ISO 8601 dates (`YYYY-MM-DD`), 24-hour times (`HH:mm`), decimal-comma sizes/prices (`1,6 GB`, `€ 649,00`), and Space labels
 
 ## 3. Brand Mark
