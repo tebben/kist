@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +67,12 @@ import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.ui.PlaceMapOpener
+import io.github.tebben.kist.ui.map.KistMap
+import io.github.tebben.kist.ui.map.KistMapController
+import io.github.tebben.kist.ui.map.MapBase
+import io.github.tebben.kist.ui.map.MapContent
+import io.github.tebben.kist.ui.map.MapPin
+import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlinx.coroutines.delay
 import java.io.File
@@ -130,7 +139,12 @@ fun MemoryInspectorSheet(
     /** `(type, keepAsNote)`: a type, AUTO (`null, false`), or plain NOTE for a note (`null, true`). */
     onSetMediaType: (MediaType?, Boolean) -> Unit = { _, _ -> },
     onOpenMemory: (MemoryRecord) -> Unit = {},
-    onAddToCalendar: (EventDate) -> Unit = {}
+    onAddToCalendar: (EventDate) -> Unit = {},
+    /** Draws a small map under the place line (ADR 0017); `null` hides it. */
+    mapBase: MapBase? = null,
+    knownPlaces: List<KnownPlace> = emptyList(),
+    /** Opens the Vault map on this memory. */
+    onShowOnMap: (MemoryRecord) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val context = LocalContext.current
@@ -250,7 +264,10 @@ fun MemoryInspectorSheet(
                     InspectorBodyContent(
                         record = record,
                         onRevertEdit = { onEditText(record.raw.rawText) },
-                        onAddToCalendar = onAddToCalendar
+                        onAddToCalendar = onAddToCalendar,
+                        mapBase = mapBase,
+                        knownPlaces = knownPlaces,
+                        onShowOnMap = onShowOnMap
                     )
                     InspectorActionBar(
                         hasMedia = mediaFile != null,
@@ -325,7 +342,10 @@ fun MemoryInspectorSheet(
 private fun InspectorBodyContent(
     record: MemoryRecord,
     onRevertEdit: () -> Unit,
-    onAddToCalendar: (EventDate) -> Unit
+    onAddToCalendar: (EventDate) -> Unit,
+    mapBase: MapBase? = null,
+    knownPlaces: List<KnownPlace> = emptyList(),
+    onShowOnMap: (MemoryRecord) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val bodyStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 18.sp, lineHeight = 25.sp)
@@ -394,6 +414,9 @@ private fun InspectorBodyContent(
         }
 
         PlaceStrip(record)
+        if (mapBase != null) {
+            InspectorMiniMap(record, mapBase, knownPlaces, onShowOnMap = { onShowOnMap(record) })
+        }
         if (record.derived.tags.isNotEmpty()) TagRow(record.derived.tags)
     }
 }
@@ -457,11 +480,68 @@ private fun PlaceStrip(record: MemoryRecord) {
         )
         if (location != null) {
             FieldTextAction(
-                label = "MAP ↗",
+                label = "MAPS APP ↗",
                 color = colors.signal,
                 onClick = { PlaceMapOpener.open(context, location.latitude, location.longitude) }
             )
         }
+    }
+}
+
+/**
+ * Where the memory was saved: a small, still map with its pin (and known-place circles). Tap opens the Vault
+ * map centred on it, with everything else nearby.
+ */
+@Composable
+private fun InspectorMiniMap(
+    record: MemoryRecord,
+    base: MapBase,
+    knownPlaces: List<KnownPlace>,
+    onShowOnMap: () -> Unit
+) {
+    val location = record.location ?: return
+    val colors = LocalKistColors.current
+    val controller = remember(record.raw.id) { KistMapController() }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(150.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+    ) {
+        KistMap(
+            content = MapContent(
+                pins = listOf(MapPin(record.raw.id, location.latitude, location.longitude)),
+                selectedIds = setOf(record.raw.id),
+                zones = knownPlaces
+            ),
+            base = base,
+            controller = controller,
+            modifier = Modifier.fillMaxSize(),
+            interactive = false,
+            initialCenter = location.latitude to location.longitude,
+            initialZoom = 14.5
+        )
+        // Transparent layer over the still map: the whole map is one button.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { contentDescription = "Show on the Vault map" }
+                .clickable(onClick = onShowOnMap)
+        )
+        Text(
+            text = "OPEN MAP ›",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = colors.ink,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(colors.card)
+                .border(1.dp, colors.border, RoundedCornerShape(4.dp))
+                .padding(horizontal = 6.dp, vertical = 3.dp)
+        )
     }
 }
 

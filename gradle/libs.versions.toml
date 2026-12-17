@@ -23,6 +23,9 @@ androidTestRunner = "1.7.0"
 litertLm = "0.19.1"
 onnxRuntime = "1.24.3"
 
+# Map view (ADR 0017): BSD-2, no Play Services
+maplibre = "13.8.0"
+
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
@@ -60,6 +63,7 @@ androidx-test-runner = { group = "androidx.test", name = "runner", version.ref =
 # Milestone 2 FOSS runtimes (Apache 2.0 / MIT — zero Play Services blobs)
 litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertLm" }
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxRuntime" }
+maplibre-android = { group = "org.maplibre.gl", name = "android-sdk", version.ref = "maplibre" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

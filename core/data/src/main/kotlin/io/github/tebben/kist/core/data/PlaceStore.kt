@@ -115,12 +115,22 @@ internal class PlaceStore(private val dbHelper: KistDatabaseHelper) {
             put("created_at_iso", nowIso())
         })
 
-    fun updateKnownPlace(id: Long, name: String, radiusMeters: Int): Boolean =
+    fun updateKnownPlace(
+        id: Long,
+        name: String,
+        radiusMeters: Int,
+        latitude: Double? = null,
+        longitude: Double? = null
+    ): Boolean =
         dbHelper.writableDatabase.update(
             "known_places",
             ContentValues().apply {
                 put("name", name)
                 put("radius_m", radiusMeters)
+                if (latitude != null && longitude != null) {
+                    put("latitude", latitude)
+                    put("longitude", longitude)
+                }
             },
             "id = ?",
             arrayOf(id.toString())

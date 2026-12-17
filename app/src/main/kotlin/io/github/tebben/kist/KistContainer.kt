@@ -4,6 +4,8 @@ import android.content.Context
 import io.github.tebben.kist.core.data.EnrichmentQueue
 import io.github.tebben.kist.core.data.GeocodeWorker
 import io.github.tebben.kist.core.data.LocationSettings
+import io.github.tebben.kist.core.data.MapSettings
+import io.github.tebben.kist.ui.map.OfflineAreas
 import io.github.tebben.kist.core.data.PlatformGeocoder
 import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.KistRepository
@@ -82,7 +84,8 @@ class KistContainer(context: Context) {
                 LocationSettings.KEY_RECORD,
                 LocationSettings.KEY_ASKED,
                 LocationSettings.KEY_GEOCODER
-            )
+            ),
+            MapSettings.PREFS_NAME to setOf(MapSettings.KEY_ONLINE_TILES)
         ),
         appVersion = BuildConfig.VERSION_NAME
     ).also { it.cleanUpLeftovers() }
@@ -210,6 +213,10 @@ class KistContainer(context: Context) {
     val locationSettings = LocationSettings(appContext)
     val geocoder = PlatformGeocoder(appContext)
     val deviceLocator = DeviceLocator(appContext)
+
+    /** Online map tiles switch (ADR 0017); saved offline areas live in MapLibre's own database. */
+    val mapSettings = MapSettings(appContext)
+    val offlineAreas by lazy { OfflineAreas(appContext, mapSettings) }
 
     /** Roadmap 3.4: heavy VLM pass inline vs. deferred to charging + idle, plus manual Enrich pending. */
     val enrichmentQueue = EnrichmentQueue(

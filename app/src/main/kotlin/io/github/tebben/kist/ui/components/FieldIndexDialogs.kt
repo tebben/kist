@@ -130,21 +130,27 @@ fun FieldDialogActions(
 /** Hairline-bordered dialog card used for Space editing and destructive confirmations. */
 @Composable
 fun FieldDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    val colors = LocalKistColors.current
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = colors.card,
-            border = BorderStroke(1.dp, colors.border)
+        FieldDialogCard(content)
+    }
+}
+
+/** The card [FieldDialog] shows, without the window, so screenshot tests can render it in place. */
+@Composable
+fun FieldDialogCard(content: @Composable () -> Unit) {
+    val colors = LocalKistColors.current
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = colors.card,
+        border = BorderStroke(1.dp, colors.border)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                content()
-            }
+            content()
         }
     }
 }

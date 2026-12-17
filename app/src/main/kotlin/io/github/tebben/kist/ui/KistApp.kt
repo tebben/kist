@@ -103,6 +103,11 @@ import io.github.tebben.kist.ui.engine.LocalEngineSheet
 import io.github.tebben.kist.ui.stream.StreamScreen
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import io.github.tebben.kist.ui.vault.VaultScreen
+import io.github.tebben.kist.ui.vault.VaultMapData
+import io.github.tebben.kist.ui.vault.VaultMapPane
+import io.github.tebben.kist.ui.map.KistMapController
+import io.github.tebben.kist.ui.map.KistMapStyle
+import io.github.tebben.kist.ui.map.MapBase
 import io.github.tebben.kist.widget.QuickCaptureRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -234,6 +239,12 @@ fun KistApp(
     var locationAskMemoryId by remember { mutableStateOf<Long?>(null) }
     var locationPermissionMemoryId by remember { mutableStateOf<Long?>(null) }
     var vaultSearchMode by remember { mutableStateOf(SearchMode.MIX) }
+    // Vault LIST / MAP (ADR 0017). The map loads every match, not just the list's paged window.
+    var vaultMapView by rememberSaveable { mutableStateOf(false) }
+    var vaultMapData by remember { mutableStateOf(VaultMapData()) }
+    var vaultMapFocusId by remember { mutableStateOf<Long?>(null) }
+    val vaultMapController = remember { KistMapController() }
+    val mapSettings by container.mapSettings.state.collectAsStateWithLifecycle()
     val uiPrefs = remember { container.appContext.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
     var headerStyle by remember {
         mutableStateOf(
@@ -309,6 +320,25 @@ fun KistApp(
         )
     }
 
+    /** Map data for the Vault MAP view: all matches, plus (while searching) every other memory as context. */
+    suspend fun loadVaultMap() {
+        val results = container.repository.searchVault(
+            query = vaultSearchQuery,
+            spaceId = vaultSelectedSpaceId,
+            filter = vaultFilter,
+            limit = null,
+            mode = vaultSearchMode,
+            knownPlaceId = vaultKnownPlaceId
+        )
+        val searching = vaultSearchQuery.isNotBlank()
+        val others = if (searching) {
+            container.repository.searchVault(spaceId = vaultSelectedSpaceId, knownPlaceId = vaultKnownPlaceId).records
+        } else {
+            emptyList()
+        }
+        vaultMapData = VaultMapData(records = results.records, others = others, isSearching = searching)
+    }
+
     /** [includeVault] = false skips the Vault list, for the pending poll while it is off screen. */
     suspend fun refreshVaultData(includeVault: Boolean = true) {
         spaces = container.repository.listSpaces()
@@ -320,7 +350,10 @@ fun KistApp(
         knownPlaces = container.repository.listKnownPlaces()
         if (vaultKnownPlaceId != null && knownPlaces.none { it.id == vaultKnownPlaceId }) vaultKnownPlaceId = null
         streamMemories = container.repository.listRecentMemories(streamLimit)
-        if (includeVault) loadVault()
+        if (includeVault) {
+            loadVault()
+            if (vaultMapView) loadVaultMap()
+        }
         vaultStats = container.repository.getVaultStats()
     }
 
@@ -374,8 +407,13 @@ fun KistApp(
         val isNewSearch = vaultLastSearchKey != null && vaultLastSearchKey != searchKey
         if (isNewSearch) vaultLimit = StreamPaging.PAGE_SIZE
         loadVault()
+        if (vaultMapView) loadVaultMap()
         if (isNewSearch) vaultListState.requestScrollToItem(0)
         vaultLastSearchKey = searchKey
+    }
+
+    LaunchedEffect(vaultMapView) {
+        if (vaultMapView) loadVaultMap()
     }
 
     LaunchedEffect(vaultLimit) {
@@ -650,7 +688,42 @@ fun KistApp(
                         onSelectMemory = { inspectedMemory = it },
                         onOpenMedia = ::openMedia,
                         onOpenEngine = { showEngineSheet = true },
-                        resolveMediaFile = container::mediaFileFor
+                        resolveMediaFile = container::mediaFileFor,
+                        isMapView = vaultMapView,
+                        onToggleMapView = { vaultMapView = !vaultMapView },
+                        mapPane = { paneModifier ->
+                            val offline by container.offlineAreas.state.collectAsStateWithLifecycle()
+                            val paletteColors = LocalKistColors.current
+                            VaultMapPane(
+                                data = vaultMapData,
+                                knownPlaces = knownPlaces,
+                                base = MapBase(
+                                    useTiles = mapSettings.onlineTiles || mapSettings.hasSavedAreas,
+                                    online = mapSettings.onlineTiles
+                                ),
+                                fitKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter|$vaultSearchMode|$vaultKnownPlaceId",
+                                onOpenMemory = { inspectedMemory = it },
+                                onOpenMedia = ::openMedia,
+                                onShowList = { vaultMapView = false },
+                                resolveMediaFile = container::mediaFileFor,
+                                modifier = paneModifier,
+                                controller = vaultMapController,
+                                focusMemoryId = vaultMapFocusId,
+                                onFocusConsumed = { vaultMapFocusId = null },
+                                canSaveArea = mapSettings.onlineTiles,
+                                saveProgress = offline.progress,
+                                onSaveArea = {
+                                    val bounds = vaultMapController.visibleBounds()
+                                    val saved = bounds != null && container.offlineAreas.save(
+                                        bounds,
+                                        KistMapStyle.json(KistMapStyle.palette(paletteColors), useTiles = true)
+                                    )
+                                    if (!saved) {
+                                        Toast.makeText(context, "Zoom in to save a smaller area", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            )
+                        }
                     )
 
                     KistTab.ASK -> AskScreen(
@@ -940,7 +1013,20 @@ fun KistApp(
                 }
             },
             onOpenMedia = { openMedia(record) },
-            onDismiss = { inspectedMemory = null }
+            onDismiss = { inspectedMemory = null },
+            mapBase = MapBase(useTiles = mapSettings.onlineTiles || mapSettings.hasSavedAreas, online = mapSettings.onlineTiles),
+            knownPlaces = knownPlaces,
+            onShowOnMap = { shown ->
+                // The full map, so the memory is on it whatever the Vault filters were.
+                inspectedMemory = null
+                vaultSearchQuery = ""
+                vaultFilter = null
+                vaultSelectedSpaceId = null
+                vaultKnownPlaceId = null
+                vaultMapFocusId = shown.raw.id
+                vaultMapView = true
+                activeTab = KistTab.VAULT
+            }
         )
     }
 
