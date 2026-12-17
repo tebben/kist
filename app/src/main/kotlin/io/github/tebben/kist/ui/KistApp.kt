@@ -147,9 +147,11 @@ private fun streamTicker(memories: List<MemoryRecord>): TickerLine {
     return TickerLine("SAVED", "${last.raw.code} · ${last.raw.capturedTime}")
 }
 
+private val TICKER_DATE_TAIL = Regex("""\s+(on|at)?\s*\d{4}-\d{2}-\d{2}.*$""")
+
 /** Short ticker title: the text up to its first comma or date, cut on a word boundary. */
 private fun tickerTitle(text: String): String {
-    val head = text.split(',', '\n').first().replace(Regex("""\s+(on|at)?\s*\d{4}-\d{2}-\d{2}.*$"""), "").trim()
+    val head = text.split(',', '\n').first().replace(TICKER_DATE_TAIL, "").trim()
     if (head.length <= 24) return head
     return head.take(24).substringBeforeLast(' ').trimEnd() + "…"
 }
@@ -513,7 +515,8 @@ fun KistApp(
                     uiPrefs.edit().putString(KEY_HEADER_STYLE, headerStyle.name).apply()
                 }
                 val ticker = when (activeTab) {
-                    KistTab.STREAM -> streamTicker(streamMemories)
+                    // Kept per list: this scope recomposes on every keystroke in the composer.
+                    KistTab.STREAM -> remember(streamMemories) { streamTicker(streamMemories) }
                     KistTab.VAULT -> when {
                         vaultSearchQuery.isNotBlank() -> TickerLine(
                             "FIND",

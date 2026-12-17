@@ -10,6 +10,7 @@ import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
 import io.github.tebben.kist.core.engine.StubOcrEngine
+import io.github.tebben.kist.core.model.VectorKind
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -96,6 +97,28 @@ class KistRepositoryPerfTest {
         assertEquals(1, counting.queryCalls)
         repo.searchVault(query = "tandarts")
         assertEquals(2, counting.queryCalls)
+    }
+
+    @Test
+    fun `vector search sees new, deleted and moved memories`() = runBlocking {
+        val first = capture("fietsband geplakt bij de fietsenmaker")
+        val query = app.container.embeddingEngine.embedQuery("fietsband fietsenmaker")
+        val model = app.container.embeddingEngine.modelId
+        fun ids(spaceId: Long? = null) = runBlocking {
+            repo.scoreVectors(model, VectorKind.TEXT, query, spaceId, limit = 10).map { it.memoryId }
+        }
+        assertEquals(listOf(first), ids())
+
+        // Served from the in-memory set now; a new write has to show up.
+        val second = capture("fietsband vervangen, fietsenmaker om de hoek")
+        assertTrue(ids().toString(), second in ids())
+
+        val space = repo.createSpace("Fiets", "", 0xFF00FF00)
+        repo.assignMemorySpace(second, space.id)
+        assertEquals(listOf(second), ids(space.id))
+
+        repo.deleteMemory(second)
+        assertEquals(listOf(first), ids())
     }
 
     @Test
