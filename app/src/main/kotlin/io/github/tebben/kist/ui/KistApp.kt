@@ -88,6 +88,7 @@ import io.github.tebben.kist.ui.components.LocalAiPassState
 import io.github.tebben.kist.ui.components.MemoryInspectorSheet
 import io.github.tebben.kist.ui.components.StreamGlyph
 import io.github.tebben.kist.ui.components.VaultGlyph
+import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
 import io.github.tebben.kist.ui.engine.AppLockCard
 import io.github.tebben.kist.ui.engine.BackupCard
 import io.github.tebben.kist.ui.engine.BackupDialogs
@@ -205,6 +206,7 @@ fun KistApp(
 ) {
     val colors = LocalKistColors.current
     val scope = rememberCoroutineScope()
+    val dismissKeyboard = rememberKeyboardDismiss()
 
     var activeTab by remember { mutableStateOf(KistTab.STREAM) }
     var spaces by remember { mutableStateOf<List<Space>>(emptyList()) }
@@ -432,7 +434,15 @@ fun KistApp(
             containerColor = colors.canvas,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                Keybed(activeTab = activeTab, onSelect = { activeTab = it })
+                Keybed(
+                    activeTab = activeTab,
+                    onSelect = { tab ->
+                        if (tab != activeTab) {
+                            dismissKeyboard()
+                            activeTab = tab
+                        }
+                    }
+                )
             }
         ) { innerPadding ->
             // Reserve bottomBar height, consume it from window insets, then apply imePadding()
