@@ -3,6 +3,7 @@ package io.github.tebben.kist.core.model
 import org.junit.Test
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 
 class StreamPagingTest {
@@ -53,5 +54,29 @@ class StreamPagingTest {
         val sample = ImageViewportMath.sampleSizeFor(8160, 6120, 512)
         assertEquals(16, sample)
         assertTrue(8160 / sample <= 512)
+    }
+
+    @Test
+    fun `window grows to reach a saved memory that sorts far down`() {
+        // Already inside the window with room for a page below: nothing to load.
+        assertEquals(60, StreamPaging.limitToInclude(position = 10, limit = 60))
+        // An old photo at position 500 of 1000: whole pages up to it plus some cards beneath.
+        val limit = StreamPaging.limitToInclude(position = 500, limit = 60)
+        assertEquals(540, limit)
+        assertTrue(500 + StreamPaging.PREFETCH_DISTANCE < limit)
+        // Never shrinks a window the user already scrolled open.
+        assertEquals(900, StreamPaging.limitToInclude(position = 500, limit = 900))
+        assertEquals(60, StreamPaging.limitToInclude(position = -1, limit = 60))
+    }
+
+    @Test
+    fun `saved memory scroll goes to the top or to its slot`() {
+        // Newest: always the very top, above the re-index banner, even when the card looks visible.
+        assertEquals(0, StreamPaging.scrollTargetForSaved(cardIndex = 0, leadingItems = 1, alreadyVisible = true))
+        // An older date lands lower: scroll to its slot, past the banner row.
+        assertEquals(43, StreamPaging.scrollTargetForSaved(cardIndex = 42, leadingItems = 1, alreadyVisible = false))
+        // Already fully on screen, or not in the Stream at all: leave the list alone.
+        assertNull(StreamPaging.scrollTargetForSaved(cardIndex = 3, leadingItems = 0, alreadyVisible = true))
+        assertNull(StreamPaging.scrollTargetForSaved(cardIndex = -1, leadingItems = 0, alreadyVisible = false))
     }
 }
