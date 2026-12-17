@@ -62,6 +62,7 @@ class RecipeScreenshotTest {
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.onNodeWithText("Vault").performClick()
+            composeRule.onNodeWithText("ALL TYPES").performClick()
             composeRule.onNodeWithText("RECIPES").performScrollTo().performClick()
             repeat(6) {
                 Thread.sleep(250)

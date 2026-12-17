@@ -46,6 +46,7 @@ for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tr
   relative dates up to four weeks (`TODAY 19:42`, `YESTERDAY 09:07`, `3D AGO`, `2W AGO`) then `YYYY-MM-DD`.
   Type codes: PHOTO, SCRN, RCPT, TCKT, COOK, DOC. Tickets get a notched stub, receipts the sawtooth edge. Recipes get two ring-binder holes in the left edge and other documents a folded top-right corner. A receipt reads its total off on the right (`€ 23,47`), store and date stay on the left.
 - Vault search mode key cycles `MIX` / `FTS` / `VEC`.
+- Vault dock: two filter keys read off the current pick (`ALL SPACES ▾`, `RECEIPTS · @HOME ▾`, yellow while a filter is set) and fold their chips out above the dock, one at a time; a `LIST` / `MAP` slide switch sits on the right of the same row.
 - On/off settings (app lock, record location, street names, map tiles) use `SlideSwitch`: a recessed track with a square knob that slides to the lit side, orange when on, with `ON` / `OFF` spelled out beside it.
 - A Vault search hit carries its rank inside the slot: five yellow score blocks under the `MEM` number (same place with or without a thumbnail) and lit or ghosted `FTS` / `VEC` / `PIX` words on the meta line. The list order is the rank, so there is no rank number.
 
@@ -61,4 +62,6 @@ and `03 DETAILS · SOURCE & INDEX` holding immutable source metadata and rebuild
 TYPE shows the chips to pick from, one of the two at a time. The action keys (`edit` orange, `open`, `+ cal` green,
 `copy`, compact `del` red) stay pinned under the scrolling sheet.
 
-Not yet redesigned: Local Engine sheet and Save to Kist sheet (they only inherit the palette and type).
+Local Engine opens as an index: one closed row per numbered section with its live value on the right
+(`02 ■ SEMANTIC SEARCH  EMBEDDINGGEMMA 2 ▾`, `08 ■ SECURITY  APP LOCK ON ▾`, `11 ■ ARCHIVE INDEX  5 MEM · V4 ▾`).
+Tapping a row opens that section and closes the one that was open (`EngineSection` / `LocalEngineIndex`).
