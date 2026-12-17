@@ -35,4 +35,5 @@ dependencies {
         exclude(group = "com.google.android.play")
         exclude(group = "com.google.android.gms")
     }
+    testImplementation(libs.junit4)
 }

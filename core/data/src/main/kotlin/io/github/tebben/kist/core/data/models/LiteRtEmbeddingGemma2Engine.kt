@@ -26,8 +26,14 @@ import com.google.ai.edge.litertlm.EmbeddingEngine as LiteRtEmbeddingEngine
  * "rode fiets" can find a photo of a red bike whose caption never says so. Text reads up to [MAX_INPUT_TOKENS]
  * tokens, so long notes and PDFs count further in.
  *
- * Tries the GPU backend first and falls back to CPU, like [LiteRtLmEngine]. Calls are serialized through
- * [engineMutex] so an unload never frees weights mid-call.
+ * Runs strictly on CPU (`Backend.CPU(CPU_THREADS)`) for both text and vision. In `litertlm-android` `0.19.1`,
+ * `ml_drift_gpu_accelerator` stores a single process-global raw pointer to `LiteRtEnvironment` that is
+ * overwritten by whichever GPU engine initializes last and never cleared or ref-counted on `close()`. Running
+ * both EmbeddingGemma 2 (`WARM`) and Gemma 4 (`HEAVY`, [LiteRtLmEngine]) on `Backend.GPU()` leaves that pointer
+ * dangling when one unloads (idle eviction or `onTrimMemory`), crashing the next `embedImage()` (or
+ * `describeImage()`) with `SIGSEGV` in `gpu_environment.cc`. Keeping EmbeddingGemma 2 on CPU makes Gemma 4 the
+ * sole LiteRT-LM GPU engine in the process and lets EmbeddingGemma 2 stay warm across Gemma 4 evictions.
+ * Calls are serialized through [engineMutex] so an unload never frees weights mid-call.
  */
 class LiteRtEmbeddingGemma2Engine(
     private val cacheDir: File,
@@ -47,7 +53,7 @@ class LiteRtEmbeddingGemma2Engine(
     override val isReady: Boolean
         get() = isLoaded
 
-    /** `GPU` or `CPU` once loaded, for logs. */
+    /** `"CPU"` once loaded, or `null` when unloaded; used for logs. */
     @Volatile
     var activeBackend: String? = null
         private set
@@ -63,11 +69,11 @@ class LiteRtEmbeddingGemma2Engine(
                 ?.maxByOrNull { it.length() }
                 ?: return@withLock false
             val startMs = System.currentTimeMillis()
-            val created = tryCreate(modelFile, gpu = true) ?: tryCreate(modelFile, gpu = false) ?: return@withLock false
-            engine = created.first
-            activeBackend = created.second
+            val created = tryCreate(modelFile) ?: return@withLock false
+            engine = created
+            activeBackend = BACKEND_LABEL_CPU
             isLoaded = true
-            Log.i(LOG_TAG, "EmbeddingGemma 2 loaded on ${created.second} in ${System.currentTimeMillis() - startMs} ms")
+            Log.i(LOG_TAG, "EmbeddingGemma 2 loaded on $BACKEND_LABEL_CPU in ${System.currentTimeMillis() - startMs} ms")
             true
         }
     }
@@ -120,30 +126,30 @@ class LiteRtEmbeddingGemma2Engine(
         }
     }
 
-    private fun tryCreate(modelFile: File, gpu: Boolean): Pair<LiteRtEmbeddingEngine, String>? {
-        val label = if (gpu) "GPU" else "CPU"
+    internal fun buildEngineConfig(modelFile: File): EmbeddingEngineConfig = EmbeddingEngineConfig(
+        modelPath = modelFile.absolutePath,
+        backend = Backend.CPU(CPU_THREADS),
+        visionBackend = Backend.CPU(CPU_THREADS),
+        // The text+vision bundle has no audio encoder; leave its backend unset.
+        audioBackend = null,
+        cacheDir = cacheDir.absolutePath,
+        maxInputLength = MAX_INPUT_TOKENS
+    )
+
+    private fun tryCreate(modelFile: File): LiteRtEmbeddingEngine? {
         cacheDir.mkdirs()
-        val backend = if (gpu) Backend.GPU() else Backend.CPU(CPU_THREADS)
-        val config = EmbeddingEngineConfig(
-            modelPath = modelFile.absolutePath,
-            backend = backend,
-            visionBackend = if (gpu) Backend.GPU() else Backend.CPU(CPU_THREADS),
-            // The text+vision bundle has no audio encoder; leave its backend unset.
-            audioBackend = null,
-            cacheDir = cacheDir.absolutePath,
-            maxInputLength = MAX_INPUT_TOKENS
-        )
+        val config = buildEngineConfig(modelFile)
         var candidate: LiteRtEmbeddingEngine? = null
         return try {
             candidate = LiteRtEmbeddingEngine(config)
             candidate.initialize()
-            candidate to label
+            candidate
         } catch (e: RuntimeException) {
-            Log.w(LOG_TAG, "EmbeddingGemma 2 $label init failed: ${e.message}")
+            Log.w(LOG_TAG, "EmbeddingGemma 2 $BACKEND_LABEL_CPU init failed: ${e.message}")
             runCatching { candidate?.close() }
             null
         } catch (_: OutOfMemoryError) {
-            Log.w(LOG_TAG, "EmbeddingGemma 2 $label init OOM")
+            Log.w(LOG_TAG, "EmbeddingGemma 2 $BACKEND_LABEL_CPU init OOM")
             runCatching { candidate?.close() }
             null
         }
@@ -159,7 +165,8 @@ class LiteRtEmbeddingGemma2Engine(
     companion object {
         private const val LOG_TAG = "Kist"
         private const val MODEL_EXTENSION = ".litertlm"
-        private const val CPU_THREADS = 4
+        private const val BACKEND_LABEL_CPU = "CPU"
+        internal const val CPU_THREADS = 4
 
         /** Full Matryoshka width; 768 floats are 3 KB per vector, about 30 MB at 10 000 memories. */
         const val DIMENSIONS = 768

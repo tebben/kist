@@ -50,7 +50,14 @@ Sources: [Google blog](https://blog.google/innovation-and-ai/technology/develope
 2. **Bundle.** `litert-community/embeddinggemma-2-text-vision-440m-litert-lm`, file
    `embeddinggemma-2-text-vision-440m.litertlm` (388 MB, CPU/GPU, int4/int8). The text+vision bundle leaves out the
    audio encoder Kist has no use for. No new dependency: `litertlm-android` 0.19.1 already has `EmbeddingEngine`.
-   GPU first, CPU fallback. Memory tier WARM.
+   Runs on LiteRT-LM CPU (`Backend.CPU(4)` for both text and vision). Memory tier WARM.
+   - **Amendment (2026-12-17):** Originally tried GPU first with CPU fallback. In `litertlm-android` `0.19.1`,
+     `ml_drift_gpu_accelerator` stores a single process-global raw pointer to `LiteRtEnvironment` that is
+     overwritten by whichever GPU engine initializes last and never cleared or ref-counted on `close()`. Running
+     both EmbeddingGemma 2 (`WARM`) and Gemma 4 (`HEAVY`) on `Backend.GPU()` left that pointer dangling after
+     Gemma 4 unloaded (2-minute idle eviction or `onTrimMemory`), crashing the next `embedImage()` call with
+     `SIGSEGV` in `gpu_environment.cc`. Running EmbeddingGemma 2 on CPU keeps Gemma 4 as the sole LiteRT-LM GPU
+     engine in the process and preserves `WARM` retention across Gemma 4 evictions.
 3. **Vectors per model & kind (schema v8).** `memory_vectors` is keyed `(memory_id, model_id, kind)` with `kind`
    `TEXT` or `IMAGE`. Existing fallback or legacy vectors never collide with EmbeddingGemma 2 vectors.
 4. **Photo vectors & calibrated filter.** Enrichment also embeds each image's pixels (JPEG, long side 1 024 px) into
