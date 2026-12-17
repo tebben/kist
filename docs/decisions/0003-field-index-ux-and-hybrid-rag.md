@@ -1,7 +1,7 @@
 # ADR 0003 — Field Index UX & Deterministic Hybrid RAG Harness
 
 - **Date:** 2026-12-16
-- **Status:** Accepted
+- **Status:** Accepted (UI refined by [ADR 0011](0011-ask-instrument-transcript.md) and [ADR 0012](0012-k01-instrument-redesign.md))
 
 ## Context
 

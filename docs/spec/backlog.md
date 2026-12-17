@@ -1,6 +1,6 @@
 # Kist Feature Backlog & Ideas
 
-Unscheduled feature ideas and UX improvements live here until prioritized and moved into [roadmap.md](roadmap.md).
+Unscheduled feature ideas and UX improvements live here until prioritized.
 Any item promoted to active implementation must preserve Kist's FOSS/offline invariants ([docs/rules/foss-and-offline-invariants.md](../rules/foss-and-offline-invariants.md)) and record an ADR in `docs/decisions/` before adding external dependencies.
 
 ---

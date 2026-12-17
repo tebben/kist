@@ -19,5 +19,5 @@ Kist must remain 100% functional offline and clean enough for F-Droid and de-Goo
 ## Mobile RAM & Thermal Discipline (Pixel 8 Pro · 12 GB RAM)
 
 - Never hold both a multi-gigabyte VLM and separate heavy OCR networks resident in RAM simultaneously unless explicitly configured.
-- `EmbeddingGemma 2` (~388 MB quantized, LiteRT-LM) may stay warm during active sessions; generative `LlmEngine` (`Gemma 4 E2B / E4B`) and `OcrEngine` (`PaddleOCR Mobile`) must be managed by `ModelLifecycleManager` with explicit `unload()` on memory pressure (`onTrimMemory`) or idle timeouts.
+- **Warm-tier models** — `EmbeddingGemma 2` (~388 MB quantized, LiteRT-LM) and `OcrEngine` (`PaddleOCR Mobile`, ~21,4 MB, ONNX Runtime, per ADR 0004 amendment) — may stay resident across queries and next to a loaded VLM, unloading via `ModelLifecycleManager` on `MemoryPressureLevel.CRITICAL`. **Heavy-tier models** — generative `LlmEngine` (`Gemma 4 E2B / E4B`) — are mutually exclusive and must unload on idle timeout and `BACKGROUND` / `MODERATE` / `CRITICAL` memory trim (`onTrimMemory`).
 - Capture (`raw_memories` insert + local image copy) must stay `< 100 ms` and **never** await LLM/VLM/OCR execution on the UI path.

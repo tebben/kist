@@ -1,7 +1,7 @@
 # ADR 0002 — Immutable Raw Storage vs. Re-indexable Derived Layer
 
 - **Date:** 2026-12-16
-- **Status:** Accepted
+- **Status:** Accepted (refined by [ADR 0008](0008-user-edit-overlay-and-deletion.md), [ADR 0013](0013-location-and-known-places.md), and [ADR 0016](0016-embeddinggemma-2-experimental-photo-search.md))
 
 ## Context
 

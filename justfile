@@ -17,6 +17,11 @@ test:
 lint:
     scripts/gradle.sh :core:data:lintDebug :app:lintDebug
 
+# Render JVM Compose screenshots into app/build/outputs/roborazzi/
+[group('develop')]
+screenshots:
+    scripts/gradle.sh :app:recordRoborazziDebug
+
 # Remove all build outputs
 [group('develop')]
 clean:
