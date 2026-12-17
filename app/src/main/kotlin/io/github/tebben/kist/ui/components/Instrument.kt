@@ -1,5 +1,9 @@
 package io.github.tebben.kist.ui.components
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -597,6 +601,55 @@ fun SectionHeader(number: String, title: String, led: Color, modifier: Modifier 
                 Text(text = tag, style = MaterialTheme.typography.labelSmall, color = colors.muted, maxLines = 1)
             }
         }
+    }
+}
+
+/**
+ * Hardware slide switch for an on/off setting: a recessed track with a square knob that slides to the lit
+ * side, and the state spelled out next to it. [canTurnOn] `false` still lets the user switch it off.
+ */
+@Composable
+fun SlideSwitch(
+    on: Boolean,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    canTurnOn: Boolean = true,
+    name: String? = null
+) {
+    val colors = LocalKistColors.current
+    val enabled = on || canTurnOn
+    val knobX by animateDpAsState(targetValue = if (on) 30.dp else 0.dp, label = "knob")
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .semantics { if (name != null) contentDescription = name }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 60.dp, height = 30.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.recessed)
+                .border(1.dp, if (on) colors.signal else colors.border, RoundedCornerShape(6.dp))
+                .padding(3.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = knobX)
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (on) colors.signal else if (enabled) colors.muted else colors.border)
+            )
+        }
+        Text(
+            text = if (on) "ON" else "OFF",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (on) colors.signal else colors.muted
+        )
     }
 }
 
