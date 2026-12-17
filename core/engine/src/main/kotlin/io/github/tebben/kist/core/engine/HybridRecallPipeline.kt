@@ -81,9 +81,13 @@ class HybridRecallPipeline(
             )
         }
 
-        val dateHints = computeDateHints(trimmed, today, candidates) +
+        val birthdayHints = computeDateHints(trimmed, today, candidates)
+        val dateHints = birthdayHints +
+            eventDateHints(trimmed, today, candidates) +
             spending?.let(SpendingAnalyzer::hintLines).orEmpty()
-        val prompt = GroundedPromptBuilder.buildPrompt(trimmed, today, candidates, dateHints, history)
+        // "Blof" in the question, "Blöf" in the records: search folds accents, a small model does not link them.
+        val promptQuestion = NameSpellingGuard.alignAccents(trimmed, nameSources(trimmed, candidates).drop(1))
+        val prompt = GroundedPromptBuilder.buildPrompt(promptQuestion, today, candidates, dateHints, history)
         if (!llmEngine.isWarm) {
             onProgress(AskProgress.LoadingModel(llmEngine.targetModelId))
             llmEngine.warmUp()
@@ -100,7 +104,7 @@ class HybridRecallPipeline(
             ""
         }
         val rawAnswer = generated.ifBlank {
-            spending?.let(SpendingAnalyzer::extractiveAnswer) ?: extractiveFallback(trimmed, candidates.first(), dateHints)
+            spending?.let(SpendingAnalyzer::extractiveAnswer) ?: extractiveFallback(trimmed, candidates.first(), birthdayHints)
         }
 
         val finalAnswer = candidates.firstOrNull()?.let { ensureCitationPresent(rawAnswer, it) } ?: rawAnswer.trim()
@@ -157,18 +161,40 @@ class HybridRecallPipeline(
         return hints
     }
 
+    /**
+     * For "when" questions, the dates named in the top records (a ticket's "Vr 18 sep 2026 16:30") next to
+     * their save date, so the model answers with the event date instead of the day the PDF was shared, or
+     * instead of saying it does not know.
+     */
+    private fun eventDateHints(
+        question: String,
+        today: LocalDate,
+        candidates: List<MemoryRecord>
+    ): List<String> {
+        if (!TimeQuestion.isAboutTime(question)) return emptyList()
+        return candidates.filter { it.derived.eventDates.isNotEmpty() }
+            .take(EVENT_HINT_RECORDS)
+            .map { rec ->
+                val dates = rec.derived.eventDates.take(GroundedPromptBuilder.MAX_DATES_PER_RECORD)
+                    .joinToString(", ") { GroundedPromptBuilder.describeDate(it, today) }
+                "[${rec.raw.code}] date named in the record: $dates; saved in Kist on ${rec.raw.capturedDate}"
+            }
+    }
+
     /** Text the user wrote or Kist read off the media; model summaries are left out, they may hold the misspelling. */
     private fun nameSources(question: String, candidates: List<MemoryRecord>): List<String?> =
         listOf(question) + candidates.flatMap { rec ->
             listOf(rec.raw.text, rec.raw.mediaName, PlaceLabels.display(rec), rec.derived.ocrText, rec.derived.structuredFacts)
         }
 
-    private fun extractiveFallback(question: String, top: MemoryRecord, dateHints: List<String>): String {
-        if (dateHints.isNotEmpty()) {
-            return "${top.raw.text} (${dateHints.first()}) [${top.raw.code}]"
+    private fun extractiveFallback(question: String, top: MemoryRecord, birthdayHints: List<String>): String {
+        if (birthdayHints.isNotEmpty()) {
+            return "${top.raw.text} (${birthdayHints.first()}) [${top.raw.code}]"
         }
         val detail = top.derived.summary?.takeIf { it.isNotBlank() } ?: top.raw.text
-        val date = if (TimeQuestion.shouldAddCaptureDate(question, detail)) " (${top.raw.capturedDate})" else ""
+        // A date the record names (the concert, the appointment) answers "when" better than the save date.
+        val eventOrSaved = top.derived.eventDates.firstOrNull()?.label ?: top.raw.capturedDate
+        val date = if (TimeQuestion.shouldAddCaptureDate(question, detail)) " ($eventOrSaved)" else ""
         return "$detail$date [${top.raw.code}]"
     }
 
@@ -182,5 +208,6 @@ class HybridRecallPipeline(
     private companion object {
         const val ANSWER_MAX_TOKENS = 256
         const val SPENDING_PROMPT_RECORDS = 3
+        const val EVENT_HINT_RECORDS = 3
     }
 }

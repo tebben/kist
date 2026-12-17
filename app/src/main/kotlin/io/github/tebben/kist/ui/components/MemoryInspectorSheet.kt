@@ -568,6 +568,40 @@ private fun SpecRow(key: String, value: String, valueMono: Boolean = true, value
     }
 }
 
+/**
+ * Read-off text in the details fold: the first [OCR_PREVIEW_LINES] lines with a `+N LINES` key, the whole
+ * text on tap. A ticket PDF's text layer runs to dozens of short lines, and a silent cut looked like lost text.
+ */
+@Composable
+private fun FullTextSpecRow(key: String, text: String) {
+    val colors = LocalKistColors.current
+    val lines = remember(text) { text.lines().map(String::trim).filter(String::isNotEmpty) }
+    var expanded by remember(text) { mutableStateOf(false) }
+    val hidden = lines.size - OCR_PREVIEW_LINES
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (hidden > 0) Modifier.clickable { expanded = !expanded } else Modifier),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        SpecRow(
+            key,
+            if (expanded) lines.joinToString("\n") else lines.take(OCR_PREVIEW_LINES).joinToString(" / "),
+            valueColor = colors.muted
+        )
+        if (hidden > 0) {
+            Text(
+                text = if (expanded) "▴ SHOW LESS" else "▾ +$hidden LINES",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ink,
+                modifier = Modifier.padding(start = 86.dp)
+            )
+        }
+    }
+}
+
+private const val OCR_PREVIEW_LINES = 8
+
 @Composable
 private fun EditTextCard(initialText: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
     val colors = LocalKistColors.current
@@ -682,12 +716,12 @@ private fun DetailsFoldCard(number: String, record: MemoryRecord, open: Boolean,
                         SpecRow("SUMMARY", MemoryMarkdown.toPlainText(it), valueMono = false)
                     }
                 }
+                if (record.derived.eventDates.isNotEmpty()) {
+                    SpecRow("DATES", record.derived.eventDates.joinToString(" · ") { it.label })
+                }
                 record.derived.ocrText?.takeIf { it.isNotBlank() }?.let { ocr ->
-                    SpecRow(
-                        "OCR",
-                        ocr.lines().filter(String::isNotBlank).take(8).joinToString(" / "),
-                        valueColor = colors.muted
-                    )
+                    // A file's text comes from its text layer, not OCR; both open in full on tap.
+                    FullTextSpecRow(if (record.raw.kind == MemoryKind.FILE) "TEXT" else "OCR", ocr)
                 }
                 SpecRow("PIPELINE", "v${record.derived.pipelineVersion} · ${record.derived.modelId}", valueColor = colors.muted)
             }
