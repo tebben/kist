@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.tebben.kist.ui.components.FieldNote
 import io.github.tebben.kist.ui.components.ActivityMeter
 import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.components.Led
@@ -128,11 +129,7 @@ fun ModelSpecCard(
             Text(model.details, style = MaterialTheme.typography.bodyMedium, color = colors.muted)
 
             if (!model.isRuntimeWired) {
-                Text(
-                    text = "WEIGHTS READY TO STAGE · ENGINE RUNNER COMING NEXT",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted
-                )
+                FieldNote("Weights are ready to stage. The engine runner comes next.")
             }
 
             model.verifiedSha256?.let { sha ->

@@ -73,7 +73,7 @@ internal val AnodizedGraphiteColors = KistColorTokens(
     card = Color(0xFF161618),
     recessed = Color(0xFF1F1F22),
     ink = Color(0xFFEDEBE6),
-    muted = Color(0xFF94949B),
+    muted = Color(0xFFA0A0A7),
     border = Color(0xFF2C2C31),
     signal = Color(0xFFFF5B1F),
     onSignal = Color(0xFF0C0C0D),
@@ -141,6 +141,13 @@ private val FieldIndexTypography = Typography(
         fontWeight = FontWeight.Normal,
         fontSize = 14.5.sp,
         lineHeight = 20.sp
+    ),
+    // Helper notes under a control: whole sentences, so sans and sentence case (never caps mono).
+    bodySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 18.sp
     ),
     labelMedium = TextStyle(
         fontFamily = GeistMono,

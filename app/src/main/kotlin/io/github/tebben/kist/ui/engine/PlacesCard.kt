@@ -29,6 +29,7 @@ import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.PlaceStats
 import io.github.tebben.kist.ui.map.MapBase
+import io.github.tebben.kist.ui.components.FieldNote
 import io.github.tebben.kist.ui.components.FieldDialogActions
 import io.github.tebben.kist.ui.components.FieldLabel
 import io.github.tebben.kist.ui.components.FieldTextAction
@@ -354,7 +355,8 @@ fun KnownPlaceForm(
             }
         }
     }
-    FieldLabel("RADIUS · MEMORIES WITHIN COUNT AS ${name.ifBlank { "THIS PLACE" }.uppercase()}")
+    FieldLabel("RADIUS")
+    FieldNote("Memories within this distance count as ${name.ifBlank { "this place" }}.")
     // Fixed grid of equal keys, so labels never touch the key edge or scroll out of view.
     RADIUS_STEPS.chunked(RADIUS_KEYS_PER_ROW).forEach { row ->
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

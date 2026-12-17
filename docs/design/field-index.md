@@ -12,7 +12,7 @@ Visual aesthetic inspired by Dieter Rams / Teenage Engineering pocket instrument
 | `card` | `#FAF9F6` | `#1B1D20` | Memory cards, answer evidence cards, engine cards |
 | `recessed` | `#E6E3DC` | `#25282D` | Capture composer, search field, tag chips |
 | `ink` | `#141413` | `#F2F0EB` | Primary headings & copy |
-| `muted` | `#62605A` | `#9699A0` | Monospace metadata, secondary labels |
+| `muted` | `#5C5A55` | `#A0A0A7` | Monospace metadata, secondary labels |
 | `border` | `#CCC8BE` | `#2F333A` | Uniform `1.dp` hairline borders |
 | `signal` | `#E84C1E` | `#FF5A2A` | Primary capture/send action, active tab, `[MEM·XXX]` stamps |
 | `onSignal` | `#FAF9F6` | `#121315` | Contrast foreground on `signal` |
