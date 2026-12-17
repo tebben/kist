@@ -65,7 +65,7 @@ import kotlinx.coroutines.delay
 import java.io.File
 
 /** Prototype switch for the sheet look; screenshot tests flip it to compare options. */
-internal enum class InspectorSheetStyle { CURRENT, DIM, RAISED, LID }
+internal enum class InspectorSheetStyle { CURRENT, DIM, RAISED, LID, PLAIN, SLIM }
 
 internal var inspectorSheetStyle: InspectorSheetStyle = InspectorSheetStyle.CURRENT
 
@@ -84,6 +84,25 @@ private fun Modifier.sheetTopEdge(color: Color): Modifier = drawBehind {
         lineTo(size.width - inset, size.height)
     }
     drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+}
+
+/** Plain lid: a recessed band with only the drag handle, a hairline under it. */
+@Composable
+private fun PlainLid(slim: Boolean) {
+    val colors = LocalKistColors.current
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (slim) 20.dp else 32.dp)
+                .background(colors.recessed),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.muted.copy(alpha = 0.7f)))
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
+        Spacer(Modifier.height(12.dp))
+    }
 }
 
 /** Option C header: a recessed lid band with a ribbed grip and a label, like the top plate of an instrument. */
@@ -192,6 +211,7 @@ fun MemoryInspectorSheet(
     ) {
       Column(Modifier.fillMaxWidth().background(container).sheetTopEdge(edge)) {
         if (style == InspectorSheetStyle.LID) InspectorLid(record)
+        else if (style == InspectorSheetStyle.PLAIN || style == InspectorSheetStyle.SLIM) PlainLid(slim = style == InspectorSheetStyle.SLIM)
         else if (style != InspectorSheetStyle.CURRENT) {
             Box(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 18.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.muted.copy(alpha = 0.7f)))
