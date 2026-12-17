@@ -86,6 +86,10 @@ object LlmEnrichmentPrompts {
         "SUMMARY: one factual sentence, max 25 words, about what the attachment shows or says, keep names, " +
             "numbers, dates and codes verbatim. The user's note is already saved, so do not repeat it"
 
+    /** The caption is shown above the summary, so a summary that rewords it is just a second copy. */
+    const val CAPTION_SAVED_RULE =
+        "The %s line is already saved. The summary must not reword it; add what it leaves out."
+
     const val PLAIN_SUMMARY_RULE =
         "SUMMARY: one factual sentence, max 25 words, keep names, numbers, dates and codes verbatim"
 
@@ -137,6 +141,7 @@ object LlmEnrichmentPrompts {
         input.structuredFacts?.takeIf { it.isNotBlank() }?.let { appendLine("Facts: $it") }
         appendLine()
         appendLine("Do not invent facts that are not in the memory.")
+        if (!caption.isNullOrBlank()) appendLine(CAPTION_SAVED_RULE.format(captionLabel(type)))
         append(SummaryLanguagePrompts.summaryInstruction(language))
     }
 
@@ -215,12 +220,13 @@ class MemoryLlmEnricher(
                 val retried = LlmEnrichmentParser.parseEnrichment(engine.generate(retryPrompt, maxTokens), allowedCodes)
                 if (retried.summary != null && !isWrongLanguage(retried.summary, language)) parsed = retried
             }
-            // Small models still echo the note now and then, sometimes translated; a summary that only
-            // restates it adds nothing.
+            // Small models still echo the note or reword the caption now and then, sometimes translated; a
+            // summary that only restates either adds nothing.
             val summary = parsed.summary?.let { restoreNames(it, input) }?.takeUnless {
                 LlmEnrichmentParser.restatesNote(it, note) ||
-                    LlmEnrichmentParser.restatesNote(it, caption) ||
-                    semanticEcho?.restates(it, note) == true
+                    AiSummaryText.paraphrases(it, caption) ||
+                    semanticEcho?.restates(it, note) == true ||
+                    semanticEcho?.restates(it, caption) == true
             }
             if (caption == null && summary == null && parsed.tags.isEmpty()) return null
 
