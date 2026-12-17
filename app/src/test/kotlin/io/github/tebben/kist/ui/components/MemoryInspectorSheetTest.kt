@@ -82,7 +82,11 @@ class MemoryInspectorSheetTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("SPACE").assertIsDisplayed()
-        composeRule.onNodeWithText("TYPE · AUTO").assertIsDisplayed()
+        composeRule.onNodeWithText("TYPE").assertIsDisplayed()
+        // The type chips sit behind the TYPE row.
+        composeRule.onNodeWithText("RECIPE").assertDoesNotExist()
+        composeRule.onNodeWithText("TYPE").performClick()
+        composeRule.waitForIdle()
         composeRule.onAllNodesWithText("NOTE").assertCountEquals(2)
         composeRule.onAllNodesWithText("NOTE")[1].assertIsDisplayed()
         composeRule.onNodeWithText("RECIPE").assertIsDisplayed()
@@ -94,7 +98,7 @@ class MemoryInspectorSheetTest {
         composeRule.onNodeWithText("SOURCE · IMMUTABLE").assertDoesNotExist()
         composeRule.onNodeWithText("PIPELINE").assertDoesNotExist()
 
-        composeRule.onNodeWithText("DETAILS · SOURCE & INDEX").performScrollTo().performClick()
+        composeRule.onNodeWithText("DETAILS").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("SOURCE · IMMUTABLE").performScrollTo().assertIsDisplayed()
@@ -195,11 +199,11 @@ class MemoryInspectorSheetTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("TYPE · SET BY YOU").assertIsDisplayed()
+        composeRule.onNodeWithText("SET BY YOU").assertIsDisplayed()
         composeRule.onNodeWithText("RESET").performScrollTo().performClick()
         assertEquals(null to false, lastSetType)
 
-        composeRule.onNodeWithText("copy").performScrollTo().performClick()
+        composeRule.onNodeWithText("copy").performClick()
         val clipboard = ApplicationProvider.getApplicationContext<Context>()
             .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals("Sunset at the pier", clipboard.primaryClip?.getItemAt(0)?.text?.toString())

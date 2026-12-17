@@ -71,7 +71,7 @@ class TicketScreenshotTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             shot("dark_00_stream_ticket_event")
             composeRule.onNodeWithText("Ijm live concert", substring = true).performClick()
-            composeRule.onNodeWithText("DETAILS · SOURCE & INDEX").performScrollTo().performClick()
+            composeRule.onNodeWithText("DETAILS").performScrollTo().performClick()
             composeRule.onNodeWithText("LINES", substring = true).performScrollTo()
             shot("dark_01_inspector_ticket_details")
             composeRule.onNodeWithText("LINES", substring = true).performClick()

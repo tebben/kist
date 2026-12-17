@@ -54,9 +54,10 @@ handle and a hairline under it. Light mode adds a 1.dp hairline outline along th
 dark mode has none (it looked harsh there).
 Spec-sheet layout: 40.sp slot number header with type, capture stamp and Space; hero image (`Fit` on recessed well for
 receipts, tickets and documents; `Crop` for photos) with a FULL RES tag; the memory text at 18.sp (plus distinct AI
-summary / OCR excerpt, place with MAP, and tags); action keys (`edit` orange, `open`, `+ cal` green, `copy`, compact
-`del` red); then numbered sections on hairlines (`01 SPACE`, single-select `02 TYPE` with `RESET`, optional
-`DATES · UPCOMING`, and collapsible `03 DETAILS · SOURCE & INDEX` holding immutable source metadata and rebuildable
-index fields).
+summary / OCR excerpt, place with MAP, and tag chips); then one hairline box of numbered spec rows that read off
+their value when closed (`01 SPACE ■ Inbox ▾`, `02 TYPE ■ Receipt` with `SET BY YOU` and `RESET`, optional `DATES`,
+and `03 DETAILS · SOURCE & INDEX` holding immutable source metadata and rebuildable index fields). Opening SPACE or
+TYPE shows the chips to pick from, one of the two at a time. The action keys (`edit` orange, `open`, `+ cal` green,
+`copy`, compact `del` red) stay pinned under the scrolling sheet.
 
 Not yet redesigned: Local Engine sheet and Save to Kist sheet (they only inherit the palette and type).
