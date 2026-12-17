@@ -44,9 +44,11 @@ for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tr
 - Vault search mode key cycles `MIX` / `FTS` / `VEC`.
 
 ## 6. Memory inspector
-Spec-sheet layout: 40.sp slot number header with type, capture stamp and Space; hero image with a FULL RES tag;
-the memory text at 18.sp; action keys (`edit` orange, `open`, `+ cal` green, `delete` red); then numbered
-sections on hairlines (01 SOURCE · IMMUTABLE, 02 INDEX · RE-INDEXABLE, 03 TYPE, 04 SPACE, 05 DATES) with
-key/value rows instead of boxed cards.
+Spec-sheet layout: 40.sp slot number header with type, capture stamp and Space; hero image (`Fit` on recessed well for
+receipts, tickets and documents; `Crop` for photos) with a FULL RES tag; the memory text at 18.sp (plus distinct AI
+summary / OCR excerpt, place with MAP, and tags); action keys (`edit` orange, `open`, `+ cal` green, `copy`, compact
+`del` red); then numbered sections on hairlines (`01 SPACE`, single-select `02 TYPE` with `RESET`, optional
+`DATES · UPCOMING`, and collapsible `03 DETAILS · SOURCE & INDEX` holding immutable source metadata and rebuildable
+index fields).
 
 Not yet redesigned: Local Engine sheet and Save to Kist sheet (they only inherit the palette and type).

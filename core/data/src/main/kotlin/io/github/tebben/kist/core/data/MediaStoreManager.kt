@@ -21,7 +21,10 @@ data class MediaAttachment(
 )
 
 /** Manages immutable user media inside app-private `filesDir/media/`. */
-class MediaStoreManager(private val context: Context) {
+class MediaStoreManager(
+    private val context: Context,
+    private val onMediaDeleted: ((File) -> Unit)? = null
+) {
 
     private val mediaDir: File
         get() = File(context.filesDir, MEDIA_DIR_NAME).apply { mkdirs() }
@@ -80,21 +83,26 @@ class MediaStoreManager(private val context: Context) {
         }
     }
 
-    fun resolveMediaFile(relPath: String?): File? {
+    /** Pure path resolution with no disk stat; safe to call during LazyColumn composition. */
+    fun mediaFileFor(relPath: String?): File? {
         if (relPath.isNullOrBlank()) return null
-        val file = File(context.filesDir, relPath)
-        return file.takeIf { it.exists() }
+        return File(context.filesDir, relPath)
     }
+
+    fun resolveMediaFile(relPath: String?): File? =
+        mediaFileFor(relPath)?.takeIf { it.exists() }
 
     /**
      * Deletes the vault copy at [relPath]; only called for an explicit user deletion of its memory.
      * Refuses paths that resolve outside `filesDir/media/`.
      */
     fun deleteMediaFile(relPath: String?): Boolean {
-        val file = resolveMediaFile(relPath) ?: return false
+        val file = mediaFileFor(relPath) ?: return false
         val root = mediaDir.canonicalFile
         if (file.canonicalFile.parentFile != root) return false
-        return file.delete()
+        val deleted = file.exists() && file.delete()
+        onMediaDeleted?.invoke(file)
+        return deleted
     }
 
     fun totalVaultBytes(): Long {
