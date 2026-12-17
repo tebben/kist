@@ -7,13 +7,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ADR 0016: EmbeddingGemma 2 prompts, clipping, and routing between two selectable embedding models. */
+/** ADR 0016: EmbeddingGemma 2 prompts, clipping, catalog entry, and image routing. */
 class EmbeddingGemma2Test {
 
     private class FakeEngine(
         override val modelId: String,
         override val dimensions: Int,
-        override val supportsImages: Boolean = false
+        override val supportsImages: Boolean = true
     ) : EmbeddingEngine {
         var ready = false
         var imageCalls = 0
@@ -28,7 +28,7 @@ class EmbeddingGemma2Test {
 
     @Test
     fun `prompts follow the version 2 task format and trim the text`() {
-        assertEquals("task: search query | text: rode fiets", EmbeddingGemma2Prompts.formatQuery("  rode fiets \n"))
+        assertEquals("task: search result | query: rode fiets", EmbeddingGemma2Prompts.formatQuery("  rode fiets \n"))
         assertEquals("task: search result | text: bonnetje AH", EmbeddingGemma2Prompts.formatDocument(" bonnetje AH "))
     }
 
@@ -41,43 +41,34 @@ class EmbeddingGemma2Test {
     }
 
     @Test
-    fun `the selected model serves calls and image support follows it`() = runBlocking {
-        val v1 = FakeEngine(ModelCatalog.EMBEDDING_GEMMA_ID, 256)
+    fun `delegating engine serves text and image embeddings when EmbeddingGemma 2 is available`() = runBlocking {
         val v2 = FakeEngine(ModelCatalog.EMBEDDING_GEMMA_2_ID, 768, supportsImages = true)
-        var selected = ModelCatalog.EMBEDDING_GEMMA_ID
-        val loaded = mutableListOf<String>()
+        var loadCalls = 0
         val engine = DelegatingEmbeddingEngine(
-            primaries = mapOf(v1.modelId to v1, v2.modelId to v2),
+            primary = v2,
             fallback = LocalHeuristicEmbeddingEngine(),
-            selectedPrimaryId = { selected },
-            ensurePrimaryLoaded = { id ->
-                loaded += id
-                (if (id == v1.modelId) v1 else v2).ready = true
+            ensurePrimaryLoaded = {
+                loadCalls++
+                v2.ready = true
                 true
             },
             isPrimaryAvailable = { true }
         )
 
-        assertFalse(engine.supportsImages)
-        assertNull(engine.embedImage("/photo.jpg"))
-        assertEquals(256, engine.embedQuery("fiets").size)
-
-        selected = ModelCatalog.EMBEDDING_GEMMA_2_ID
         assertEquals(ModelCatalog.EMBEDDING_GEMMA_2_ID, engine.indexModelId)
         assertTrue(engine.supportsImages)
         assertEquals(768, engine.embedQuery("fiets").size)
         assertEquals(768, engine.embedImage("/photo.jpg")!!.size)
         assertEquals(ModelCatalog.EMBEDDING_GEMMA_2_ID, engine.modelId)
-        assertEquals(listOf(v1.modelId, v2.modelId), loaded)
+        assertEquals(1, loadCalls)
     }
 
     @Test
-    fun `no image vector when the selected model cannot load`() = runBlocking {
+    fun `no image vector when EmbeddingGemma 2 cannot load`() = runBlocking {
         val v2 = FakeEngine(ModelCatalog.EMBEDDING_GEMMA_2_ID, 768, supportsImages = true)
         val engine = DelegatingEmbeddingEngine(
-            primaries = mapOf(v2.modelId to v2),
+            primary = v2,
             fallback = LocalHeuristicEmbeddingEngine(),
-            selectedPrimaryId = { v2.modelId },
             ensurePrimaryLoaded = { false },
             isPrimaryAvailable = { false }
         )
@@ -89,11 +80,12 @@ class EmbeddingGemma2Test {
     }
 
     @Test
-    fun `catalog lists EmbeddingGemma 2 as an experimental embedding model after the default`() {
+    fun `catalog lists EmbeddingGemma 2 as the sole recommended embedding model`() {
         val embedding = ModelCatalog.defaultModels.filter { it.role == io.github.tebben.kist.core.model.ModelRole.EMBEDDING }
-        assertEquals(listOf(ModelCatalog.EMBEDDING_GEMMA_ID, ModelCatalog.EMBEDDING_GEMMA_2_ID), embedding.map { it.id })
-        val v2 = embedding.last()
-        assertEquals("EXPERIMENTAL", v2.recommendationBadge)
+        assertEquals(listOf(ModelCatalog.EMBEDDING_GEMMA_2_ID), embedding.map { it.id })
+        val v2 = embedding.single()
+        assertEquals("RECOMMENDED", v2.recommendationBadge)
         assertTrue(v2.artifacts.single().downloadUrl.startsWith("https://huggingface.co/litert-community/"))
+        assertTrue("embeddinggemma-300m-q4" in ModelCatalog.retiredModelIds)
     }
 }

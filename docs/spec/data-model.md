@@ -94,7 +94,7 @@ CREATE TABLE memory_vectors (
     memory_id INTEGER NOT NULL REFERENCES raw_memories(id) ON DELETE CASCADE,
     model_id TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'TEXT', -- TEXT (the memory's words) or IMAGE (the photo's pixels)
-    dimensions INTEGER NOT NULL,    -- 256 for EmbeddingGemma 300M, 768 for EmbeddingGemma 2
+    dimensions INTEGER NOT NULL,    -- 768 for EmbeddingGemma 2, 256 for the keyword-hash fallback
     vector_blob BLOB NOT NULL,      -- little-endian IEEE 754 float32 array
     PRIMARY KEY (memory_id, model_id, kind)
 );

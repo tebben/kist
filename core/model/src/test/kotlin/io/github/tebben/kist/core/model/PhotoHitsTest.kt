@@ -10,14 +10,14 @@ class PhotoHitsTest {
 
     @Test
     fun `filter drops everything when even the best photo is weak`() {
-        assertTrue(PhotoHitFilter.keep(listOf(RankedHit(1, 0.08), RankedHit(2, 0.06))).isEmpty())
+        assertTrue(PhotoHitFilter.keep(listOf(RankedHit(1, 0.62), RankedHit(2, 0.58))).isEmpty())
     }
 
     @Test
     fun `filter keeps photos close to the best and caps the count`() {
-        val hits = listOf(RankedHit(1, 0.30), RankedHit(2, 0.27), RankedHit(3, 0.20), RankedHit(4, 0.29))
+        val hits = listOf(RankedHit(1, 0.80), RankedHit(2, 0.76), RankedHit(3, 0.70), RankedHit(4, 0.79))
         assertEquals(listOf(1L, 4L, 2L), PhotoHitFilter.keep(hits).map { it.memoryId })
-        val many = (1L..20L).map { RankedHit(it, 0.3) }
+        val many = (1L..20L).map { RankedHit(it, 0.78) }
         assertEquals(PhotoHitFilter.MAX_HITS, PhotoHitFilter.keep(many).size)
     }
 
@@ -26,14 +26,14 @@ class PhotoHitsTest {
         // Text cosines run higher than text-to-image ones; ranking by rank keeps the photo in play.
         val ranked = SearchRanking.rank(
             ftsIds = listOf(10L),
-            vectorHits = listOf(RankedHit(10L, 0.71), RankedHit(11L, 0.65)),
-            imageHits = listOf(RankedHit(20L, 0.24))
+            vectorHits = listOf(RankedHit(10L, 0.86), RankedHit(11L, 0.81)),
+            imageHits = listOf(RankedHit(20L, 0.74))
         )
         val ids = ranked.map { it.first }
         assertEquals(10L, ids.first())
         assertTrue(ids.indexOf(20L) < ids.indexOf(11L))
         val photo = ranked.first { it.first == 20L }.second
-        assertEquals(0.24, photo.photoScore!!, 1e-9)
+        assertEquals(0.74, photo.photoScore!!, 1e-9)
         assertNull(photo.semanticScore)
         assertNull(ranked.first { it.first == 10L }.second.photoScore)
     }

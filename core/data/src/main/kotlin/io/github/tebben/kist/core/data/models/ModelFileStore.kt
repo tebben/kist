@@ -87,6 +87,13 @@ class ModelFileStore(
         return dir.deleteRecursively()
     }
 
+    /** Removes on-disk directories of retired catalog models (e.g. EmbeddingGemma 300M after ADR 0016). */
+    fun cleanUpRetiredModels() {
+        for (modelId in ModelCatalog.retiredModelIds) {
+            deleteModel(modelId)
+        }
+    }
+
     override fun totalInstalledModelBytes(): Long {
         val root = File(context.filesDir, MODELS_DIR_NAME)
         if (!root.exists()) return 0L

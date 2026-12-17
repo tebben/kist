@@ -86,9 +86,12 @@ data class VectorCoverage(val textVectors: Int, val imageVectors: Int)
  * Picks the photo hits worth fusing (ADR 0016). Every image has *some* similarity to any query, so the top of the
  * list is only kept when it is above [minScore], and the rest only while they stay within [margin] of the best:
  * a query that matches one photo well does not drag in every photo that is vaguely close.
+ *
+ * Calibrated on Pixel hardware with EmbeddingGemma 2 (`task: search result | query: `): unrelated queries top out
+ * around ~0,61, wrong photos average ~0,60, and true photo matches average ~0,76.
  */
 object PhotoHitFilter {
-    const val MIN_SCORE = 0.10
+    const val MIN_SCORE = 0.66
     const val MARGIN = 0.06
     const val MAX_HITS = 8
 

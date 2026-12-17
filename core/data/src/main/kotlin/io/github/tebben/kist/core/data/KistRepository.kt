@@ -649,8 +649,7 @@ class KistRepository(
 
     /**
      * Fills in vectors the active embedding model is missing, from stored text and media, without re-running OCR or
-     * the LLM: after switching between EmbeddingGemma 300M and EmbeddingGemma 2 this takes minutes where
-     * **Re-index vault** takes hours. Vectors of the other model are kept, so switching back is free.
+     * the LLM: after installing or upgrading EmbeddingGemma 2 this takes minutes where **Re-index vault** takes hours.
      * [onProgress] gets (done, total). Returns how many memories got a new vector.
      */
     suspend fun updateSearchVectors(onProgress: (Int, Int) -> Unit = { _, _ -> }): Int = withContext(ioDispatcher) {

@@ -21,10 +21,10 @@ import java.io.File
 import com.google.ai.edge.litertlm.EmbeddingEngine as LiteRtEmbeddingEngine
 
 /**
- * Experimental [EmbeddingEngine] for EmbeddingGemma 2 (text + vision, ADR 0016) through the LiteRT-LM runtime Kist
- * already ships for Gemma 4. Text and photos land in one 768-dim space, so a query like "rode fiets" can find a
- * photo of a red bike whose caption never says so. Text reads up to [MAX_INPUT_TOKENS] tokens instead of the 512
- * of version 1, so long notes and PDFs count further in.
+ * On-device [EmbeddingEngine] + [ManagedModelRuntime] for EmbeddingGemma 2 (text + vision, ADR 0016) through the
+ * LiteRT-LM runtime Kist already ships for Gemma 4. Text and photos land in one 768-dim space, so a query like
+ * "rode fiets" can find a photo of a red bike whose caption never says so. Text reads up to [MAX_INPUT_TOKENS]
+ * tokens, so long notes and PDFs count further in.
  *
  * Tries the GPU backend first and falls back to CPU, like [LiteRtLmEngine]. Calls are serialized through
  * [engineMutex] so an unload never frees weights mid-call.

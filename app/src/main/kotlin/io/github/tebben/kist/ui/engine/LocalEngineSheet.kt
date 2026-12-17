@@ -92,11 +92,9 @@ fun LocalEngineSheet(
     onSelectSummaryLanguage: (SummaryLanguage) -> Unit = {},
     /** Encrypted backup (ADR 0014), drawn by the caller, which owns the file pickers and dialogs. */
     backupSection: (@Composable () -> Unit)? = null,
-    /** ADR 0016: embed-only pass for vectors the selected search model is missing; `null` progress when idle. */
+    /** ADR 0016: embed-only pass for vectors the search model is missing; `null` progress when idle. */
     vectorUpdateProgress: Pair<Int, Int>? = null,
-    onUpdateSearchVectors: () -> Unit = {},
-    /** Kist Dev search compare (ADR 0016), drawn under the search models; `null` in release. */
-    searchCompareSection: (@Composable () -> Unit)? = null
+    onUpdateSearchVectors: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     var pendingImportModelId by remember { mutableStateOf<String?>(null) }
@@ -179,7 +177,7 @@ fun LocalEngineSheet(
                         title = "SEMANTIC SEARCH",
                         requirementTag = "RECOMMENDED",
                         fallbackLabel = "BUILT-IN KEYWORD HASH",
-                        description = "Turns notes and queries into meaning vectors for hybrid Vault & Ask search.",
+                        description = "Turns notes, queries, and photos into meaning vectors for hybrid Vault & Ask search.",
                         roleModels = embeddingModels,
                         onDownload = onDownloadModel,
                         onImportFile = { id -> pendingImportModelId = id; safLauncher.launch(arrayOf("*/*")) },
@@ -189,16 +187,6 @@ fun LocalEngineSheet(
                         onUnload = onUnloadModel,
                         onDelete = onDeleteModel
                     )
-
-                    searchCompareSection?.let { section ->
-                        Text(
-                            text = "SEARCH COMPARE · KIST DEV",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.muted,
-                            fontWeight = FontWeight.Bold
-                        )
-                        section()
-                    }
 
                     ModelTaskGroup(
                         number = "03",
@@ -335,8 +323,7 @@ fun LocalEngineSheet(
                             )
                         }
                         Text(
-                            text = "Embeds only what the selected search model is missing, from stored text and photos. " +
-                                "No OCR or AI pass; the other model's vectors stay.",
+                            text = "Embeds only what the search model is missing, from stored text and photos, without re-running OCR or the AI pass.",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.muted
                         )
