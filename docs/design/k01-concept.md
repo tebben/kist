@@ -59,4 +59,6 @@ summary / OCR excerpt, place with MAP, and tags); action keys (`edit` orange, `o
 `DATES · UPCOMING`, and collapsible `03 DETAILS · SOURCE & INDEX` holding immutable source metadata and rebuildable
 index fields).
 
-Not yet redesigned: Local Engine sheet and Save to Kist sheet (they only inherit the palette and type).
+Local Engine opens as an index: one closed row per numbered section with its live value on the right
+(`02 ■ SEMANTIC SEARCH  EMBEDDINGGEMMA 2 ▾`, `08 ■ SECURITY  APP LOCK ON ▾`, `11 ■ ARCHIVE INDEX  5 MEM · V4 ▾`).
+Tapping a row opens that section and closes the one that was open (`EngineSection` / `LocalEngineIndex`).

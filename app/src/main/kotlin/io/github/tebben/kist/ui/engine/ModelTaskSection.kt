@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.model.LocalModelInfo
 import io.github.tebben.kist.core.model.ModelStatus
-import io.github.tebben.kist.ui.components.SectionHeader
 import io.github.tebben.kist.ui.theme.LocalKistColors
 
 /** Renders a task section header followed by every model card assigned to that role. */
@@ -43,26 +42,45 @@ fun ModelTaskGroup(
     onUnload: (String) -> Unit,
     onDelete: (String) -> Unit
 ) {
+    val colors = LocalKistColors.current
     val (statusSummary, statusActive) = taskStatusSummary(roleModels, fallbackLabel)
-    ModelTaskHeader(
+    EngineSection(
         number = number,
         title = title,
-        requirementTag = requirementTag,
-        statusSummary = statusSummary,
-        statusActive = statusActive,
-        description = description
-    )
-    roleModels.forEach { model ->
-        ModelSpecCard(
-            model = model,
-            onDownload = { onDownload(model.id) },
-            onImportFile = { onImportFile(model.id) },
-            onCancel = { onCancel(model.id) },
-            onSelect = { onSelect(model.id) },
-            onLoad = { onLoad(model.id) },
-            onUnload = { onUnload(model.id) },
-            onDelete = { onDelete(model.id) }
+        led = if (statusActive) colors.ledGreen else colors.muted,
+        value = taskIndexValue(roleModels),
+        valueColor = if (statusActive) colors.ledGreen else null
+    ) {
+        Text(text = description, style = MaterialTheme.typography.bodyMedium, color = colors.muted)
+        Text(
+            text = "$requirementTag · $statusSummary",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (statusActive) colors.ledGreen else colors.muted,
+            fontWeight = FontWeight.SemiBold
         )
+        roleModels.forEach { model ->
+            ModelSpecCard(
+                model = model,
+                onDownload = { onDownload(model.id) },
+                onImportFile = { onImportFile(model.id) },
+                onCancel = { onCancel(model.id) },
+                onSelect = { onSelect(model.id) },
+                onLoad = { onLoad(model.id) },
+                onUnload = { onUnload(model.id) },
+                onDelete = { onDelete(model.id) }
+            )
+        }
+    }
+}
+
+/** Short readout for the closed index row: the model in use, `DOWNLOADING`, or `FALLBACK`. */
+internal fun taskIndexValue(roleModels: List<LocalModelInfo>): String {
+    val selected = roleModels.firstOrNull { it.isSelectedForRole }
+        ?: roleModels.firstOrNull { it.status == ModelStatus.ACTIVE }
+    return when {
+        selected != null -> selected.displayName.uppercase()
+        roleModels.any { it.status == ModelStatus.DOWNLOADING } -> "DOWNLOADING"
+        else -> "FALLBACK"
     }
 }
 
@@ -83,47 +101,11 @@ fun taskStatusSummary(
     return "CURRENTLY: ${fallbackLabel.uppercase()}" to false
 }
 
-/** Section header explaining what a model task does, whether it is required, and what is currently active. */
-@Composable
-fun ModelTaskHeader(
-    number: String,
-    title: String,
-    requirementTag: String,
-    statusSummary: String,
-    statusActive: Boolean,
-    description: String,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalKistColors.current
-    Column(
-        modifier = modifier.fillMaxWidth().padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        SectionHeader(
-            number = number,
-            title = title,
-            led = if (statusActive) colors.ledGreen else colors.muted,
-            tag = requirementTag
-        )
-        Text(text = description, style = MaterialTheme.typography.bodyMedium, color = colors.muted)
-        Text(
-            text = statusSummary,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (statusActive) colors.ledGreen else colors.muted,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
-
 /** Built-in deterministic hybrid RRF + calendar math readout showing no rerank model download is needed. */
 @Composable
 fun BuiltInRankingCard(modifier: Modifier = Modifier) {
     val colors = LocalKistColors.current
-    Column(
-        modifier = modifier.fillMaxWidth().padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        SectionHeader(number = "05", title = "RANKING & DATE MATH", led = colors.ledGreen, tag = "BUILT-IN")
+    EngineSection(number = "05", title = "RANKING & DATE MATH", led = colors.ledGreen, value = "BUILT-IN", modifier = modifier) {
         Text(
             text = "Fuses keyword (FTS4) and vector results via RRF and computes exact dates and ages locally. " +
                 "No separate reranker model needed.",

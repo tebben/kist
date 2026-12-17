@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.engine
 
+import androidx.compose.runtime.CompositionLocalProvider
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,7 +55,6 @@ import io.github.tebben.kist.ui.components.DotMatrixText
 import io.github.tebben.kist.ui.components.HeaderStyle
 import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.components.Led
-import io.github.tebben.kist.ui.components.SectionHeader
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 
@@ -100,12 +100,17 @@ fun LocalEngineSheet(
     val colors = LocalKistColors.current
     var pendingImportModelId by remember { mutableStateOf<String?>(null) }
     var tokenExpanded by remember { mutableStateOf(false) }
+    // The sheet opens as an index of closed rows with live values; one section is open at a time.
+    val index = remember { EngineIndexState() }
 
     val hasAuthError = models.any {
         it.status == ModelStatus.ERROR && it.errorMessage?.contains("Hugging Face", ignoreCase = true) == true
     }
     LaunchedEffect(hasAuthError) {
-        if (hasAuthError) tokenExpanded = true
+        if (hasAuthError) {
+            tokenExpanded = true
+            index.open = "06"
+        }
     }
 
     val safLauncher = rememberLauncherForActivityResult(
@@ -149,13 +154,9 @@ fun LocalEngineSheet(
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .padding(start = KistSpacing.screenPad, end = KistSpacing.screenPad, top = 4.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SectionHeader(number = "01", title = "DISPLAY", led = colors.signal, tag = "HEADER STYLE")
-                    HeaderStyleSwitch(headerStyle, onSelectHeaderStyle)
-
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -169,6 +170,16 @@ fun LocalEngineSheet(
                             enabled = hasActiveHeavy,
                             onClick = onUnloadHeavyModels
                         )
+                    }
+
+                    CompositionLocalProvider(LocalEngineIndex provides index) {
+                    EngineSection(
+                        number = "01",
+                        title = "DISPLAY",
+                        led = colors.signal,
+                        value = if (headerStyle == HeaderStyle.STRIP) "STRIP" else "BIG DISPLAY"
+                    ) {
+                        HeaderStyleSwitch(headerStyle, onSelectHeaderStyle)
                     }
 
                     ModelTaskGroup(
@@ -221,34 +232,41 @@ fun LocalEngineSheet(
 
                     BuiltInRankingCard()
 
-                    SectionHeader(
+                    EngineSection(
                         number = "06",
                         title = "HUGGING FACE TOKEN",
                         led = if (hasHfToken) colors.ledGreen else colors.muted,
-                        tag = "GATED REPOS"
-                    )
-                    HuggingFaceTokenCard(
-                        expanded = tokenExpanded,
-                        hasToken = hasHfToken,
-                        onToggle = { tokenExpanded = !tokenExpanded },
-                        onSave = onSaveHfToken,
-                        onClear = onClearHfToken
-                    )
+                        value = if (hasHfToken) "SAVED" else "NONE"
+                    ) {
+                        HuggingFaceTokenCard(
+                            expanded = tokenExpanded,
+                            hasToken = hasHfToken,
+                            onToggle = { tokenExpanded = !tokenExpanded },
+                            onSave = onSaveHfToken,
+                            onClear = onClearHfToken
+                        )
+                    }
 
                     val queueBusy = enrichmentQueue.isEnrichingNow ||
                         enrichmentQueue.queueState == io.github.tebben.kist.core.engine.HeavyQueueState.RUNNING
-                    SectionHeader(
+                    EngineSection(
                         number = "07",
                         title = "ENRICHMENT QUEUE",
                         led = if (queueBusy) colors.signal else colors.muted,
-                        tag = "AI PASS"
-                    )
-                    EnrichmentQueueCard(
-                        state = enrichmentQueue,
-                        onSelectMode = onSelectEnrichmentMode,
-                        onEnrichPending = onEnrichPending
-                    )
-                    SummaryLanguageCard(language = summaryLanguage, onSelect = onSelectSummaryLanguage)
+                        value = when {
+                            queueBusy -> "RUNNING"
+                            enrichmentQueue.pendingAiCount > 0 -> "${enrichmentQueue.pendingAiCount} PENDING"
+                            else -> "IDLE"
+                        },
+                        valueColor = if (queueBusy) colors.signal else null
+                    ) {
+                        EnrichmentQueueCard(
+                            state = enrichmentQueue,
+                            onSelectMode = onSelectEnrichmentMode,
+                            onEnrichPending = onEnrichPending
+                        )
+                        SummaryLanguageCard(language = summaryLanguage, onSelect = onSelectSummaryLanguage)
+                    }
 
                     // 08 SECURITY: the caller draws its own section header so the LED can follow the lock state.
                     securitySection?.invoke()
@@ -259,90 +277,93 @@ fun LocalEngineSheet(
                     // 10 BACKUP (roadmap 4.2): drawn by the caller, after Places.
                     backupSection?.invoke()
 
-                    SectionHeader(
+                    EngineSection(
                         number = "%02d".format(8 + listOfNotNull(securitySection, placesSection, backupSection).size),
                         title = "ARCHIVE INDEX",
                         led = if (isReindexing) colors.signal else colors.ledGreen,
-                        tag = "V${stats.pipelineVersion}"
-                    )
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        MetricRow(label = "MEMORIES", value = "${stats.memoryCount}")
-                        MetricRow(label = "VAULT SIZE", value = EuropeanFormat.formatBytes(stats.totalSizeBytes))
-                        MetricRow(label = "MODELS ON DISK", value = EuropeanFormat.formatBytes(installedModelsBytes))
-                        MetricRow(
-                            label = "EMBEDDING",
-                            value = stats.activeEmbeddingModelId.ifBlank { "kist-local-hash-256d" }
-                        )
-                        if (stats.staleVectorCount > 0) {
+                        value = if (isReindexing) "RE-INDEXING" else "${stats.memoryCount} MEM · V${stats.pipelineVersion}",
+                        valueColor = if (isReindexing) colors.signal else null
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            MetricRow(label = "MEMORIES", value = "${stats.memoryCount}")
+                            MetricRow(label = "VAULT SIZE", value = EuropeanFormat.formatBytes(stats.totalSizeBytes))
+                            MetricRow(label = "MODELS ON DISK", value = EuropeanFormat.formatBytes(installedModelsBytes))
                             MetricRow(
-                                label = "INDEX SYNC",
-                                value = "${stats.staleVectorCount} / ${stats.memoryCount} NEED VECTORS",
-                                highlight = true
+                                label = "EMBEDDING",
+                                value = stats.activeEmbeddingModelId.ifBlank { "kist-local-hash-256d" }
                             )
+                            if (stats.staleVectorCount > 0) {
+                                MetricRow(
+                                    label = "INDEX SYNC",
+                                    value = "${stats.staleVectorCount} / ${stats.memoryCount} NEED VECTORS",
+                                    highlight = true
+                                )
+                            }
+                            val hasInstalledOcr = ocrModels.any {
+                                it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE
+                            }
+                            if (hasInstalledOcr && stats.pendingImageOcrCount > 0) {
+                                val plural = if (stats.pendingImageOcrCount == 1) "IMAGE" else "IMAGES"
+                                MetricRow(
+                                    label = "OCR SYNC",
+                                    value = "${stats.pendingImageOcrCount} $plural NEED OCR",
+                                    highlight = true
+                                )
+                            }
+                            val hasInstalledLlm = visionModels.any {
+                                it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE
+                            }
+                            if (hasInstalledLlm && stats.pendingLlmEnrichmentCount > 0) {
+                                MetricRow(
+                                    label = "AI SYNC",
+                                    value = "${stats.pendingLlmEnrichmentCount} / ${stats.memoryCount} NEED AI PASS",
+                                    highlight = true
+                                )
+                            }
+                            MetricRow(label = "PIPELINE", value = "V${stats.pipelineVersion} · FTS4 + ${stats.vectorDimensions}D")
                         }
-                        val hasInstalledOcr = ocrModels.any {
-                            it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE
-                        }
-                        if (hasInstalledOcr && stats.pendingImageOcrCount > 0) {
-                            val plural = if (stats.pendingImageOcrCount == 1) "IMAGE" else "IMAGES"
-                            MetricRow(
-                                label = "OCR SYNC",
-                                value = "${stats.pendingImageOcrCount} $plural NEED OCR",
-                                highlight = true
-                            )
-                        }
-                        val hasInstalledLlm = visionModels.any {
-                            it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE
-                        }
-                        if (hasInstalledLlm && stats.pendingLlmEnrichmentCount > 0) {
-                            MetricRow(
-                                label = "AI SYNC",
-                                value = "${stats.pendingLlmEnrichmentCount} / ${stats.memoryCount} NEED AI PASS",
-                                highlight = true
-                            )
-                        }
-                        MetricRow(label = "PIPELINE", value = "V${stats.pipelineVersion} · FTS4 + ${stats.vectorDimensions}D")
-                    }
 
-                    val updatingVectors = vectorUpdateProgress != null
-                    if (stats.staleVectorCount > 0 || updatingVectors) {
+                        val updatingVectors = vectorUpdateProgress != null
+                        if (stats.staleVectorCount > 0 || updatingVectors) {
+                            KeyCap(
+                                color = colors.signal,
+                                armed = false,
+                                enabled = !isReindexing && !updatingVectors,
+                                onClick = onUpdateSearchVectors,
+                                modifier = Modifier.fillMaxWidth().height(42.dp)
+                            ) { _ ->
+                                Text(
+                                    text = vectorUpdateProgress?.let { (done, total) -> "updating vectors… $done / $total" }
+                                        ?: "↻ update search vectors",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (updatingVectors) colors.muted else colors.signal,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "Embeds only what the search model is missing, from stored text and photos, without re-running OCR or the AI pass.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.muted
+                            )
+                        }
+                        if (isReindexing || updatingVectors) {
+                            ActivityMeter(busy = true, color = colors.signal)
+                        }
                         KeyCap(
                             color = colors.signal,
                             armed = false,
-                            enabled = !isReindexing && !updatingVectors,
-                            onClick = onUpdateSearchVectors,
+                            enabled = !isReindexing,
+                            onClick = onReindexVault,
                             modifier = Modifier.fillMaxWidth().height(42.dp)
                         ) { _ ->
                             Text(
-                                text = vectorUpdateProgress?.let { (done, total) -> "updating vectors… $done / $total" }
-                                    ?: "↻ update search vectors",
+                                text = if (isReindexing) "re-indexing…" else "↻ re-index vault",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (updatingVectors) colors.muted else colors.signal,
+                                color = if (isReindexing) colors.muted else colors.signal,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Text(
-                            text = "Embeds only what the search model is missing, from stored text and photos, without re-running OCR or the AI pass.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.muted
-                        )
                     }
-                    if (isReindexing || updatingVectors) {
-                        ActivityMeter(busy = true, color = colors.signal)
-                    }
-                    KeyCap(
-                        color = colors.signal,
-                        armed = false,
-                        enabled = !isReindexing,
-                        onClick = onReindexVault,
-                        modifier = Modifier.fillMaxWidth().height(42.dp)
-                    ) { _ ->
-                        Text(
-                            text = if (isReindexing) "re-indexing…" else "↻ re-index vault",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isReindexing) colors.muted else colors.signal,
-                            fontWeight = FontWeight.Bold
-                        )
                     }
                 }
             }
