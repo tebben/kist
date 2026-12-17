@@ -73,13 +73,17 @@ import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
 import io.github.tebben.kist.ui.components.rememberScrollToDismissConnection
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
+import androidx.compose.ui.text.style.TextAlign
+import io.github.tebben.kist.core.engine.ModelCatalog
+import io.github.tebben.kist.core.model.EuropeanFormat
 import java.io.File
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
 /**
- * Ask as an instrument transcript: each question is a right-aligned query slip (`YOU · HH:mm`), each reply
- * a full-width hairline panel from Kist with the grounded answer, its evidence rows and step timings. While
+ * Ask as an instrument transcript: each question is a right-aligned blue query slip (a time rule marks the start
+ * of a burst), each reply a full-width hairline panel with the grounded answer and one footer line: sources,
+ * model and time, and the save key. While
  * a question runs, the reply panel shows the live step timeline (search, model load, answer) inline.
  */
 @Composable
@@ -283,7 +287,9 @@ private fun Exchange(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            TurnLabel(text = listOfNotNull("YOU", time).joinToString(" · "), led = null)
+            // No "YOU" label: the blue slip on the right already says who is asking. The clock shows once
+            // per burst of questions, as a rule across the transcript.
+            if (time != null) TimeRule(time)
             Box(
                 modifier = Modifier
                     .widthIn(max = 320.dp)
@@ -304,11 +310,8 @@ private fun Exchange(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            TurnLabel(
-                text = "KIST · $replyLabel",
-                led = if (working) colors.signal else colors.ask,
-                blinking = working
-            )
+            // A finished reply names its model in the footer; only a reply in progress gets a label.
+            if (working) TurnLabel(text = "KIST · $replyLabel", led = colors.signal, blinking = true)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -319,6 +322,20 @@ private fun Exchange(
                 reply()
             }
         }
+    }
+}
+
+/** `19:21 ────────`: the time a burst of questions started, across the full width. */
+@Composable
+private fun TimeRule(time: String) {
+    val colors = LocalKistColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(text = time, style = MaterialTheme.typography.labelSmall, color = colors.muted)
+        HorizontalDivider(modifier = Modifier.weight(1f), thickness = 1.dp, color = colors.border)
     }
 }
 
@@ -402,44 +419,38 @@ private fun AnswerBody(
         }
     }
 
-    if (result.citations.isNotEmpty()) {
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
-        SourcesDrawer(
-            result = result,
-            onClickCitation = onClickCitation,
-            resolveMediaFile = resolveMediaFile,
-            loadSourceRecords = loadSourceRecords
-        )
-    }
-
     HorizontalDivider(thickness = 1.dp, color = colors.border)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.recessed)
-            .padding(horizontal = KistSpacing.cardPadH, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AskTimingFooter(steps, modifier = Modifier.weight(1f), lead = "Q%02d".format(index))
-        SaveKey(savedAs = savedAs, onSave = onSave)
-    }
+    ReplyFooter(
+        result = result,
+        steps = steps,
+        index = index,
+        savedAs = savedAs,
+        onSave = onSave,
+        onClickCitation = onClickCitation,
+        resolveMediaFile = resolveMediaFile,
+        loadSourceRecords = loadSourceRecords
+    )
 }
 
 /**
- * Closed by default: one `SOURCES MEM·011 012 013 +2 ▾` row. Open, it lists the cited memories as the same K.01 slots
- * Stream and Vault use (falling back to a compact row until the full memory has loaded).
+ * One footer line under an answer: `■ MEM·011 012 013 +2 ▾ … GEMMA 4 E2B · 3,3 s [+ SAVE]`. Tapping the source
+ * codes opens the drawer below it: the cited memories as the same K.01 slots Stream and Vault use (a compact row
+ * until the full memory has loaded), then the per-step timings (`Q01 · SEARCH 0,4 s · ANSWER 2,9 s`).
  */
 @Composable
-private fun SourcesDrawer(
+private fun ReplyFooter(
     result: AskResult,
+    steps: List<AskStep>,
+    index: Int,
+    savedAs: String?,
+    onSave: () -> Unit,
     onClickCitation: (Long) -> Unit,
     resolveMediaFile: (String?) -> File?,
-    loadSourceRecords: suspend (List<Long>) -> List<MemoryRecord>,
-    initiallyOpen: Boolean = false
+    loadSourceRecords: suspend (List<Long>) -> List<MemoryRecord>
 ) {
     val colors = LocalKistColors.current
-    var open by rememberSaveable(result.question, result.answer) { mutableStateOf(initiallyOpen) }
+    var open by rememberSaveable(result.question, result.answer) { mutableStateOf(false) }
+    val hasSources = result.citations.isNotEmpty()
     val ids = result.citations.map { it.memoryId }
     val records by produceState<Map<Long, MemoryRecord>>(emptyMap(), open, ids) {
         if (open) value = runCatching { loadSourceRecords(ids) }.getOrDefault(emptyList()).associateBy { it.raw.id }
@@ -447,39 +458,49 @@ private fun SourcesDrawer(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { open = !open }
-            .padding(horizontal = KistSpacing.cardPadH, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .background(colors.recessed)
+            .padding(start = 4.dp, end = KistSpacing.cardPadH),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(enabled = hasSources) { open = !open }
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            Box(Modifier.size(6.dp).clip(RoundedCornerShape(1.5.dp)).background(if (hasSources) colors.ask else colors.muted))
             Text(
-                text = if (result.citations.size == 1) "SOURCE" else "SOURCES",
+                text = if (hasSources) SourceCodes.summary(result.citations.map { it.memoryCode }) else "NO SOURCE",
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.muted,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = SourceCodes.summary(result.citations.map { it.memoryCode }),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.ask,
+                color = if (hasSources) colors.ask else colors.muted,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
+            if (hasSources) {
+                Text(
+                    text = if (open) "▴" else "▾",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.muted
+                )
+            }
         }
         Text(
-            text = if (open) "▴" else "▾",
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.muted
+            text = replySummary(result, steps),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
         )
+        SaveKey(savedAs = savedAs, onSave = onSave)
     }
     if (open) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             result.citations.forEach { cite ->
@@ -500,8 +521,20 @@ private fun SourcesDrawer(
                     )
                 }
             }
+            AskTimingFooter(
+                steps = steps,
+                lead = "Q%02d".format(index),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
         }
     }
+}
+
+/** `GEMMA 4 E2B · 3,3 s`, or `RECALL · 0,5 s` when no model wrote the answer: what answered, and how long it took. */
+private fun replySummary(result: AskResult, steps: List<AskStep>): String {
+    val name = if (ModelCatalog.findById(result.usedModelId) != null) modelName(result.usedModelId) else "RECALL"
+    val totalMs = steps.sumOf { it.durationMs ?: 0L }
+    return if (steps.isEmpty()) name else "$name · ${EuropeanFormat.formatSeconds(totalMs)}"
 }
 
 /** `MEM·011 012 013 +2`: the first code in full, then only the numbers, at most [MAX_CODES]. */
@@ -554,7 +587,7 @@ private fun ConversationBar(turns: Int, canReset: Boolean, onNewConversation: ()
             verticalAlignment = Alignment.CenterVertically
         ) {
             TurnLabel(
-                text = "CONVERSATION · %02d %s · FOLLOW-UPS ON".format(turns, if (turns == 1) "TURN" else "TURNS"),
+                text = "%02d %s".format(turns, if (turns == 1) "TURN" else "TURNS"),
                 led = colors.ask
             )
             Box(
