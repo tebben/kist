@@ -1,4 +1,4 @@
-# Data Model & SQLite Schema (`kist.db` · v8)
+# Data Model & SQLite Schema (`kist.db` · v9)
 
 Implemented in `core/data/.../KistDatabaseHelper.kt`.
 
@@ -78,7 +78,7 @@ CREATE TABLE derived_enrichments (
     space_user_locked INTEGER NOT NULL DEFAULT 0, -- 1 when manually assigned by user
     ocr_text TEXT,                  -- text read from media: image OCR, PDF text layer / page OCR, or .txt/.md content
     summary TEXT,
-    structured_facts TEXT,
+    structured_facts TEXT,          -- v9: receipts only (ReceiptFactExtractor: store · total · date · serials); NULL otherwise
     tags_json TEXT NOT NULL,        -- JSON array e.g. '["#screenshot"]'
     pipeline_version INTEGER NOT NULL,
     model_id TEXT NOT NULL,
@@ -140,3 +140,4 @@ CREATE TABLE chat_space_scopes (
 10. **Location** (ADR 0013): `memory_locations` is capture data and never rewritten. `memory_places` is derived and rebuilt by `KistRepository.resolvePlaces` (known place + offline town) and the opt-in `GeocodeWorker` (street names; only coordinates are sent). Inside a known place the place text is left out of the FTS row, the vector and model prompts. Migration to v6 parses the legacy `exif_location` text into `memory_locations`. Backups include all three tables like any other memory data.
 11. `memory_fts.memory_id` holds an integer in a column without type affinity, so deletes must bind it as a number (`deleteFtsRows`); a text-bound delete never matched.
 12. **Vectors per model** (ADR 0016, v8): search only reads the selected model's vectors; another model's rows stay until the memory is deleted. **Update search vectors** (`KistRepository.updateSearchVectors`) embeds what the selected model is missing from stored text and media without OCR or the LLM. A model that reads images (EmbeddingGemma 2) adds an `IMAGE` row per photo, fused into search as its own ranked list.
+13. **Facts are receipt-only** (v9): `structured_facts` holds what `ReceiptFactExtractor` parsed from a receipt's OCR (store, total, date, serials). Other memories leave it `NULL` (the v9 upgrade cleared the old note/OCR excerpts there and in `memory_fts`); Ask names those sources by their own text, summary or OCR.
