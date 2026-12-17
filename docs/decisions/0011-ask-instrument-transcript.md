@@ -41,3 +41,13 @@ Ask now remembers the active conversation, and only that one:
 - Answers show as plain text: inline `[MEM·XXX]` stamps are removed for display (the stored answer keeps them).
 - Under the answer, one closed row names the sources (`SOURCE MEM·002`, `SOURCES MEM·011 012 013 +2 ▾`). Tapping it opens the cited memories as the same K.01 slots Stream and Vault use.
 - The footer reads `Q01 · SEARCH 0,4 s · ANSWER 2,6 s` with the SAVE key in the right corner.
+
+## Amendment 2026-12-17: one footer line
+
+The reply panel stacked three bands (answer, `SOURCE` row, `Q01` timings + SAVE) and every turn carried a `YOU · HH:mm` and a `KIST · <MODEL>` label. That was a lot of small caps for little information, so:
+
+- Query slips carry no label. One `HH:mm` rule marks where a burst of questions starts.
+- The `KIST` label and its LED show only while a reply is being made (`KIST · WORKING`).
+- The reply panel ends in one footer line: cited `MEM` codes on the left (tap to open the slots), model and total time (`GEMMA 4 E2B · 3,3 s`, or `RECALL · 0,5 s` without a model) and the `+ SAVE` key on the right. The detailed line `Q01 · SEARCH 0,4 s · ANSWER 2,6 s` moved into the opened drawer.
+- The bar over the transcript reads `03 TURNS`.
+
