@@ -195,6 +195,9 @@ class KistDatabaseHelper(context: Context) :
             if (oldVersion < 8) {
                 rebuildVectorsPerModel(db)
             }
+            if (oldVersion < 9) {
+                clearNonReceiptFacts(db)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -322,6 +325,21 @@ class KistDatabaseHelper(context: Context) :
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_vectors_model_kind ON $name(model_id, kind)")
     }
 
+    /**
+     * v9: only receipts keep `structured_facts`. Every other memory held a cut-off copy of its note or OCR text plus a
+     * date, which repeated what the index already has in full; clear it in the table and in the FTS index.
+     */
+    private fun clearNonReceiptFacts(db: SQLiteDatabase) {
+        val nonReceipt = "(media_type IS NULL OR media_type != 'RECEIPT') AND structured_facts IS NOT NULL"
+        db.execSQL(
+            """
+            UPDATE $FTS_TABLE SET structured_facts = ''
+            WHERE docid IN (SELECT memory_id FROM derived_enrichments WHERE $nonReceipt)
+            """.trimIndent()
+        )
+        db.execSQL("UPDATE derived_enrichments SET structured_facts = NULL WHERE $nonReceipt")
+    }
+
     /** v8: moves the one-vector-per-memory rows into the per-model table as `TEXT` vectors. */
     private fun rebuildVectorsPerModel(db: SQLiteDatabase) {
         val staging = "${VECTOR_TABLE}_v8"
@@ -416,10 +434,10 @@ class KistDatabaseHelper(context: Context) :
 
         /** A restore swap is renames plus one open; anything waiting longer gives up with an exception. */
         private const val SWAP_WAIT_SECONDS = 60L
-        const val DATABASE_VERSION = 8
+        const val DATABASE_VERSION = 9
         const val FTS_TABLE = "memory_fts"
         const val VECTOR_TABLE = "memory_vectors"
-        const val PIPELINE_VERSION = 3
+        const val PIPELINE_VERSION = 4
 
         /** Version of the place-label rules in `memory_places`; bump to re-resolve every memory. */
         const val PLACE_PIPELINE_VERSION = 1

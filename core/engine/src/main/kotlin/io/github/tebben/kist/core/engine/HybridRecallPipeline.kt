@@ -145,7 +145,8 @@ class HybridRecallPipeline(
 
         val hints = mutableListOf<String>()
         for (rec in candidates) {
-            val combined = "${rec.raw.text} ${rec.derived.structuredFacts.orEmpty()}"
+            // The user's words plus what was read off the media; the capture date is not a birth date.
+            val combined = listOfNotNull(rec.raw.text, rec.derived.ocrText, rec.derived.structuredFacts).joinToString(" ")
             for (date in DateMath.extractIsoDates(combined)) {
                 if (!date.isAfter(today) && date.year < today.year - 1) {
                     val calc = DateMath.calculateNextBirthday(date, today)
