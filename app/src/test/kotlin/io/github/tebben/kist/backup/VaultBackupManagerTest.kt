@@ -247,6 +247,41 @@ class VaultBackupManagerTest {
         assertFalse(File(mediaDir, "KIST_from_backup.jpg").exists())
     }
 
+    /**
+     * A worker or screen asking for the database while restore has the live vault moved aside used to get a fresh,
+     * empty kist.db created at the live path. Now it waits and then reads the restored vault.
+     */
+    @Test
+    fun `database requests during a restore swap wait for the restored vault`() {
+        addMemory("from the backup")
+        val backup = export()
+        addMemory("only in the live vault")
+        val preview = runBlocking { manager.prepareRestore(ByteArrayInputStream(backup), passphrase, null) }
+
+        val seen = java.util.concurrent.LinkedBlockingQueue<Any>()
+        manager.beforePlacingForTest = {
+            val reader = Thread {
+                seen += runCatching { texts() }.getOrElse { it }
+            }.apply { start() }
+            // Without the hold, the reader would answer here with an empty, newly created vault.
+            reader.join(300)
+            assertTrue("read the vault mid-swap: $seen", seen.isEmpty())
+        }
+        runBlocking { manager.commitRestore(preview) }
+        manager.beforePlacingForTest = null
+
+        assertEquals(listOf("from the backup"), seen.poll(10, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals(listOf("from the backup"), texts())
+    }
+
+    @Test
+    fun `restore stops every worker that touches the vault`() {
+        assertEquals(
+            setOf("kist-enrichment-queue", "kist-heavy-enrichment", "kist-place-resolve", "kist-geocode-backfill", "kist-geocode-new"),
+            VaultBackupManager.VAULT_WORK_NAMES.toSet()
+        )
+    }
+
     @Test
     fun `completed swap leftovers are just deleted`() {
         addMemory("restored")
