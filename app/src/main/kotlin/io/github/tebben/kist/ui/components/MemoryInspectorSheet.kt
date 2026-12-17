@@ -39,7 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +67,49 @@ import io.github.tebben.kist.ui.PlaceMapOpener
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlinx.coroutines.delay
 import java.io.File
+
+private const val SHEET_SCRIM_ALPHA = 0.72f
+
+/** Lid band on top of the sheet: recessed tone with the drag handle, closed off by a hairline. */
+@Composable
+private fun SheetLid(line: Color) {
+    val colors = LocalKistColors.current
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier.fillMaxWidth().height(32.dp).background(colors.recessed),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                Modifier
+                    .width(32.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.muted.copy(alpha = 0.7f))
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+private val SHEET_CORNER = 28.dp // matches BottomSheetDefaults.ExpandedShape
+
+/** Hairline along the sheet's rounded top edge and down both sides, drawn over the lid band. */
+private fun Modifier.sheetEdge(color: Color): Modifier = drawWithContent {
+    drawContent()
+    val r = SHEET_CORNER.toPx()
+    val stroke = 1.dp.toPx()
+    val inset = stroke / 2
+    val path = Path().apply {
+        moveTo(inset, size.height)
+        lineTo(inset, r)
+        arcTo(Rect(inset, inset, inset + 2 * r, inset + 2 * r), 180f, 90f, false)
+        lineTo(size.width - inset - r, inset)
+        arcTo(Rect(size.width - inset - 2 * r, inset, size.width - inset, inset + 2 * r), 270f, 90f, false)
+        lineTo(size.width - inset, size.height)
+    }
+    drawPath(path, color, style = Stroke(stroke))
+}
 
 /**
  * Memory Inspector bottom sheet: content, place, tags, actions, Space & Type controls up front, and a
@@ -105,143 +153,152 @@ fun MemoryInspectorSheet(
 
     val upcoming = EventDate.upcoming(record.derived.eventDates, KistClock.today())
 
+    // The sheet shares the app's canvas tone, so a darker backdrop and a lid band set it apart instead of a
+    // fill colour of its own. Light mode also gets a hairline outline; in dark mode it looked harsh.
+    val lightTheme = colors.canvas.luminance() > 0.5f
+    val edge = if (lightTheme) colors.muted.copy(alpha = 0.5f) else colors.border
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.canvas,
-        contentColor = colors.ink
+        contentColor = colors.ink,
+        scrimColor = Color.Black.copy(alpha = SHEET_SCRIM_ALPHA),
+        dragHandle = null
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            InspectorHeader(record)
-            if (mediaFile != null && record.raw.kind != MemoryKind.FILE) {
-                val fitHero = record.mediaType in FIT_HERO_TYPES
-                Box {
-                    LocalMemoryThumbnail(
-                        file = mediaFile,
-                        maxSidePx = ThumbnailCache.INSPECTOR_MAX_SIDE_PX,
-                        contentScale = if (fitHero) ContentScale.Fit else ContentScale.Crop,
+        Column(Modifier.fillMaxWidth().then(if (lightTheme) Modifier.sheetEdge(edge) else Modifier)) {
+            SheetLid(edge)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                InspectorHeader(record)
+                if (mediaFile != null && record.raw.kind != MemoryKind.FILE) {
+                    val fitHero = record.mediaType in FIT_HERO_TYPES
+                    Box {
+                        LocalMemoryThumbnail(
+                            file = mediaFile,
+                            maxSidePx = ThumbnailCache.INSPECTOR_MAX_SIDE_PX,
+                            contentScale = if (fitHero) ContentScale.Fit else ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.recessed)
+                                .border(1.dp, colors.border, RoundedCornerShape(6.dp))
+                                .clickable(onClick = onOpenMedia)
+                        )
+                        Text(
+                            text = "FULL RES ↗",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.displayInk,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.display.copy(alpha = 0.8f))
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                if (mediaFile != null && record.raw.kind == MemoryKind.FILE) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(220.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(colors.recessed)
                             .border(1.dp, colors.border, RoundedCornerShape(6.dp))
                             .clickable(onClick = onOpenMedia)
-                    )
-                    Text(
-                        text = "FULL RES ↗",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.displayInk,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(8.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.display.copy(alpha = 0.8f))
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
-                }
-            }
-
-            if (mediaFile != null && record.raw.kind == MemoryKind.FILE) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(colors.recessed)
-                        .border(1.dp, colors.border, RoundedCornerShape(6.dp))
-                        .clickable(onClick = onOpenMedia)
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    FileGlyph(color = colors.ink, size = 30.dp)
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = record.raw.mediaName ?: mediaFile.name,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.ink,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "${record.raw.mediaExtension?.uppercase() ?: "FILE"} · ${formatKb(mediaFile.length())} · OPENS IN VIEWER APP",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.muted
-                        )
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        FileGlyph(color = colors.ink, size = 30.dp)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = record.raw.mediaName ?: mediaFile.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.ink,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${record.raw.mediaExtension?.uppercase() ?: "FILE"} · ${formatKb(mediaFile.length())} · OPENS IN VIEWER APP",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.muted
+                            )
+                        }
+                        Text("↗", style = MaterialTheme.typography.labelMedium, color = colors.ink, fontWeight = FontWeight.Bold)
                     }
-                    Text("↗", style = MaterialTheme.typography.labelMedium, color = colors.ink, fontWeight = FontWeight.Bold)
                 }
-            }
 
-            if (isEditing) {
-                EditTextCard(
-                    initialText = record.raw.text,
-                    onSave = { text ->
-                        isEditing = false
-                        onEditText(text)
-                    },
-                    onCancel = { isEditing = false }
-                )
-            } else {
-                InspectorBodyContent(
-                    record = record,
-                    onRevertEdit = { onEditText(record.raw.rawText) },
-                    onAddToCalendar = onAddToCalendar
-                )
-                InspectorActionBar(
-                    hasMedia = mediaFile != null,
-                    hasUpcoming = upcoming.isNotEmpty(),
-                    copied = copied,
-                    onEdit = { isEditing = true },
-                    onOpenMedia = onOpenMedia,
-                    onAddToCalendar = { onAddToCalendar(upcoming.first()) },
-                    onCopy = {
-                        copyTextToClipboard(context, inspectorCopyText(record))
-                        copied = true
-                    },
-                    onDelete = { confirmDelete = true }
-                )
-            }
+                if (isEditing) {
+                    EditTextCard(
+                        initialText = record.raw.text,
+                        onSave = { text ->
+                            isEditing = false
+                            onEditText(text)
+                        },
+                        onCancel = { isEditing = false }
+                    )
+                } else {
+                    InspectorBodyContent(
+                        record = record,
+                        onRevertEdit = { onEditText(record.raw.rawText) },
+                        onAddToCalendar = onAddToCalendar
+                    )
+                    InspectorActionBar(
+                        hasMedia = mediaFile != null,
+                        hasUpcoming = upcoming.isNotEmpty(),
+                        copied = copied,
+                        onEdit = { isEditing = true },
+                        onOpenMedia = onOpenMedia,
+                        onAddToCalendar = { onAddToCalendar(upcoming.first()) },
+                        onCopy = {
+                            copyTextToClipboard(context, inspectorCopyText(record))
+                            copied = true
+                        },
+                        onDelete = { confirmDelete = true }
+                    )
+                }
 
-            if (duplicates.isNotEmpty()) DuplicatesCard(duplicates, onOpenMemory)
+                if (duplicates.isNotEmpty()) DuplicatesCard(duplicates, onOpenMemory)
 
-            var sectionIndex = 1
-            fun nextNumber(): String = "%02d".format(sectionIndex++)
+                var sectionIndex = 1
+                fun nextNumber(): String = "%02d".format(sectionIndex++)
 
-            AssignSpaceCard(
-                number = nextNumber(),
-                record = record,
-                spaces = spaces,
-                onAssignSpace = onAssignSpace
-            )
-            if (MediaType.choicesFor(record.raw.kind).isNotEmpty()) {
-                MediaTypeCard(
+                AssignSpaceCard(
                     number = nextNumber(),
                     record = record,
-                    onSetMediaType = onSetMediaType
+                    spaces = spaces,
+                    onAssignSpace = onAssignSpace
                 )
-            }
-            if (upcoming.size > 1) {
-                UpcomingDatesCard(
+                if (MediaType.choicesFor(record.raw.kind).isNotEmpty()) {
+                    MediaTypeCard(
+                        number = nextNumber(),
+                        record = record,
+                        onSetMediaType = onSetMediaType
+                    )
+                }
+                if (upcoming.size > 1) {
+                    UpcomingDatesCard(
+                        number = nextNumber(),
+                        dates = upcoming,
+                        onAddToCalendar = onAddToCalendar
+                    )
+                }
+                DetailsFoldCard(
                     number = nextNumber(),
-                    dates = upcoming,
-                    onAddToCalendar = onAddToCalendar
+                    record = record,
+                    open = detailsOpen,
+                    onToggle = { detailsOpen = !detailsOpen }
                 )
             }
-            DetailsFoldCard(
-                number = nextNumber(),
-                record = record,
-                open = detailsOpen,
-                onToggle = { detailsOpen = !detailsOpen }
-            )
         }
     }
 
