@@ -1,4 +1,4 @@
-# Data Model & SQLite Schema (`kist.db` · v7)
+# Data Model & SQLite Schema (`kist.db` · v8)
 
 Implemented in `core/data/.../KistDatabaseHelper.kt`.
 
@@ -118,7 +118,7 @@ CREATE INDEX idx_raw_memories_captured ON raw_memories(captured_date DESC, captu
 CREATE INDEX idx_derived_status ON derived_enrichments(status);
 CREATE INDEX idx_derived_space ON derived_enrichments(space_id);
 
--- Future-ready per-chat space permissions (used when multi-chat scoping lands)
+-- Reserved (currently unused) per-chat space permissions table
 CREATE TABLE chat_space_scopes (
     chat_id TEXT NOT NULL,
     space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,

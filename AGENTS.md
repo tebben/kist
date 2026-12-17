@@ -8,24 +8,28 @@
 
 ## Build, Test & Verify Commands
 
-Gradle `8.14.3` / AGP `8.13.2` requires **JDK 21** (do not use system OpenJDK 27):
+Gradle `8.14.3` / AGP `8.13.2` requires **JDK 21** (do not use system OpenJDK 27). Convenience recipes live in [`justfile`](justfile) (`just test`, `just lint`, `just screenshots`, `just build`, `just deploy`, `just deploy-release`):
 
 ```bash
-# Unit & golden RAG recall eval tests (fast JVM)
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :core:model:test :core:engine:test
+# Pure JVM unit & golden RAG recall eval tests (fast)
+just test
+# or: JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :core:model:test :core:engine:test
+
+# Full unit, Robolectric/Compose screenshot tests & Android lint (matches CI)
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :core:model:test :core:engine:test :core:data:testDebugUnitTest :app:testDebugUnitTest :core:data:lintDebug :app:lintDebug
 
 # JVM screenshots of the main screens (no device/emulator needed) → app/build/outputs/roborazzi/*.png
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:recordRoborazziDebug
+just screenshots
+# or: JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:recordRoborazziDebug
 
-# CI (.github/workflows/ci.yml) runs on every PR and push to main: the tests above, lint, the debug APK,
-# and (PRs only) a screenshot compare against the base branch. Screenshot tests pin the wall clock via
+# CI (.github/workflows/ci.yml) runs the tests above, lint, and :app:assembleDebug on every PR and push to main.
+# .github/workflows/pr-title.yml validates Conventional Commit PR titles; .github/workflows/screenshots.yml runs
+# Roborazzi screenshot comparisons on demand (workflow_dispatch). Screenshot tests pin the wall clock via
 # KistClock in ScreenshotKistApplication; read time through KistClock, never LocalDate.now(), so renders stay repeatable.
 
-# Full debug APK build
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:assembleDebug
-
-# Install on Pixel 8 Pro
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+# Full debug APK build & install on Pixel 8 Pro
+just deploy
+# or: JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ---
@@ -35,7 +39,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - `core/model` — Pure Kotlin/JVM domain models, `DateMath`, `HybridRanker` (RRF + cosine), `EuropeanFormat`. **Zero Android SDK imports.**
 - `core/engine` — Pure Kotlin/JVM inference contracts (`LlmEngine`, `EmbeddingEngine`, `OcrEngine`, `ModelLifecycleManager`), `GroundedPromptBuilder`, `CitationParser`, `HybridRecallPipeline`, and deterministic test/fallback stubs. **Zero Android SDK imports.**
 - `core/data` — Android SQLite (`KistDatabaseHelper` + FTS4 + little-endian float BLOB vectors), `ExifContextReader`, `MediaStoreManager`, `KistRepository`, `EnrichmentWorker` / `HeavyEnrichmentWorker` + `EnrichmentQueue`, `MediaBitmapDecoder`.
-- `app` — Jetpack Compose **Field Index** UI, `KistContainer` manual DI, `MainActivity` (quick-capture widget deep links), `share/ShareReceiverActivity` (Share Sheet quick save, `ACTION_SEND` / `ACTION_SEND_MULTIPLE`), `widget/QuickCaptureWidgetProvider`.
+- `app` — Jetpack Compose **Field Index** UI, `KistContainer` manual DI, `MainActivity` (quick-capture widget deep links), `share/ShareReceiverActivity` (Share Sheet quick save, `ACTION_SEND` / `ACTION_SEND_MULTIPLE` / `ACTION_PROCESS_TEXT`), `widget/QuickCaptureWidgetProvider`.
 - `baselineprofile` — test-only Macrobenchmark module that records the release baseline profile on the phone (`just baseline-profile`); ships nothing.
 
 ---
@@ -46,7 +50,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 2. **Immutable Raw vs. Re-indexable Derived:** Never overwrite `raw_memories` or user edits during OCR/AI enrichment; derived tables (`derived_enrichments`, `memory_vectors`) carry `pipeline_version` and `model_id` and must stay safely rebuildable.
 3. **Minimal Dependencies:** Do not add Hilt/Dagger, Room/KSP, `material-icons-extended`, AppCompat, or XML Material unless backed by a new ADR in `docs/decisions/`.
 4. **Field Index UI & v1 Scope:** Uniform `1.dp` hairline borders (**no colored left-border stripes**), 3-key keybed (`Stream`, `Vault`, `Ask`) + K.01 display header with engine LED (`Local Engine` sheet), colour = function (ADR 0012), Ask transcript of query slips + reply panels (no rounded chat bubbles, ADR 0011), **no voice/microphone buttons**, **no cloud backup/sync UI** (the encrypted local file export of ADR 0014 is allowed), European/metric formats (`YYYY-MM-DD`, `HH:mm`, decimal comma).
-5. **Git Commit & Branch Prefixes:** Use Conventional Commits (`type(scope?): subject` with `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, `ci`, `perf`) and matching lowercase kebab-case branch prefixes (`feat/`, `fix/`, `docs/`, `refactor/`, `test/`, `chore/`). See [docs/rules/git-conventions.md](docs/rules/git-conventions.md).
+5. **Git Commit, PR Title & Branch Prefixes:** Use Conventional Commits (`type(scope?): subject` with `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, `ci`, `perf`, `revert`) and matching lowercase kebab-case branch prefixes (`feat/`, `fix/`, `docs/`, `refactor/`, `test/`, `chore/`). PR titles must also follow Conventional Commits (enforced in CI, squash-merged into `main`, read by `release-please`). See [docs/rules/git-conventions.md](docs/rules/git-conventions.md).
 
 ---
 
@@ -75,7 +79,6 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   - [docs/decisions/0015-memory-text-formatting.md](docs/decisions/0015-memory-text-formatting.md)
   - [docs/decisions/0016-embeddinggemma-2-experimental-photo-search.md](docs/decisions/0016-embeddinggemma-2-experimental-photo-search.md)
 - **Specs & Design:**
-  - [docs/spec/roadmap.md](docs/spec/roadmap.md) *(Active Milestones & Next Tasks)*
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)
   - [docs/spec/data-model.md](docs/spec/data-model.md)

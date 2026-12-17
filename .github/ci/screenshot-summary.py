@@ -27,7 +27,7 @@ if not changed and not added:
     lines.append(f"All {total} screenshots match the base branch.")
 else:
     lines.append(f"{len(changed)} changed and {len(added)} new out of {total}. "
-                 "Download the **screenshots** artifact: each `*_compare.png` shows base, diff and this PR side by side.")
+                 "Download the **screenshots** artifact: each `*_compare.png` shows base, diff and this branch side by side.")
     lines.append("")
     lines.append("| Screenshot | Result | Pixels changed |")
     lines.append("|---|---|---|")

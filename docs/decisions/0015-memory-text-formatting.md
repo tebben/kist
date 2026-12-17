@@ -1,4 +1,4 @@
-# ADR 0016 — Memory Text Formatting (Display-Time Markdown)
+# ADR 0015 — Memory Text Formatting (Display-Time Markdown)
 
 - **Date:** 2026-12-16
 - **Status:** Accepted

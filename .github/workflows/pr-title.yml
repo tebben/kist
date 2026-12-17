@@ -1,0 +1,47 @@
+name: PR Title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  pr-title:
+    name: PR title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Conventional Commit format
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          title = os.environ["PR_TITLE"]
+          pattern = re.compile(
+              r"^(feat|fix|docs|refactor|test|chore|build|ci|perf|revert)"
+              r"(\([a-z0-9-]+\))?!?: [^\s](?:.*[^.])?$"
+          )
+
+          errors = []
+          if len(title) > 72:
+              errors.append(f"Title is {len(title)} characters (maximum is 72).")
+          if not pattern.match(title):
+              errors.append(
+                  "Title must follow Conventional Commits "
+                  "(<type>(<optional-scope>): <summary>, no trailing period)."
+              )
+              errors.append(
+                  "Allowed types: feat, fix, docs, refactor, test, chore, build, ci, perf, revert."
+              )
+
+          if errors:
+              print(f"::error title=Invalid PR title::PR title {title!r} failed validation.")
+              for e in errors:
+                  print(e)
+              print("See docs/rules/git-conventions.md.")
+              sys.exit(1)
+
+          print(f"OK: {title}")
+          PY

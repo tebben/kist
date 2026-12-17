@@ -24,7 +24,7 @@ Every added library costs APK size, build time, and F-Droid audit surface. Follo
    - Use Kotlin stdlib, `java.time.*`, `android.database.sqlite.SQLiteOpenHelper`, and `org.json.JSONArray` rather than adding serialization, ORM, or wrapper libraries when simple structures suffice.
    - Use custom lightweight vector `Path` / Compose `Canvas` icons instead of adding `androidx.compose.material:material-icons-extended` (~30 MB dex bloat before shrinking).
 2. **No Heavy Codegen/DI Frameworks without an ADR:**
-   - Use explicit manual constructor injection in `KistContainer`. Do **not** add Hilt, Dagger, Koin, or KSP annotation processors for a 4-module solo app.
+   - Use explicit manual constructor injection in `KistContainer`. Do **not** add Hilt, Dagger, Koin, or KSP annotation processors for this 4-module solo app (plus the test-only `:baselineprofile` module).
    - Do **not** add `appcompat`, XML `com.google.android.material`, or `retrofit`/`okhttp` unless an explicit ADR justifies it.
 3. **New Dependency Gate:** Any new external dependency requires:
    - Verification that its license is F-Droid compatible (MIT, Apache 2.0, BSD, GPL/LGPL).

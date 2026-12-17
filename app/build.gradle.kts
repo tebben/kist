@@ -6,6 +6,23 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
+val appVersionName = providers
+    .fileContents(rootProject.layout.projectDirectory.file("version.txt"))
+    .asText
+    .get()
+    .trim()
+val appVersionCode = appVersionName
+    .substringBefore("-")
+    .split(".")
+    .also { parts ->
+        require(parts.size == 3 && parts.all { it.toIntOrNull() != null }) {
+            "Expected semver MAJOR.MINOR.PATCH in version.txt, got '$appVersionName'"
+        }
+    }
+    .let { (major, minor, patch) ->
+        major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt()
+    }
+
 android {
     namespace = "io.github.tebben.kist"
     compileSdk = 36
@@ -14,13 +31,13 @@ android {
         applicationId = "io.github.tebben.kist"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     buildTypes {
         // The debug build is a separate app ("Kist Dev", io.github.tebben.kist.debug) with its own data, so it
-        // installs next to the release build instead of replacing it. See README "Daily use while developing".
+        // installs next to the release build instead of replacing it. See README "Building & installing".
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-dev"

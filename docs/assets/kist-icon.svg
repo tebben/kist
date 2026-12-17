@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="72" height="72" role="img" aria-label="Kist icon">
+  <rect x="18.5" y="18.5" width="71" height="71" rx="15" fill="#18191C" stroke="#2F333A" stroke-width="1"/>
+  <g fill="#2A2D33">
+    <circle cx="47" cy="33" r="2.7"/>
+    <circle cx="54" cy="33" r="2.7"/>
+    <circle cx="61" cy="33" r="2.7"/>
+    <circle cx="47" cy="40" r="2.7"/>
+    <circle cx="54" cy="40" r="2.7"/>
+    <circle cx="68" cy="40" r="2.7"/>
+    <circle cx="47" cy="47" r="2.7"/>
+    <circle cx="61" cy="47" r="2.7"/>
+    <circle cx="68" cy="47" r="2.7"/>
+    <circle cx="54" cy="54" r="2.7"/>
+    <circle cx="61" cy="54" r="2.7"/>
+    <circle cx="68" cy="54" r="2.7"/>
+    <circle cx="47" cy="61" r="2.7"/>
+    <circle cx="61" cy="61" r="2.7"/>
+    <circle cx="68" cy="61" r="2.7"/>
+    <circle cx="47" cy="68" r="2.7"/>
+    <circle cx="54" cy="68" r="2.7"/>
+    <circle cx="68" cy="68" r="2.7"/>
+    <circle cx="47" cy="75" r="2.7"/>
+    <circle cx="54" cy="75" r="2.7"/>
+    <circle cx="61" cy="75" r="2.7"/>
+  </g>
+  <g fill="#FAF9F6">
+    <circle cx="40" cy="33" r="2.7"/>
+    <circle cx="68" cy="33" r="2.7"/>
+    <circle cx="40" cy="40" r="2.7"/>
+    <circle cx="61" cy="40" r="2.7"/>
+    <circle cx="40" cy="47" r="2.7"/>
+    <circle cx="54" cy="47" r="2.7"/>
+    <circle cx="40" cy="54" r="2.7"/>
+    <circle cx="47" cy="54" r="2.7"/>
+    <circle cx="40" cy="61" r="2.7"/>
+    <circle cx="54" cy="61" r="2.7"/>
+    <circle cx="40" cy="68" r="2.7"/>
+    <circle cx="61" cy="68" r="2.7"/>
+    <circle cx="40" cy="75" r="2.7"/>
+  </g>
+  <circle cx="68" cy="75" r="2.7" fill="#FF5A2A"/>
+</svg>

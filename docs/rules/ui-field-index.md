@@ -11,7 +11,7 @@ Full visual token table lives in [docs/design/field-index.md](../design/field-in
 5. **Navigation Structure:**
    - **3-Key Keybed ONLY:** `Stream`, `Vault`, `Ask`; the active key fills with its function colour.
    - **Display Header:** strip or panel (user setting) with the engine LED; tapping it opens the full-height **Local Engine** sheet; it shows the level meter while anything processes.
-   - **Ask Transcript (ADR 0011):** Right-aligned filled blue query slips (`YOU · HH:mm`) and full-width Kist reply panels (`KIST · <MODEL>` + status LED) holding grounded answer text with monospace `[MEM·XXX]` stamps, tappable evidence rows (`↗`), step timings, and the live step timeline while working. Never render WhatsApp-style rounded chat bubbles, avatars, or typing dots.
+   - **Ask Transcript (ADR 0011):** Right-aligned filled blue query slips (`YOU · HH:mm`) and full-width Kist reply panels (`KIST · <MODEL>` + status LED) holding plain-text grounded answers (inline `[MEM·XXX]` tokens stripped on display, retained in storage), a collapsed `SOURCE(S)` drawer row expanding into K.01 memory slots, a footer with `Q01`, step timings, and an orange `+ SAVE` key, a `+ NEW` bar for multi-turn transcripts (`ask_session.json`), and the live step timeline while working. Never render WhatsApp-style rounded chat bubbles, avatars, or typing dots.
 
 ## v1 Scope & Formatting Rules
 

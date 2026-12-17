@@ -1,7 +1,7 @@
 # ADR 0004 — Model Storage, RAM Lifecycle, & Verified Offline/HF Delivery
 
 - **Date:** 2026-12-16
-- **Status:** Accepted (amended 2026-12-16: PaddleOCR moved to the warm tier)
+- **Status:** Accepted (amended 2026-12-16: PaddleOCR moved to the warm tier; EmbeddingGemma 300M replaced by EmbeddingGemma 2 in [ADR 0016](0016-embeddinggemma-2-experimental-photo-search.md))
 
 ## Context
 

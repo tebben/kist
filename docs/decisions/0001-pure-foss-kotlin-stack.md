@@ -1,7 +1,7 @@
 # ADR 0001 — Pure FOSS Kotlin + Jetpack Compose Stack
 
 - **Date:** 2026-12-16
-- **Status:** Accepted
+- **Status:** Accepted (embedding model superseded by [ADR 0016](0016-embeddinggemma-2-experimental-photo-search.md))
 
 ## Context
 
