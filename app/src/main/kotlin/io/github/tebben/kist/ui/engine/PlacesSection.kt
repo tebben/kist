@@ -22,7 +22,6 @@ import io.github.tebben.kist.core.data.PlaceResolveWorker
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.PlaceStats
 import io.github.tebben.kist.location.DeviceLocator
-import io.github.tebben.kist.ui.components.SectionHeader
 import io.github.tebben.kist.ui.map.MapRenderer
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlinx.coroutines.Dispatchers
@@ -106,73 +105,75 @@ fun PlacesSection(container: KistContainer, onPlacesChanged: () -> Unit) {
         }
     }
 
-    SectionHeader(
+    EngineSection(
         number = "09",
         title = "PLACES",
         led = if (settings.recordCaptureLocation && hasPermission) colors.ledGreen else colors.muted,
-        tag = if (settings.geocoderEnabled) "TOWNS + STREETS" else "OFFLINE TOWNS"
-    )
-    PlacesCard(
-        state = PlacesUiState(
-            recordLocation = settings.recordCaptureLocation,
-            hasPermission = hasPermission,
-            canReadSharedPhotoLocation = canReadSharedPhotoLocation,
-            geocoderEnabled = settings.geocoderEnabled,
-            geocoderAvailable = container.geocoder.isAvailable,
-            stats = stats,
-            backfillRunning = backfill.running,
-            backfillDone = backfill.done,
-            backfillTotal = backfill.total,
-            knownPlaces = knownPlaces,
-            suggestion = suggestion,
-            offlinePlaceCount = offlineCount,
-            onlineTiles = mapSettings.onlineTiles,
-            savedAreaCount = offlineAreas.areaCount,
-            savedAreaBytes = offlineAreas.bytes,
-            locatedPoints = locatedPoints
-        ),
-        onSetOnlineTiles = { container.mapSettings.setOnlineTiles(it) },
-        onDeleteSavedAreas = { container.offlineAreas.deleteAll() },
-        onRequestMyLocation = { done ->
-            withPermission {
+        value = (if (settings.recordCaptureLocation && hasPermission) "GPS ON" else "GPS OFF") +
+            " · ${knownPlaces.size} KNOWN"
+    ) {
+        PlacesCard(
+            state = PlacesUiState(
+                recordLocation = settings.recordCaptureLocation,
+                hasPermission = hasPermission,
+                canReadSharedPhotoLocation = canReadSharedPhotoLocation,
+                geocoderEnabled = settings.geocoderEnabled,
+                geocoderAvailable = container.geocoder.isAvailable,
+                stats = stats,
+                backfillRunning = backfill.running,
+                backfillDone = backfill.done,
+                backfillTotal = backfill.total,
+                knownPlaces = knownPlaces,
+                suggestion = suggestion,
+                offlinePlaceCount = offlineCount,
+                onlineTiles = mapSettings.onlineTiles,
+                savedAreaCount = offlineAreas.areaCount,
+                savedAreaBytes = offlineAreas.bytes,
+                locatedPoints = locatedPoints
+            ),
+            onSetOnlineTiles = { container.mapSettings.setOnlineTiles(it) },
+            onDeleteSavedAreas = { container.offlineAreas.deleteAll() },
+            onRequestMyLocation = { done ->
+                withPermission {
+                    scope.launch {
+                        val fix = container.deviceLocator.currentLocation()
+                        if (fix == null) Toast.makeText(context, "No location fix. Is location on?", Toast.LENGTH_SHORT).show()
+                        done(fix?.let { it.latitude to it.longitude })
+                    }
+                }
+            },
+            onSetRecordLocation = { on ->
+                if (on) {
+                    withPermission { container.locationSettings.setRecordCaptureLocation(true) }
+                } else {
+                    container.locationSettings.setRecordCaptureLocation(false)
+                }
+            },
+            onAllowSharedPhotoLocation = { mediaLocationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) },
+            onSetGeocoder = { on ->
+                container.locationSettings.setGeocoderEnabled(on)
+                if (!on) GeocodeWorker.cancelBackfill(container.appContext)
+            },
+            onStartBackfill = { GeocodeWorker.enqueueBackfill(container.appContext) },
+            onCancelBackfill = { GeocodeWorker.cancelBackfill(container.appContext) },
+            onAddPlace = { name, lat, lon, radius ->
                 scope.launch {
-                    val fix = container.deviceLocator.currentLocation()
-                    if (fix == null) Toast.makeText(context, "No location fix. Is location on?", Toast.LENGTH_SHORT).show()
-                    done(fix?.let { it.latitude to it.longitude })
+                    container.repository.addKnownPlace(name, lat, lon, radius)
+                    rezone()
+                }
+            },
+            onUpdatePlace = { id, name, lat, lon, radius ->
+                scope.launch {
+                    container.repository.updateKnownPlace(id, name, radius, lat, lon)
+                    rezone()
+                }
+            },
+            onDeletePlace = { id ->
+                scope.launch {
+                    container.repository.deleteKnownPlace(id)
+                    rezone()
                 }
             }
-        },
-        onSetRecordLocation = { on ->
-            if (on) {
-                withPermission { container.locationSettings.setRecordCaptureLocation(true) }
-            } else {
-                container.locationSettings.setRecordCaptureLocation(false)
-            }
-        },
-        onAllowSharedPhotoLocation = { mediaLocationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) },
-        onSetGeocoder = { on ->
-            container.locationSettings.setGeocoderEnabled(on)
-            if (!on) GeocodeWorker.cancelBackfill(container.appContext)
-        },
-        onStartBackfill = { GeocodeWorker.enqueueBackfill(container.appContext) },
-        onCancelBackfill = { GeocodeWorker.cancelBackfill(container.appContext) },
-        onAddPlace = { name, lat, lon, radius ->
-            scope.launch {
-                container.repository.addKnownPlace(name, lat, lon, radius)
-                rezone()
-            }
-        },
-        onUpdatePlace = { id, name, lat, lon, radius ->
-            scope.launch {
-                container.repository.updateKnownPlace(id, name, radius, lat, lon)
-                rezone()
-            }
-        },
-        onDeletePlace = { id ->
-            scope.launch {
-                container.repository.deleteKnownPlace(id)
-                rezone()
-            }
-        }
-    )
+        )
+    }
 }
