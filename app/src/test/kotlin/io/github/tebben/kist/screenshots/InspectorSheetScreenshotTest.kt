@@ -13,8 +13,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.MainActivity
-import io.github.tebben.kist.ui.components.DetailsFoldStyle
-import io.github.tebben.kist.ui.components.detailsFoldStyle
+import io.github.tebben.kist.ui.components.InspectorSheetStyle
+import io.github.tebben.kist.ui.components.inspectorSheetStyle
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +25,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
-class InspectorDetailsScreenshotTest {
+class InspectorSheetScreenshotTest {
 
     @get:Rule
     val composeRule = createEmptyComposeRule()
@@ -43,26 +43,25 @@ class InspectorDetailsScreenshotTest {
     }
 
     private fun shot(name: String) {
-        composeRule.mainClock.advanceTimeBy(1_500)
+        repeat(8) {
+            Thread.sleep(250)
+            composeRule.mainClock.advanceTimeBy(500)
+        }
         composeRule.waitForIdle()
-        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/inspector-details/$name.png")
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/inspector-sheet/$name.png")
     }
 
     private fun render(prefix: String) {
         seed()
-        DetailsFoldStyle.entries.forEach { style ->
-            detailsFoldStyle = style
+        InspectorSheetStyle.entries.forEach { style ->
+            inspectorSheetStyle = style
             val tag = style.name.lowercase()
             ActivityScenario.launch(MainActivity::class.java).use {
                 composeRule.onNodeWithText("Lasagne van oma", substring = true).performClick()
-                composeRule.onAllNodesWithText("DETAILS", substring = true).onFirst().performScrollTo()
-                shot("${prefix}_${tag}_closed")
-                composeRule.onAllNodesWithText("DETAILS", substring = true).onFirst().performClick()
-                composeRule.onNodeWithText("PIPELINE").performScrollTo()
-                shot("${prefix}_${tag}_open")
+                shot("${prefix}_$tag")
             }
         }
-        detailsFoldStyle = DetailsFoldStyle.CURRENT
+        inspectorSheetStyle = InspectorSheetStyle.CURRENT
     }
 
     @Test

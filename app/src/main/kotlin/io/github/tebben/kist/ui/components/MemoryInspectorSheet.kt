@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +63,70 @@ import io.github.tebben.kist.ui.PlaceMapOpener
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlinx.coroutines.delay
 import java.io.File
+
+/** Prototype switch for the sheet look; screenshot tests flip it to compare options. */
+internal enum class InspectorSheetStyle { CURRENT, DIM, RAISED, LID }
+
+internal var inspectorSheetStyle: InspectorSheetStyle = InspectorSheetStyle.CURRENT
+
+/** Draws a hairline along the sheet's rounded top edge and down both sides. */
+private fun Modifier.sheetTopEdge(color: Color): Modifier = drawBehind {
+    if (color.alpha == 0f) return@drawBehind
+    val r = 28.dp.toPx()
+    val stroke = 1.dp.toPx()
+    val inset = stroke / 2
+    val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(inset, size.height)
+        lineTo(inset, r)
+        arcTo(androidx.compose.ui.geometry.Rect(inset, inset, inset + 2 * r, inset + 2 * r), 180f, 90f, false)
+        lineTo(size.width - inset - r, inset)
+        arcTo(androidx.compose.ui.geometry.Rect(size.width - inset - 2 * r, inset, size.width - inset, inset + 2 * r), 270f, 90f, false)
+        lineTo(size.width - inset, size.height)
+    }
+    drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+}
+
+/** Option C header: a recessed lid band with a ribbed grip and a label, like the top plate of an instrument. */
+@Composable
+private fun InspectorLid(record: MemoryRecord) {
+    val colors = LocalKistColors.current
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.recessed)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Row(
+                modifier = Modifier.align(Alignment.CenterStart),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Led(color = colors.ledGreen, size = 5.dp)
+                Text(
+                    text = "INSPECT · ${record.raw.code}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.ink,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                repeat(3) { Box(Modifier.width(28.dp).height(1.dp).background(colors.muted)) }
+            }
+            Text(
+                text = "▾ CLOSE",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
+        Spacer(Modifier.height(12.dp))
+    }
+}
 
 /**
  * Memory Inspector bottom sheet: content, place, tags, actions, Space & Type controls up front, and a
@@ -105,12 +170,33 @@ fun MemoryInspectorSheet(
 
     val upcoming = EventDate.upcoming(record.derived.eventDates, KistClock.today())
 
+    val style = inspectorSheetStyle
+    val container = if (style == InspectorSheetStyle.RAISED) colors.card else colors.canvas
+    val edge = when (style) {
+        InspectorSheetStyle.CURRENT -> Color.Transparent
+        InspectorSheetStyle.DIM -> colors.border
+        else -> colors.muted.copy(alpha = 0.6f)
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = colors.canvas,
-        contentColor = colors.ink
+        containerColor = container,
+        contentColor = colors.ink,
+        scrimColor = when (style) {
+            InspectorSheetStyle.CURRENT -> androidx.compose.material3.BottomSheetDefaults.ScrimColor
+            else -> Color.Black.copy(alpha = 0.72f)
+        },
+        dragHandle = if (style == InspectorSheetStyle.CURRENT) {
+            { androidx.compose.material3.BottomSheetDefaults.DragHandle() }
+        } else null
     ) {
+      Column(Modifier.fillMaxWidth().background(container).sheetTopEdge(edge)) {
+        if (style == InspectorSheetStyle.LID) InspectorLid(record)
+        else if (style != InspectorSheetStyle.CURRENT) {
+            Box(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 18.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.muted.copy(alpha = 0.7f)))
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -243,6 +329,7 @@ fun MemoryInspectorSheet(
                 onToggle = { detailsOpen = !detailsOpen }
             )
         }
+      }
     }
 
     if (confirmDelete) {
