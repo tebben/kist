@@ -66,4 +66,36 @@ class SpaceClassifierTest {
         )
         assertEquals(DefaultSpaces.Inbox.id, picked)
     }
+
+    @Test
+    fun `uses higher cosine threshold for EmbeddingGemma 2 so unrelated notes still fall back to inbox`() = runBlocking {
+        val eg2Fake = object : EmbeddingEngine {
+            override val modelId: String = ModelCatalog.EMBEDDING_GEMMA_2_ID
+            override val dimensions: Int = 2
+            override val isReady: Boolean = true
+            override suspend fun embedDocument(text: String): FloatArray = when {
+                "Cycling" in text -> floatArrayOf(1f, 0f)
+                "bike" in text -> floatArrayOf(0.74f, 0.6726f) // cos = 0,74 -> above 0,65
+                else -> floatArrayOf(0.60f, 0.80f) // cos = 0,60 -> below 0,65 (typical EG2 unrelated floor)
+            }
+            override suspend fun embedQuery(query: String): FloatArray = embedDocument(query)
+        }
+        val cyclingSpace = Space(
+            id = 10L,
+            code = "CYCLING",
+            name = "Cycling",
+            description = "Bikes and routes",
+            colorHex = 0xFFE84C1EL
+        )
+        val eg2Classifier = EmbeddingSpaceClassifier(eg2Fake)
+
+        assertEquals(
+            10L,
+            eg2Classifier.classifySpaceId("New bike chain", null, listOf(DefaultSpaces.Inbox, cyclingSpace), DefaultSpaces.Inbox.id)
+        )
+        assertEquals(
+            DefaultSpaces.Inbox.id,
+            eg2Classifier.classifySpaceId("Renew passport", null, listOf(DefaultSpaces.Inbox, cyclingSpace), DefaultSpaces.Inbox.id)
+        )
+    }
 }

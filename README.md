@@ -37,7 +37,7 @@ docs/           ADRs (decisions/), living specs (spec/), rules/, Field Index des
 - **UI & Language:** Kotlin + Jetpack Compose (`minSdk 29`, `targetSdk 36`)
 - **Local Inference Roadmap:**
   - **LLM & Vision:** Gemma 4 E2B / E4B via **LiteRT-LM** (Apache 2.0)
-  - **Embeddings:** EmbeddingGemma 300M (multilingual, Matryoshka 256-dim)
+  - **Embeddings:** EmbeddingGemma 2 via **LiteRT-LM** (Apache 2.0, multilingual text + photo search, 768-dim, 4 096-token window)
   - **Receipt OCR:** PaddleOCR Mobile via ONNX Runtime / NCNN (Apache 2.0)
   - **Milestone 1 (Current Scaffold):** Deterministic local fallback engines (`StubEngines`) + complete hybrid FTS4/vector/DateMath pipeline + Field Index UI.
 

@@ -91,7 +91,10 @@ fun LocalEngineSheet(
     summaryLanguage: SummaryLanguage = SummaryLanguage.DEFAULT,
     onSelectSummaryLanguage: (SummaryLanguage) -> Unit = {},
     /** Encrypted backup (ADR 0014), drawn by the caller, which owns the file pickers and dialogs. */
-    backupSection: (@Composable () -> Unit)? = null
+    backupSection: (@Composable () -> Unit)? = null,
+    /** ADR 0016: embed-only pass for vectors the search model is missing; `null` progress when idle. */
+    vectorUpdateProgress: Pair<Int, Int>? = null,
+    onUpdateSearchVectors: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     var pendingImportModelId by remember { mutableStateOf<String?>(null) }
@@ -174,7 +177,7 @@ fun LocalEngineSheet(
                         title = "SEMANTIC SEARCH",
                         requirementTag = "RECOMMENDED",
                         fallbackLabel = "BUILT-IN KEYWORD HASH",
-                        description = "Turns notes and queries into meaning vectors for hybrid Vault & Ask search.",
+                        description = "Turns notes, queries, and photos into meaning vectors for hybrid Vault & Ask search.",
                         roleModels = embeddingModels,
                         onDownload = onDownloadModel,
                         onImportFile = { id -> pendingImportModelId = id; safLauncher.launch(arrayOf("*/*")) },
@@ -274,7 +277,7 @@ fun LocalEngineSheet(
                         if (stats.staleVectorCount > 0) {
                             MetricRow(
                                 label = "INDEX SYNC",
-                                value = "${stats.staleVectorCount} / ${stats.memoryCount} NEED RE-INDEX",
+                                value = "${stats.staleVectorCount} / ${stats.memoryCount} NEED VECTORS",
                                 highlight = true
                             )
                         }
@@ -302,7 +305,30 @@ fun LocalEngineSheet(
                         MetricRow(label = "PIPELINE", value = "V${stats.pipelineVersion} · FTS4 + ${stats.vectorDimensions}D")
                     }
 
-                    if (isReindexing) {
+                    val updatingVectors = vectorUpdateProgress != null
+                    if (stats.staleVectorCount > 0 || updatingVectors) {
+                        KeyCap(
+                            color = colors.signal,
+                            armed = false,
+                            enabled = !isReindexing && !updatingVectors,
+                            onClick = onUpdateSearchVectors,
+                            modifier = Modifier.fillMaxWidth().height(42.dp)
+                        ) { _ ->
+                            Text(
+                                text = vectorUpdateProgress?.let { (done, total) -> "updating vectors… $done / $total" }
+                                    ?: "↻ update search vectors",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (updatingVectors) colors.muted else colors.signal,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = "Embeds only what the search model is missing, from stored text and photos, without re-running OCR or the AI pass.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted
+                        )
+                    }
+                    if (isReindexing || updatingVectors) {
                         ActivityMeter(busy = true, color = colors.signal)
                     }
                     KeyCap(

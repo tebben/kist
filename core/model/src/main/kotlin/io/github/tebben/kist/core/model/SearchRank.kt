@@ -8,12 +8,14 @@ package io.github.tebben.kist.core.model
  *   keyword (FTS) and meaning (vector) lists; a hit found by only one of them tops out at `0.5`.
  * @property keywordMatch the memory matched the query words in the FTS index.
  * @property semanticScore cosine similarity from the vector index, or `null` when it was not a vector hit.
+ * @property photoScore query-to-image similarity when the photo itself matched (ADR 0016), else `null`.
  */
 data class SearchRank(
     val position: Int,
     val relevance: Double,
     val keywordMatch: Boolean,
-    val semanticScore: Double?
+    val semanticScore: Double?,
+    val photoScore: Double? = null
 )
 
 object SearchRanking {
@@ -27,22 +29,29 @@ object SearchRanking {
     fun rank(
         ftsIds: List<Long>,
         vectorHits: List<RankedHit>,
-        k: Int = 60
+        k: Int = 60,
+        /** Photo matches from a multimodal embedder; a third fused list, see [HybridRanker.fuseReciprocalRank]. */
+        imageHits: List<RankedHit> = emptyList()
     ): List<Pair<Long, SearchRank>> {
         val uniqueFts = ftsIds.distinct()
         val uniqueVectors = vectorHits
             .groupBy { it.memoryId }
             .map { (_, hits) -> hits.maxBy { it.score } }
-        val fused = HybridRanker.fuseReciprocalRank(uniqueFts, uniqueVectors, k)
+        val uniqueImages = imageHits
+            .groupBy { it.memoryId }
+            .map { (_, hits) -> hits.maxBy { it.score } }
+        val fused = HybridRanker.fuseReciprocalRank(uniqueFts, uniqueVectors, k, uniqueImages)
         val ftsSet = uniqueFts.toHashSet()
         val cosineById = uniqueVectors.associate { it.memoryId to it.score }
+        val photoById = uniqueImages.associate { it.memoryId to it.score }
         val bestPossible = 2.0 / (k + 1)
         return fused.mapIndexed { index, hit ->
             hit.memoryId to SearchRank(
                 position = index + 1,
                 relevance = (hit.score / bestPossible).coerceIn(0.0, 1.0),
                 keywordMatch = hit.memoryId in ftsSet,
-                semanticScore = cosineById[hit.memoryId]
+                semanticScore = cosineById[hit.memoryId],
+                photoScore = photoById[hit.memoryId]
             )
         }
     }

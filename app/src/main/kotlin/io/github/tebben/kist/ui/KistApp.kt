@@ -267,6 +267,7 @@ fun KistApp(
         ActivityResultContracts.OpenDocument()
     ) { uri -> container.backupController.onRestoreFilePicked(uri) }
     var isReindexing by remember { mutableStateOf(false) }
+    val vectorUpdate by container.vectorUpdate.collectAsState()
     var inspectedMemory by remember { mutableStateOf<MemoryRecord?>(null) }
     var viewerMemory by remember { mutableStateOf<MemoryRecord?>(null) }
     val context = LocalContext.current
@@ -801,6 +802,8 @@ fun KistApp(
             onSaveHfToken = { token -> container.modelManager.saveHfToken(token) },
             onClearHfToken = { container.modelManager.clearHfToken() },
             onReindexVault = ::startReindex,
+            vectorUpdateProgress = vectorUpdate,
+            onUpdateSearchVectors = container::updateSearchVectors,
             headerStyle = headerStyle,
             onSelectHeaderStyle = { style ->
                 headerStyle = style

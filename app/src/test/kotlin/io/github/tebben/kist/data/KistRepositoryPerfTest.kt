@@ -102,6 +102,7 @@ class KistRepositoryPerfTest {
             db.execSQL("INSERT INTO memory_fts (memory_id, raw_text) VALUES ('11', 'concert ticket')")
             db.execSQL("INSERT INTO memory_fts (memory_id, raw_text) VALUES ('10', 'oud bonnetje')")
             db.execSQL("INSERT INTO memory_fts (memory_id, raw_text) VALUES ('99', 'orphan')")
+            db.execSQL("INSERT INTO memory_vectors (memory_id, dimensions, model_id, vector_blob) VALUES (10, 2, 'old-model', x'0000803F00000000')")
             db.version = 4
         }
 
@@ -119,6 +120,13 @@ class KistRepositoryPerfTest {
         val indexes = db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'index'", null)
             .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
         assertTrue(indexes.toString(), "idx_raw_memories_captured" in indexes && "idx_derived_status" in indexes)
+        // v8 (ADR 0016): the old vector is kept as a TEXT vector, and a second model can sit beside it.
+        val vectors = db.rawQuery("SELECT memory_id, model_id, kind, dimensions FROM memory_vectors", null).use { c ->
+            buildList { while (c.moveToNext()) add(listOf(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3))) }
+        }
+        assertEquals(listOf(listOf(10L, "old-model", "TEXT", 2)), vectors)
+        db.execSQL("INSERT INTO memory_vectors (memory_id, model_id, kind, dimensions, vector_blob) VALUES (10, 'new-model', 'IMAGE', 2, x'00')")
+        assertTrue(indexes.toString(), "idx_vectors_model_kind" in indexes)
         helper.close()
     }
 

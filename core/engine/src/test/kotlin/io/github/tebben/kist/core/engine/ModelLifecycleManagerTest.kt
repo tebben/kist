@@ -115,7 +115,7 @@ class ModelLifecycleManagerTest {
             val (manager, _) = createManager(storage, scope, { 0L })
 
             val list = manager.listModels()
-            assertEquals(4, list.size)
+            assertEquals(ModelCatalog.defaultModels.size, list.size)
             assertTrue(list.all { it.status == ModelStatus.NOT_DOWNLOADED })
             assertEquals("LOCAL · FALLBACK", manager.statusPillLabel())
         } finally {
@@ -161,30 +161,30 @@ class ModelLifecycleManagerTest {
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
         try {
             val storage = FakeModelStorage().apply {
-                install("embeddinggemma-300m-q4")
+                install("embeddinggemma-2-text-vision-440m")
                 install("gemma-4-e2b-litertlm")
                 install("gemma-4-e4b-litertlm")
                 install("paddleocr-v5-mobile")
             }
             val (manager, runtimes) = createManager(storage, scope, { 1_000L })
 
-            assertTrue(manager.ensureLoaded("embeddinggemma-300m-q4"))
+            assertTrue(manager.ensureLoaded("embeddinggemma-2-text-vision-440m"))
             assertTrue(manager.ensureLoaded("gemma-4-e2b-litertlm"))
-            assertTrue(runtimes["embeddinggemma-300m-q4"]!!.isLoaded)
+            assertTrue(runtimes["embeddinggemma-2-text-vision-440m"]!!.isLoaded)
             assertTrue(runtimes["gemma-4-e2b-litertlm"]!!.isLoaded)
 
-            // Loading PaddleOCR (warm) must keep Gemma 4 E2B and EmbeddingGemma loaded.
+            // Loading PaddleOCR (warm) must keep Gemma 4 E2B and EmbeddingGemma 2 loaded.
             assertTrue(manager.ensureLoaded("paddleocr-v5-mobile"))
             assertTrue(runtimes["gemma-4-e2b-litertlm"]!!.isLoaded)
             assertTrue(runtimes["paddleocr-v5-mobile"]!!.isLoaded)
-            assertTrue(runtimes["embeddinggemma-300m-q4"]!!.isLoaded)
+            assertTrue(runtimes["embeddinggemma-2-text-vision-440m"]!!.isLoaded)
 
             // Loading Gemma 4 E4B must evict its heavy sibling E2B, while keeping both warm models loaded.
             assertTrue(manager.ensureLoaded("gemma-4-e4b-litertlm"))
             assertFalse(runtimes["gemma-4-e2b-litertlm"]!!.isLoaded)
             assertTrue(runtimes["gemma-4-e4b-litertlm"]!!.isLoaded)
             assertTrue(runtimes["paddleocr-v5-mobile"]!!.isLoaded)
-            assertTrue(runtimes["embeddinggemma-300m-q4"]!!.isLoaded)
+            assertTrue(runtimes["embeddinggemma-2-text-vision-440m"]!!.isLoaded)
 
             // A heavy idle/pressure trim leaves PaddleOCR loaded; only CRITICAL clears it.
             manager.onMemoryPressure(MemoryPressureLevel.MODERATE)
@@ -204,12 +204,12 @@ class ModelLifecycleManagerTest {
             var now = 0L
             val delayScript = ScriptedDelay()
             val storage = FakeModelStorage().apply {
-                install("embeddinggemma-300m-q4")
+                install("embeddinggemma-2-text-vision-440m")
                 install("gemma-4-e2b-litertlm")
             }
             val (manager, runtimes) = createManager(storage, scope, { now }, delayScript)
 
-            assertTrue(manager.ensureLoaded("embeddinggemma-300m-q4"))
+            assertTrue(manager.ensureLoaded("embeddinggemma-2-text-vision-440m"))
             assertTrue(manager.ensureLoaded("gemma-4-e2b-litertlm"))
             yield()
 
@@ -217,8 +217,8 @@ class ModelLifecycleManagerTest {
             delayScript.releaseNext()
 
             assertFalse(runtimes["gemma-4-e2b-litertlm"]!!.isLoaded)
-            assertTrue(runtimes["embeddinggemma-300m-q4"]!!.isLoaded)
-            assertEquals("LOCAL · EMBEDDINGGEMMA 300M", manager.statusPillLabel())
+            assertTrue(runtimes["embeddinggemma-2-text-vision-440m"]!!.isLoaded)
+            assertEquals("LOCAL · EMBEDDINGGEMMA 2", manager.statusPillLabel())
         } finally {
             scope.cancel()
         }
@@ -259,25 +259,25 @@ class ModelLifecycleManagerTest {
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
         try {
             val storage = FakeModelStorage().apply {
-                install("embeddinggemma-300m-q4")
+                install("embeddinggemma-2-text-vision-440m")
                 install("gemma-4-e2b-litertlm")
             }
             val (manager, runtimes) = createManager(storage, scope, { 0L })
 
-            assertTrue(manager.ensureLoaded("embeddinggemma-300m-q4"))
+            assertTrue(manager.ensureLoaded("embeddinggemma-2-text-vision-440m"))
             assertTrue(manager.ensureLoaded("gemma-4-e2b-litertlm"))
 
             manager.onMemoryPressure(MemoryPressureLevel.BACKGROUND)
             assertFalse(runtimes["gemma-4-e2b-litertlm"]!!.isLoaded)
-            assertTrue(runtimes["embeddinggemma-300m-q4"]!!.isLoaded)
+            assertTrue(runtimes["embeddinggemma-2-text-vision-440m"]!!.isLoaded)
 
             assertTrue(manager.ensureLoaded("gemma-4-e2b-litertlm"))
             manager.onMemoryPressure(MemoryPressureLevel.MODERATE)
             assertFalse(runtimes["gemma-4-e2b-litertlm"]!!.isLoaded)
-            assertTrue(runtimes["embeddinggemma-300m-q4"]!!.isLoaded)
+            assertTrue(runtimes["embeddinggemma-2-text-vision-440m"]!!.isLoaded)
 
             manager.onMemoryPressure(MemoryPressureLevel.CRITICAL)
-            assertFalse(runtimes["embeddinggemma-300m-q4"]!!.isLoaded)
+            assertFalse(runtimes["embeddinggemma-2-text-vision-440m"]!!.isLoaded)
             assertEquals("LOCAL · STANDBY", manager.statusPillLabel())
         } finally {
             scope.cancel()

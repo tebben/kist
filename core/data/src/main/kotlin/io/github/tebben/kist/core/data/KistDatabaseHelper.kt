@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import io.github.tebben.kist.core.model.DefaultSpaces
 import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.LocationSource
+import io.github.tebben.kist.core.model.VectorKind
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -135,16 +136,7 @@ class KistDatabaseHelper(context: Context) :
             """.trimIndent()
         )
 
-        db.execSQL(
-            """
-            CREATE TABLE memory_vectors (
-                memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
-                dimensions INTEGER NOT NULL,
-                model_id TEXT NOT NULL,
-                vector_blob BLOB NOT NULL
-            )
-            """.trimIndent()
-        )
+        createVectorTable(db, VECTOR_TABLE)
 
         // Android AOSP SQLite includes FTS4 natively across API 29-36 without external SQLite AARs.
         createFtsTable(db, FTS_TABLE)
@@ -199,6 +191,9 @@ class KistDatabaseHelper(context: Context) :
             if (oldVersion < 7) {
                 createIndexes(db)
                 rebuildFtsWithMemoryIdDocids(db)
+            }
+            if (oldVersion < 8) {
+                rebuildVectorsPerModel(db)
             }
             db.setTransactionSuccessful()
         } finally {
@@ -305,6 +300,48 @@ class KistDatabaseHelper(context: Context) :
         )
     }
 
+    /**
+     * One row per memory, embedding model and [VectorKind] (ADR 0016), isolating vectors from different models
+     * (e.g. fallback hash vs EmbeddingGemma 2). `kind` is `TEXT` (the memory's words) or `IMAGE` (the photo's pixels).
+     * Like every derived table it can be rebuilt from `raw_memories`.
+     */
+    private fun createVectorTable(db: SQLiteDatabase, name: String) {
+        db.execSQL(
+            """
+            CREATE TABLE $name (
+                memory_id INTEGER NOT NULL REFERENCES raw_memories(id) ON DELETE CASCADE,
+                model_id TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'TEXT',
+                dimensions INTEGER NOT NULL,
+                vector_blob BLOB NOT NULL,
+                PRIMARY KEY (memory_id, model_id, kind)
+            )
+            """.trimIndent()
+        )
+        // Search scans every vector of one model and kind.
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_vectors_model_kind ON $name(model_id, kind)")
+    }
+
+    /** v8: moves the one-vector-per-memory rows into the per-model table as `TEXT` vectors. */
+    private fun rebuildVectorsPerModel(db: SQLiteDatabase) {
+        val staging = "${VECTOR_TABLE}_v8"
+        db.execSQL("DROP TABLE IF EXISTS $staging")
+        createVectorTable(db, staging)
+        val hasOld = db.rawQuery("SELECT 1 FROM sqlite_master WHERE name = ?", arrayOf(VECTOR_TABLE)).use { it.moveToFirst() }
+        if (hasOld) {
+            db.execSQL(
+                """
+                INSERT OR IGNORE INTO $staging (memory_id, model_id, kind, dimensions, vector_blob)
+                SELECT memory_id, model_id, '${VectorKind.TEXT.name}', dimensions, vector_blob FROM $VECTOR_TABLE
+                WHERE memory_id IN (SELECT id FROM raw_memories)
+                """.trimIndent()
+            )
+            db.execSQL("DROP TABLE $VECTOR_TABLE")
+        }
+        // The index moves with the table.
+        db.execSQL("ALTER TABLE $staging RENAME TO $VECTOR_TABLE")
+    }
+
     /** Stream / Vault order (newest first) and the enrichment queue's status lookups. */
     private fun createIndexes(db: SQLiteDatabase) {
         db.execSQL(
@@ -379,8 +416,9 @@ class KistDatabaseHelper(context: Context) :
 
         /** A restore swap is renames plus one open; anything waiting longer gives up with an exception. */
         private const val SWAP_WAIT_SECONDS = 60L
-        const val DATABASE_VERSION = 7
+        const val DATABASE_VERSION = 8
         const val FTS_TABLE = "memory_fts"
+        const val VECTOR_TABLE = "memory_vectors"
         const val PIPELINE_VERSION = 3
 
         /** Version of the place-label rules in `memory_places`; bump to re-resolve every memory. */

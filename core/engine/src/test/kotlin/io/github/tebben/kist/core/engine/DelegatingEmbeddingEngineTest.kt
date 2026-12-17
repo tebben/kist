@@ -12,7 +12,7 @@ class DelegatingEmbeddingEngineTest {
 
     private class FakePrimary : EmbeddingEngine {
         var ready = false
-        override val modelId: String = ModelCatalog.EMBEDDING_GEMMA_ID
+        override val modelId: String = ModelCatalog.EMBEDDING_GEMMA_2_ID
         override val dimensions: Int = 768
         override val isReady: Boolean get() = ready
         override suspend fun embedDocument(text: String): FloatArray = FloatArray(dimensions) { 1f }
@@ -35,7 +35,7 @@ class DelegatingEmbeddingEngineTest {
 
         // Fresh app start: weights on disk but not loaded yet.
         assertEquals(fallback.modelId, engine.modelId)
-        assertEquals(ModelCatalog.EMBEDDING_GEMMA_ID, engine.indexModelId)
+        assertEquals(ModelCatalog.EMBEDDING_GEMMA_2_ID, engine.indexModelId)
     }
 
     @Test
@@ -56,7 +56,7 @@ class DelegatingEmbeddingEngineTest {
         assertEquals(fallback.modelId, engine.indexModelId)
 
         available = true
-        assertEquals(ModelCatalog.EMBEDDING_GEMMA_ID, engine.indexModelId)
+        assertEquals(ModelCatalog.EMBEDDING_GEMMA_2_ID, engine.indexModelId)
     }
 
     @Test
@@ -73,12 +73,12 @@ class DelegatingEmbeddingEngineTest {
         assertEquals(fallback.modelId, engine.modelId)
         val vector = engine.embedDocument("treinkaartje amsterdam")
         assertEquals(primary.dimensions, vector.size)
-        assertEquals(ModelCatalog.EMBEDDING_GEMMA_ID, engine.modelId)
+        assertEquals(ModelCatalog.EMBEDDING_GEMMA_2_ID, engine.modelId)
 
         // Idle eviction / memory pressure: the stored vectors are still current.
         engine.unload()
         assertEquals(fallback.modelId, engine.modelId)
-        assertEquals(ModelCatalog.EMBEDDING_GEMMA_ID, engine.indexModelId)
+        assertEquals(ModelCatalog.EMBEDDING_GEMMA_2_ID, engine.indexModelId)
     }
 
     @Test

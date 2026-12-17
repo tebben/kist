@@ -15,7 +15,7 @@ Give one primary user (Pixel 8 Pro) a zero-friction, 100% local pocket archive f
 2. **Enrichment & Indexing (`WorkManager` + `:core:engine`):**
    - Extracts EXIF capture timestamp (`YYYY-MM-DD HH:mm`) and optional GPS context on photos.
    - Runs `OcrEngine` on every image to capture verbatim text (model numbers, totals, store names, chat and web text) and to detect the image type.
-   - Generates concise summaries, tags, space routing (`Travel & Food`, `Home & Gear`, `Family`, `Ideas`), and `256`-dim embeddings (`EmbeddingEngine`).
+   - Generates concise summaries, tags, space routing (`Travel & Food`, `Home & Gear`, `Family`, `Ideas`), and `768`-dim text + photo embeddings (`EmbeddingEngine`).
 3. **Archive & Hybrid Search (`Vault`):**
    - Instant `FTS + VEC` search box + Space filter chips (`ALL`, `TRAVEL`, `HOME`, `FAMILY`, `IDEAS`).
    - Tapping any memory opens the **Raw vs. Derived Inspector Sheet**.
@@ -23,7 +23,7 @@ Give one primary user (Pixel 8 Pro) a zero-friction, 100% local pocket archive f
    - Optional Space scope selector (`ALL SPACES` or single space).
    - Runs `HybridRecallPipeline` (FTS4 + Vector RRF + deterministic `DateMath`), outputs concise Spotlight Answer Cards with `[MEM·XXX]` stamps and tappable Evidence Cards (`↗`).
 5. **Local Engine Sheet (`● LOCAL · GEMMA 4` top-bar pill):**
-   - Shows model catalog & load state (`Gemma 4 E2B`, `Gemma 4 E4B`, `EmbeddingGemma 300M`, `PaddleOCR Mobile`), vault storage metrics, and **Re-index vault**.
+   - Shows model catalog & load state (`Gemma 4 E2B`, `Gemma 4 E4B`, `EmbeddingGemma 2`, `PaddleOCR Mobile`), vault storage metrics, and **Re-index vault**.
 
 ---
 

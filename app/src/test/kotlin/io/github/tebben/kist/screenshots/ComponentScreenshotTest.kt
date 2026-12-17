@@ -100,7 +100,7 @@ open class ComponentScreenshotTest {
         ) {
             Text("MODEL ACTION STATES", style = MaterialTheme.typography.labelMedium, color = colors.muted)
             listOf(
-                model("EmbeddingGemma 300M", ModelRole.EMBEDDING, ModelStatus.NOT_DOWNLOADED, badge = "RECOMMENDED"),
+                model("EmbeddingGemma 2", ModelRole.EMBEDDING, ModelStatus.NOT_DOWNLOADED, badge = "RECOMMENDED"),
                 model(
                     "PaddleOCR Mobile", ModelRole.OCR, ModelStatus.DOWNLOADING,
                     progress = ModelTransferProgress(9_000_000, 21_400_000, "det.onnx", 1, 3)
@@ -110,6 +110,22 @@ open class ComponentScreenshotTest {
             ).forEach { info ->
                 ModelSpecCard(info, {}, {}, {}, {}, {}, {}, {})
             }
+        }
+    }
+
+    /** ADR 0016: EmbeddingGemma 2 as the sole search model card in Local Engine. */
+    @Test
+    fun searchModelCard() = render("26_search_models") {
+        val colors = LocalKistColors.current
+        Column(
+            modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val catalog = io.github.tebben.kist.core.engine.ModelCatalog
+            ModelSpecCard(
+                catalog.findById(catalog.EMBEDDING_GEMMA_2_ID)!!.copy(status = ModelStatus.ACTIVE, isSelectedForRole = true),
+                {}, {}, {}, {}, {}, {}, {}
+            )
         }
     }
 
@@ -304,8 +320,12 @@ open class ComponentScreenshotTest {
         id = name,
         displayName = name,
         role = role,
-        runtimeLabel = if (role == ModelRole.LLM_VISION) "LiteRT-LM" else "ONNX",
-        sizeBytes = if (role == ModelRole.LLM_VISION) 2_600_000_000 else 216_000_000,
+        runtimeLabel = if (role == ModelRole.OCR) "ONNX" else "LiteRT-LM",
+        sizeBytes = when (role) {
+            ModelRole.LLM_VISION -> 2_600_000_000
+            ModelRole.EMBEDDING -> 388_000_000
+            ModelRole.OCR -> 21_400_000
+        },
         license = "Apache 2.0",
         details = "On-device model for ${role.name.lowercase().replace('_', ' ')}.",
         status = status,

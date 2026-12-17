@@ -56,6 +56,9 @@ import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.core.model.VaultSearchResult
 import io.github.tebben.kist.core.model.VaultStats
+import io.github.tebben.kist.core.model.VectorCoverage
+import io.github.tebben.kist.core.model.VectorKind
+import io.github.tebben.kist.core.model.PhotoHitFilter
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -355,6 +358,13 @@ class KistRepository(
         val vectorModelId = embeddingEngine.modelId
         val derivedModelId = listOfNotNull(vectorModelId, ocrModelId, llm?.modelId)
             .joinToString(MODEL_ID_SEPARATOR)
+        // ADR 0016: a model that reads images also embeds the photo itself, once per model (the pixels never
+        // change, so an AI-only pass only fills a gap). The vector names the model that actually produced it.
+        val imageVector = imageFile
+            ?.takeIf { embeddingEngine.supportsImages }
+            ?.takeIf { runOcr || !hasVector(memoryId, embeddingEngine.indexModelId, VectorKind.IMAGE) }
+            ?.let { embeddingEngine.embedImage(it.absolutePath) }
+        val imageModelId = embeddingEngine.modelId
 
         val nowIso = KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         val db = dbHelper.writableDatabase
@@ -378,13 +388,8 @@ class KistRepository(
             }
             db.replaceOrThrow("derived_enrichments", null, derivedValues)
 
-            val vectorValues = ContentValues().apply {
-                put("memory_id", memoryId)
-                put("dimensions", vector.size)
-                put("model_id", vectorModelId)
-                put("vector_blob", VectorCodec.toBytes(vector))
-            }
-            db.replaceOrThrow("memory_vectors", null, vectorValues)
+            writeVector(db, memoryId, vectorModelId, VectorKind.TEXT, vector)
+            imageVector?.let { writeVector(db, memoryId, imageModelId, VectorKind.IMAGE, it) }
 
             upsertFtsRow(
                 db = db,
@@ -456,29 +461,11 @@ class KistRepository(
     private suspend fun refreshPlaceIndexLocked(record: MemoryRecord) {
         if (record.derived.status == EnrichmentStatus.PENDING) return
         val placeText = PlaceLabels.searchable(record)
-        val isReceipt = record.mediaType == MediaType.RECEIPT
-        val vectorInput = EmbeddingDocument.build(
-            EmbeddingDocument.Parts(
-                note = record.raw.text,
-                fileName = record.raw.mediaName,
-                // An LLM-indexed summary is the caption plus AI summary; otherwise it only repeats the note.
-                caption = record.derived.summary.takeIf { record.derived.status == EnrichmentStatus.LLM_INDEXED },
-                receiptFacts = record.derived.structuredFacts.takeIf { isReceipt },
-                tags = record.derived.tags,
-                location = placeText,
-                ocrText = record.derived.ocrText
-            )
-        )
-        val vector = embeddingEngine.embedDocument(vectorInput)
+        val vector = embeddingEngine.embedDocument(storedVectorInput(record, placeText))
         val db = dbHelper.writableDatabase
         db.beginTransaction()
         try {
-            db.replaceOrThrow("memory_vectors", null, ContentValues().apply {
-                put("memory_id", record.raw.id)
-                put("dimensions", vector.size)
-                put("model_id", embeddingEngine.modelId)
-                put("vector_blob", VectorCodec.toBytes(vector))
-            })
+            writeVector(db, record.raw.id, embeddingEngine.modelId, VectorKind.TEXT, vector)
             upsertFtsRow(
                 db = db,
                 memoryId = record.raw.id,
@@ -598,6 +585,151 @@ class KistRepository(
 
     suspend fun deleteKnownPlace(id: Long): Boolean = withContext(ioDispatcher) {
         placeStore.deleteKnownPlace(id).also { if (it) notifyChanged() }
+    }
+
+    // endregion
+
+    // region Search vectors per model (ADR 0016)
+
+    /**
+     * Embedding text rebuilt from what enrichment stored, without re-running OCR or the LLM. An LLM-indexed summary is
+     * the caption plus AI summary; otherwise it only repeats the note, so it stays out.
+     */
+    private fun storedVectorInput(record: MemoryRecord, placeText: String? = PlaceLabels.searchable(record)): String =
+        EmbeddingDocument.build(
+            EmbeddingDocument.Parts(
+                note = record.raw.text,
+                fileName = record.raw.mediaName,
+                caption = record.derived.summary.takeIf { record.derived.status == EnrichmentStatus.LLM_INDEXED },
+                receiptFacts = record.derived.structuredFacts.takeIf { record.mediaType == MediaType.RECEIPT },
+                tags = record.derived.tags,
+                location = placeText,
+                ocrText = record.derived.ocrText
+            )
+        )
+
+    private fun writeVector(db: SQLiteDatabase, memoryId: Long, modelId: String, kind: VectorKind, vector: FloatArray) {
+        db.replaceOrThrow(KistDatabaseHelper.VECTOR_TABLE, null, ContentValues().apply {
+            put("memory_id", memoryId)
+            put("model_id", modelId)
+            put("kind", kind.name)
+            put("dimensions", vector.size)
+            put("vector_blob", VectorCodec.toBytes(vector))
+        })
+    }
+
+    private fun hasVector(memoryId: Long, modelId: String, kind: VectorKind): Boolean =
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE memory_id = ? AND model_id = ? AND kind = ?",
+            arrayOf(memoryId.toString(), modelId, kind.name)
+        ).use { it.moveToFirst() }
+
+    /** Memories that still need a vector from the active model: text for all, image for photos when it reads images. */
+    private fun staleVectorIds(modelId: String, withImages: Boolean): List<Long> {
+        val sql = buildString {
+            append("SELECT r.id FROM raw_memories r JOIN derived_enrichments d ON d.memory_id = r.id ")
+            append("WHERE d.status != ? AND (NOT EXISTS (SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} v ")
+            append("WHERE v.memory_id = r.id AND v.model_id = ? AND v.kind = 'TEXT')")
+            if (withImages) {
+                append(" OR (r.kind IN ($IMAGE_KINDS_SQL) AND r.media_rel_path IS NOT NULL AND NOT EXISTS (")
+                append("SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} v ")
+                append("WHERE v.memory_id = r.id AND v.model_id = ? AND v.kind = 'IMAGE'))")
+            }
+            append(") ORDER BY r.id DESC")
+        }
+        val args = if (withImages) {
+            arrayOf(EnrichmentStatus.PENDING.name, modelId, modelId)
+        } else {
+            arrayOf(EnrichmentStatus.PENDING.name, modelId)
+        }
+        return dbHelper.readableDatabase.rawQuery(sql, args).use { c ->
+            buildList { while (c.moveToNext()) add(c.getLong(0)) }
+        }
+    }
+
+    /**
+     * Fills in vectors the active embedding model is missing, from stored text and media, without re-running OCR or
+     * the LLM: after installing or upgrading EmbeddingGemma 2 this takes minutes where **Re-index vault** takes hours.
+     * [onProgress] gets (done, total). Returns how many memories got a new vector.
+     */
+    suspend fun updateSearchVectors(onProgress: (Int, Int) -> Unit = { _, _ -> }): Int = withContext(ioDispatcher) {
+        // Warm the model first, so the model id below is the real one rather than the cold fallback.
+        embeddingEngine.embedQuery("warm-up")
+        val modelId = embeddingEngine.indexModelId
+        if (embeddingEngine.modelId != modelId) return@withContext 0
+        val withImages = embeddingEngine.supportsImages
+        val ids = staleVectorIds(modelId, withImages)
+        var done = 0
+        var updated = 0
+        for (id in ids) {
+            currentCoroutineContext().ensureActive()
+            enrichmentMutex.withLock {
+                val record = getRecordsByIds(listOf(id)).firstOrNull() ?: return@withLock
+                val needsText = !hasVector(id, modelId, VectorKind.TEXT)
+                val text = if (needsText) embeddingEngine.embedDocument(storedVectorInput(record)) else null
+                val imageFile = mediaManager.resolveMediaFile(record.raw.mediaRelPath)
+                    ?.takeIf { withImages && record.raw.kind in IMAGE_KINDS && !hasVector(id, modelId, VectorKind.IMAGE) }
+                val image = imageFile?.let { embeddingEngine.embedImage(it.absolutePath) }
+                // The model was evicted mid-run and the fallback answered: stop instead of storing hash vectors.
+                if (embeddingEngine.modelId != modelId) {
+                    if (updated > 0) notifyChanged()
+                    return@withContext updated
+                }
+                if (text == null && image == null) return@withLock
+                val db = dbHelper.writableDatabase
+                db.beginTransaction()
+                try {
+                    text?.let { writeVector(db, id, modelId, VectorKind.TEXT, it) }
+                    image?.let { writeVector(db, id, modelId, VectorKind.IMAGE, it) }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+                updated++
+            }
+            done++
+            onProgress(done, ids.size)
+        }
+        if (updated > 0) notifyChanged()
+        updated
+    }
+
+    /** How many memories have text and image vectors from [modelId]. */
+    suspend fun vectorCoverage(modelId: String): VectorCoverage = withContext(ioDispatcher) {
+        dbHelper.readableDatabase.rawQuery(
+            """
+            SELECT SUM(kind = 'TEXT'), SUM(kind = 'IMAGE') FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE model_id = ?
+            """.trimIndent(),
+            arrayOf(modelId)
+        ).use { c -> if (c.moveToFirst()) VectorCoverage(c.getInt(0), c.getInt(1)) else VectorCoverage(0, 0) }
+    }
+
+    /**
+     * Cosine of [queryVector] against every [kind] vector of [modelId], best first. The caller makes sure
+     * [queryVector] comes from the same model; vectors of another width score 0 and drop out.
+     */
+    suspend fun scoreVectors(
+        modelId: String,
+        kind: VectorKind,
+        queryVector: FloatArray,
+        spaceId: Long?,
+        limit: Int
+    ): List<RankedHit> = withContext(ioDispatcher) {
+        val sql = buildString {
+            append("SELECT v.memory_id, v.vector_blob FROM ${KistDatabaseHelper.VECTOR_TABLE} v ")
+            if (spaceId != null) append("JOIN derived_enrichments d ON d.memory_id = v.memory_id ")
+            append("WHERE v.model_id = ? AND v.kind = ? ")
+            if (spaceId != null) append("AND d.space_id = ?")
+        }
+        val args = listOfNotNull(modelId, kind.name, spaceId?.toString()).toTypedArray()
+        val hits = mutableListOf<RankedHit>()
+        dbHelper.readableDatabase.rawQuery(sql, args).use { c ->
+            while (c.moveToNext()) {
+                val sim = HybridRanker.cosineSimilarity(queryVector, VectorCodec.fromBytes(c.getBlob(1)))
+                if (sim > MIN_VECTOR_SIMILARITY) hits += RankedHit(memoryId = c.getLong(0), score = sim.toDouble())
+            }
+        }
+        hits.sortedByDescending { it.score }.take(limit)
     }
 
     // endregion
@@ -1055,12 +1187,10 @@ class KistRepository(
         withContext(ioDispatcher) {
             val trimmed = query.trim()
             val ftsIds = if (mode == SearchMode.MEANING) emptyList() else searchFtsIds(trimmed, spaceId, limit = 30)
-            val vecHits = if (mode == SearchMode.WORDS) {
-                emptyList()
-            } else {
-                scoreAllVectors(embeddingEngine.embedQuery(trimmed), spaceId, limit = 30)
-            }
-            val ranked = SearchRanking.rank(ftsIds, vecHits)
+            val queryVector = if (mode == SearchMode.WORDS) null else embeddingEngine.embedQuery(trimmed)
+            val vecHits = queryVector?.let { scoreAllVectors(it, spaceId, limit = 30) }.orEmpty()
+            val imageHits = queryVector?.let { scoreImageVectors(it, spaceId) }.orEmpty()
+            val ranked = SearchRanking.rank(ftsIds, vecHits, imageHits = imageHits)
             if (ranked.isEmpty()) return@withContext emptyList<MemoryRecord>() to emptyMap()
 
             val byId = getRecordsByIds(ranked.map { it.first }).associateBy { it.raw.id }
@@ -1075,14 +1205,7 @@ class KistRepository(
         // app restart or idle eviction the real model is cold and [EmbeddingEngine.modelId] reports the
         // fallback, which made every vector look stale.
         val activeModelId = embeddingEngine.indexModelId
-        val staleCount = db.rawQuery(
-            """
-            SELECT COUNT(*) FROM raw_memories r
-            LEFT JOIN memory_vectors v ON v.memory_id = r.id
-            WHERE v.memory_id IS NULL OR v.model_id != ?
-            """.trimIndent(),
-            arrayOf(activeModelId)
-        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        val staleCount = staleVectorIds(activeModelId, embeddingEngine.supportsImages).size
         // Images whose derived model_id lacks the real OCR model: never read, or read only by the stub.
         // Files are excluded: most carry a text layer and never need OCR.
         val pendingImageOcrCount = db.rawQuery(
@@ -1155,31 +1278,12 @@ class KistRepository(
         queryVector: FloatArray,
         spaceId: Long?,
         limit: Int
-    ): List<RankedHit> = withContext(ioDispatcher) {
-        val activeModelId = embeddingEngine.modelId
-        val sql = buildString {
-            append("SELECT v.memory_id, v.vector_blob FROM memory_vectors v ")
-            append("JOIN derived_enrichments d ON d.memory_id = v.memory_id ")
-            append("WHERE v.model_id = ? ")
-            if (spaceId != null) append("AND d.space_id = ?")
-        }
-        val args = if (spaceId != null) {
-            arrayOf(activeModelId, spaceId.toString())
-        } else {
-            arrayOf(activeModelId)
-        }
-        val hits = mutableListOf<RankedHit>()
-        dbHelper.readableDatabase.rawQuery(sql, args).use { c ->
-            while (c.moveToNext()) {
-                val id = c.getLong(0)
-                val vec = VectorCodec.fromBytes(c.getBlob(1))
-                val sim = HybridRanker.cosineSimilarity(queryVector, vec)
-                if (sim > 0.05f) {
-                    hits += RankedHit(memoryId = id, score = sim.toDouble())
-                }
-            }
-        }
-        hits.sortedByDescending { it.score }.take(limit)
+    ): List<RankedHit> = scoreVectors(embeddingEngine.modelId, VectorKind.TEXT, queryVector, spaceId, limit)
+
+    override suspend fun scoreImageVectors(queryVector: FloatArray, spaceId: Long?): List<RankedHit> {
+        if (!embeddingEngine.supportsImages) return emptyList()
+        val hits = scoreVectors(embeddingEngine.modelId, VectorKind.IMAGE, queryVector, spaceId, PhotoHitFilter.MAX_HITS * 4)
+        return PhotoHitFilter.keep(hits)
     }
 
     override suspend fun getRecordsByIds(ids: List<Long>): List<MemoryRecord> =
@@ -1362,6 +1466,8 @@ class KistRepository(
     companion object {
         private const val MODEL_ID_SEPARATOR = " + "
         private val IMAGE_KINDS = setOf(MemoryKind.IMAGE, MemoryKind.PHOTO, MemoryKind.RECEIPT)
+        private val IMAGE_KINDS_SQL = IMAGE_KINDS.joinToString(",") { "'${it.name}'" }
+        private const val MIN_VECTOR_SIMILARITY = 0.05f
         private const val OCR_MODEL_PREFIX = "paddleocr"
 
         /**

@@ -19,6 +19,12 @@ sealed interface AskProgress {
 interface MemorySearchSource {
     suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int): List<Long>
     suspend fun scoreAllVectors(queryVector: FloatArray, spaceId: Long?, limit: Int): List<RankedHit>
+
+    /**
+     * Photos whose own image vector matches [queryVector] (ADR 0016), already thinned by [PhotoHitFilter].
+     * Empty unless the active embedder reads images.
+     */
+    suspend fun scoreImageVectors(queryVector: FloatArray, spaceId: Long?): List<RankedHit> = emptyList()
     suspend fun getRecordsByIds(ids: List<Long>): List<MemoryRecord>
 
     /** Every memory whose effective type is receipt, for exact spending sums ([SpendingAnalyzer]). */
@@ -117,7 +123,8 @@ class HybridRecallPipeline(
         val queryVec = embeddingEngine.embedQuery(query)
         val ftsIds = searchSource.searchFtsIds(query, spaceId, limit = topK * 3)
         val vectorHits = searchSource.scoreAllVectors(queryVec, spaceId, limit = topK * 3)
-        val fusedIds = HybridRanker.fuseReciprocalRank(ftsIds, vectorHits)
+        val imageHits = searchSource.scoreImageVectors(queryVec, spaceId)
+        val fusedIds = HybridRanker.fuseReciprocalRank(ftsIds, vectorHits, imageHits = imageHits)
             .take(topK)
             .map { it.memoryId }
 
