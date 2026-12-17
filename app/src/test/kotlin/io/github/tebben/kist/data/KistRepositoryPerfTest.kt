@@ -6,6 +6,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.core.data.KistDatabaseHelper
+import io.github.tebben.kist.core.data.KistRepository
+import io.github.tebben.kist.core.engine.EmbeddingEngine
+import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
+import io.github.tebben.kist.core.engine.StubOcrEngine
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -65,6 +69,48 @@ class KistRepositoryPerfTest {
         assertTrue(afterCapture >= start + 2) // capture + fast pass
         repo.deleteMemory(id)
         assertTrue(repo.changes.value > afterCapture)
+    }
+
+    @Test
+    fun `database runs in real WAL mode so reads do not wait for writes`() {
+        val db = app.container.dbHelper.writableDatabase
+        assertTrue(db.isWriteAheadLoggingEnabled)
+        val mode = db.rawQuery("PRAGMA journal_mode", null).use { c -> c.moveToFirst(); c.getString(0) }
+        assertEquals("wal", mode.lowercase())
+    }
+
+    @Test
+    fun `the same search query is embedded once`() = runBlocking {
+        val counting = CountingEmbeddingEngine()
+        val container = app.container
+        val repo = KistRepository(
+            context = app,
+            dbHelper = container.dbHelper,
+            mediaManager = container.mediaManager,
+            embeddingEngine = counting,
+            ocrEngine = StubOcrEngine()
+        )
+        repo.searchVault(query = "fiets reparatie")
+        repo.searchVault(query = "fiets reparatie")
+        repo.searchVault(query = "  fiets reparatie ")
+        assertEquals(1, counting.queryCalls)
+        repo.searchVault(query = "tandarts")
+        assertEquals(2, counting.queryCalls)
+    }
+
+    @Test
+    fun `receipts are found by detected type and by the user's pick`() = runBlocking {
+        val note = capture("boodschappen lijstje melk eieren")
+        val picked = capture("bon van de bakker")
+        // A photo the user re-typed as a receipt; the note text keeps detection from calling it one.
+        app.container.dbHelper.writableDatabase.execSQL(
+            "INSERT INTO memory_user_types (memory_id, media_type, set_at_iso) VALUES ($picked, 'RECEIPT', 'x')"
+        )
+
+        val receipts = repo.listReceipts(null).map { it.raw.id }
+
+        assertTrue(receipts.toString(), picked in receipts)
+        assertFalse(receipts.toString(), note in receipts)
     }
 
     @Test
@@ -128,6 +174,19 @@ class KistRepositoryPerfTest {
         db.execSQL("INSERT INTO memory_vectors (memory_id, model_id, kind, dimensions, vector_blob) VALUES (10, 'new-model', 'IMAGE', 2, x'00')")
         assertTrue(indexes.toString(), "idx_vectors_model_kind" in indexes)
         helper.close()
+    }
+
+    private class CountingEmbeddingEngine : EmbeddingEngine {
+        private val inner = LocalHeuristicEmbeddingEngine()
+        var queryCalls = 0
+        override val modelId: String get() = inner.modelId
+        override val dimensions: Int get() = inner.dimensions
+        override val isReady: Boolean get() = true
+        override suspend fun embedDocument(text: String): FloatArray = inner.embedDocument(text)
+        override suspend fun embedQuery(query: String): FloatArray {
+            queryCalls++
+            return inner.embedQuery(query)
+        }
     }
 
     private companion object {

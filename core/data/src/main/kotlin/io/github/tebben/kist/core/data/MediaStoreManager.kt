@@ -130,11 +130,14 @@ class MediaStoreManager(
         return deleted
     }
 
-    fun totalVaultBytes(): Long {
-        val dbBytes = context.getDatabasePath(KistDatabaseHelper.DATABASE_NAME).length()
-        val mediaBytes = mediaDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        return dbBytes + mediaBytes
+    /** Main database file plus its write-ahead log (real WAL keeps recent writes there until a checkpoint). */
+    fun databaseBytes(): Long {
+        val db = context.getDatabasePath(KistDatabaseHelper.DATABASE_NAME)
+        return db.length() + File(db.path + "-wal").length()
     }
+
+    /** Walks `media/` and adds up every file; one `stat()` per file, so callers cache it. */
+    fun totalMediaBytes(): Long = mediaDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     companion object {
         const val MEDIA_DIR_NAME = "media"

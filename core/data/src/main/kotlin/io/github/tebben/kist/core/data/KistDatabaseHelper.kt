@@ -22,6 +22,13 @@ class KistDatabaseHelper(context: Context) :
     private val swapLock = ReentrantLock()
     private val swapDone = swapLock.newCondition()
 
+    init {
+        // Real WAL with a connection pool. Without this call Android falls back to "compatibility WAL", which
+        // keeps a single connection: every Stream/Vault read then queued behind enrichment and vector writes,
+        // so the UI lagged while photos were processed. Backups already copy and fold the -wal file.
+        setWriteAheadLoggingEnabled(true)
+    }
+
     /** Thread replacing the database files right now (restore), or `null`. */
     @Volatile
     private var swapOwner: Thread? = null
