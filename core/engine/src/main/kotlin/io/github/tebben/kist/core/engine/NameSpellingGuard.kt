@@ -1,5 +1,7 @@
 package io.github.tebben.kist.core.engine
 
+import java.text.Normalizer
+
 /**
  * Puts back the source spelling of names that a small on-device model "corrected" while writing.
  *
@@ -34,9 +36,10 @@ object NameSpellingGuard {
         val vocabulary = buildVocabulary(sources.filterNotNull())
         if (vocabulary.isEmpty()) return answer
 
-        val result = StringBuilder(answer)
+        val aligned = alignAccents(answer, sources, onlyCapitalised = true)
+        val result = StringBuilder(aligned)
         // Replace from the end so earlier ranges stay valid.
-        for (word in words(answer).asReversed()) {
+        for (word in words(aligned).asReversed()) {
             val text = word.text
             if (text.length < MIN_WORD_LENGTH || !text[0].isUpperCase()) continue
             val lower = text.lowercase()
@@ -47,6 +50,45 @@ object NameSpellingGuard {
         }
         return result.toString()
     }
+
+    /**
+     * Writes words of [text] that differ from a name in [sources] only by accents or case (`Blof`, `blof` for
+     * `Blöf`) the way the sources spell it. A small model reading "Blof" in the question does not link it to
+     * "Blöf" in the records (search does: FTS folds diacritics), so Ask aligns the question before prompting.
+     *
+     * Only names count: source words with an accent, capitalised mid-sentence, of [MIN_ACCENT_WORD_LENGTH]+
+     * letters, with a single spelling. That keeps Dutch "één"/"een" and sentence-initial words alone.
+     * With [onlyCapitalised], lowercase words of [text] are left alone too (used on model answers).
+     */
+    fun alignAccents(text: String, sources: List<String?>, onlyCapitalised: Boolean = false): String {
+        val spellings = HashMap<String, MutableSet<String>>()
+        for (source in sources.filterNotNull()) {
+            for (word in words(source)) {
+                if (!word.midSentenceCapital || word.text.length < MIN_ACCENT_WORD_LENGTH) continue
+                val folded = fold(word.text)
+                if (folded == word.text.lowercase()) continue
+                spellings.getOrPut(folded) { linkedSetOf() } += word.text
+            }
+        }
+        if (spellings.isEmpty()) return text
+
+        val result = StringBuilder(text)
+        for (word in words(text).asReversed()) {
+            if (onlyCapitalised && !word.text[0].isUpperCase()) continue
+            val spelling = spellings[fold(word.text)]?.singleOrNull() ?: continue
+            if (spelling == word.text || spelling.equals(word.text, ignoreCase = true) && word.text.isAllCaps()) continue
+            result.replace(word.range.first, word.range.last + 1, if (word.text.isAllCaps()) spelling.uppercase() else spelling)
+        }
+        return result.toString()
+    }
+
+    /** Lowercase without diacritics: `Blöf` -> `blof`, `Één` -> `een`. */
+    fun fold(word: String): String =
+        Normalizer.normalize(word, Normalizer.Form.NFD).replace(COMBINING_MARKS, "").lowercase()
+
+    private val COMBINING_MARKS = Regex("""\p{Mn}+""")
+
+    const val MIN_ACCENT_WORD_LENGTH = 3
 
     private fun buildVocabulary(sources: List<String>): Map<String, SourceTerm> {
         val vocab = LinkedHashMap<String, SourceTerm>()

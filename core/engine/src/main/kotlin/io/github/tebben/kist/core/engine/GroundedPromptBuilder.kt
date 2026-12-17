@@ -2,8 +2,12 @@ package io.github.tebben.kist.core.engine
 
 import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.EnrichmentStatus
+import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.MemoryRecord
 import java.time.LocalDate
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /**
  * Formats compact, grounded single-pass prompts for small on-device LLMs
@@ -30,6 +34,41 @@ object GroundedPromptBuilder {
             "never translate or correct them. Answer in the language of the question."
 
     /**
+     * A record's header date is when it was saved, which is rarely when the ticket, appointment or trip in it
+     * happens. Without this, "when were we at the concert?" was answered with the save date, or refused.
+     */
+    const val DATE_RULE =
+        "Each record header shows when it was saved in Kist. For when something happened or happens, " +
+            "use the record's \"Dates named\" line or dates in its text."
+
+    /** Record line listing the dates found in its text ([EventDateExtractor]), e.g. `2026-09-18 16:30 (Friday)`. */
+    const val DATES_LABEL = "Dates named:"
+
+    /** Dates per record in the prompt; tickets repeat theirs, and longer lists are mostly noise. */
+    const val MAX_DATES_PER_RECORD = 3
+
+    /**
+     * `2026-09-18 16:30 (Friday)`, or with [today] `2026-09-18 16:30 (Friday, 90 days ago)`: weekday and distance
+     * spelled out so the model need not compute them.
+     */
+    fun describeDate(date: EventDate, today: LocalDate? = null): String {
+        val weekday = date.date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+        val distance = today?.let { ", " + relativeDays(date.date, it) }.orEmpty()
+        return "${date.label} ($weekday$distance)"
+    }
+
+    private fun relativeDays(date: LocalDate, today: LocalDate): String {
+        val days = ChronoUnit.DAYS.between(today, date)
+        return when {
+            days == 0L -> "today"
+            days == 1L -> "tomorrow"
+            days == -1L -> "yesterday"
+            days > 0 -> "in $days days"
+            else -> "${-days} days ago"
+        }
+    }
+
+    /**
      * Heading of the recent-turns block. Facts still come only from the Archive; the conversation is there so
      * a follow-up such as "and what time?" can be read as "what time is the dentist?".
      */
@@ -49,6 +88,7 @@ object GroundedPromptBuilder {
         appendLine("Cite supporting record codes verbatim like [MEM·014]. If unknown, say so.")
         appendLine(LIST_RULE)
         appendLine(NAME_RULE)
+        appendLine(DATE_RULE)
         val turns = AskConversation.promptTurns(history)
         if (turns.isNotEmpty()) {
             appendLine()
@@ -70,6 +110,9 @@ object GroundedPromptBuilder {
             PlaceLabels.display(rec)?.let { append(" · $it") }
             appendLine(" · ${rec.space.name}):")
             appendLine("Raw: ${rec.raw.text}")
+            rec.derived.eventDates.take(MAX_DATES_PER_RECORD).takeIf { it.isNotEmpty() }?.let { dates ->
+                appendLine("$DATES_LABEL ${dates.joinToString(", ") { describeDate(it) }}")
+            }
             rec.raw.mediaName?.let { appendLine("File: $it") }
             rec.derived.ocrText?.takeIf { it.isNotBlank() }?.let { ocr ->
                 appendLine("OCR: ${ocr.replace('\n', ' ').take(MAX_OCR_CHARS_PER_RECORD)}")
