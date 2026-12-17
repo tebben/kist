@@ -11,6 +11,9 @@
          Approximate-only is fine. Read through the platform LocationManager; never in the background. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Keeps the GPS tags of photos other apps share as content://media URIs (scoped storage strips them
+         otherwise). Asked for from Local Engine > Places; Kist reads no other media. -->
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
 
     <application
         android:name=".KistApplication"

@@ -651,6 +651,10 @@ private fun DetailsFoldCard(number: String, record: MemoryRecord, open: Boolean,
                         valueColor = colors.muted
                     )
                 }
+                // Tells "the photo had no GPS" apart from "Kist lost it" when a place is missing.
+                if (record.location == null && record.raw.kind != MemoryKind.FACT && record.raw.kind != MemoryKind.FILE) {
+                    SpecRow("GPS", "NONE IN PHOTO", valueColor = colors.muted)
+                }
                 SpecRow("ASSET", record.raw.mediaRelPath ?: "text-only", valueColor = colors.muted)
 
                 HorizontalDivider(thickness = 1.dp, color = colors.border, modifier = Modifier.padding(vertical = 2.dp))
