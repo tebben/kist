@@ -1,5 +1,8 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.CapturePlaceholders
+import io.github.tebben.kist.core.model.MediaType
+import io.github.tebben.kist.core.model.MemoryMarkdown
 import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.SourceCitation
@@ -44,13 +47,26 @@ object CitationParser {
         }
     }
 
-    private fun buildEvidenceTitle(record: MemoryRecord): String {
-        val facts = record.derived.structuredFacts?.takeIf { it.isNotBlank() }
+    private const val MAX_TITLE_CHARS = 64
+
+    /**
+     * One line naming the source: receipt facts (store · total · date), else the user's own words, else the AI summary
+     * or the text read off the media. Code, date and Space sit next to it on the card, so the title never repeats them.
+     */
+    internal fun buildEvidenceTitle(record: MemoryRecord): String {
+        val receiptFacts = record.derived.structuredFacts
+            ?.takeIf { record.mediaType == MediaType.RECEIPT && it.isNotBlank() }
+        val note = MemoryMarkdown.toPlainText(record.raw.text).takeUnless { CapturePlaceholders.isPlaceholder(it) }
         val location = PlaceLabels.display(record)
-        return when {
-            facts != null -> facts
-            location != null -> "${record.space.name} · $location"
-            else -> record.raw.text.take(48)
-        }
+        val title = listOf(
+            receiptFacts,
+            note,
+            record.derived.summary,
+            record.derived.ocrText,
+            location?.let { "${record.space.name} · $it" }
+        ).firstOrNull { !it.isNullOrBlank() } ?: record.raw.text
+        return title.replace(WHITESPACE, " ").trim().take(MAX_TITLE_CHARS)
     }
+
+    private val WHITESPACE = Regex("""\s+""")
 }

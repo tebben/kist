@@ -75,8 +75,8 @@ class StubLlmEngine(
             ?.removePrefix("Raw:")?.trim().orEmpty()
         val ocrLine = archiveLines.firstOrNull { it.startsWith("OCR:") }
             ?.removePrefix("OCR:")?.trim().orEmpty()
-        val factsLine = archiveLines.firstOrNull { it.startsWith("Facts:") }
-            ?.removePrefix("Facts:")?.trim().orEmpty()
+        val factsLine = archiveLines.firstOrNull { it.startsWith("Receipt facts:") }
+            ?.removePrefix("Receipt facts:")?.trim().orEmpty()
         // A date the record names (a ticket's event date) answers "when" better than the save date in the header.
         val namedDate = archiveLines.firstOrNull { it.startsWith(GroundedPromptBuilder.DATES_LABEL) }
             ?.let { Regex("""\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?""").find(it)?.value }
@@ -103,8 +103,8 @@ class StubLlmEngine(
     }
 
     /**
-     * Joins the Raw / OCR / Facts lines with ` · `, dropping any `·`-separated part already present in the
-     * text kept so far. A note's heuristic Facts line restates its own text, which used to show twice.
+     * Joins the Raw / OCR / Receipt facts lines with ` · `, dropping any `·`-separated part already present in the
+     * text kept so far. Receipt facts often restate the OCR (store, total, date), which would otherwise show twice.
      */
     private fun joinWithoutRepeats(lines: List<String>): String {
         val kept = mutableListOf<String>()

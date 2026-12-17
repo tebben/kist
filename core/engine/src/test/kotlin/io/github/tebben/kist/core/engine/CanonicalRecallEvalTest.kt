@@ -138,7 +138,6 @@ class CanonicalRecallEvalTest {
             date = "2026-07-14",
             time = "20:15",
             location = "NAPOLI, IT",
-            facts = "Da Michele · Napoli, IT · spaghetti alle vongole",
             tags = listOf("#napoli", "#pasta", "#dinner")
         ),
         record(
@@ -159,7 +158,6 @@ class CanonicalRecallEvalTest {
             rawText = "Mom was born on 1964-05-12. Dad was born on 1961-11-03.",
             date = "2026-02-08",
             time = "09:12",
-            facts = "mom_dob: 1964-05-12 · dad_dob: 1961-11-03",
             tags = listOf("#family", "#birthdays")
         ),
         record(
@@ -169,7 +167,6 @@ class CanonicalRecallEvalTest {
             rawText = "Lukas recommended visiting Matera and Puglia on our next summer trip.",
             date = "2026-06-21",
             time = "18:45",
-            facts = "Lukas · Matera & Puglia vacation tip",
             tags = listOf("#vacation", "#italy", "#lukas")
         )
     )
