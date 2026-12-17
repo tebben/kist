@@ -113,18 +113,36 @@ val GeistMono = FontFamily(
     geist(FontWeight.Bold)
 )
 
+@OptIn(ExperimentalTextApi::class)
+private fun exo(weight: FontWeight) = Font(
+    resId = R.font.exo2,
+    weight = weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
+)
+
+/**
+ * Bundled Exo 2 variable font (SIL OFL 1.1, see third_party/fonts/exo2/OFL.txt): the thin readout face for
+ * slot numbers, totals and page headings. Labels and keys stay Geist Mono.
+ */
+val Exo2 = FontFamily(exo(FontWeight.Light), exo(FontWeight.Normal), exo(FontWeight.Medium))
+
+/** Fixed-width digits, so slot numbers and totals line up down a list although Exo 2 is proportional. */
+private const val TABULAR_FIGURES = "tnum"
+
 private val FieldIndexTypography = Typography(
-    // Page headings: Geist Mono, set lowercase at the call site (TE hardware-label voice).
+    // Page headings: Exo 2 Light, set lowercase at the call site (TE hardware-label voice).
     headlineSmall = TextStyle(
-        fontFamily = GeistMono,
-        fontWeight = HeadingWeight,
+        fontFamily = Exo2,
+        fontWeight = FontWeight.Light,
+        fontFeatureSettings = TABULAR_FIGURES,
         fontSize = 22.sp,
         letterSpacing = (-0.4).sp
     ),
     // Big slot numerals (MEM 005) and display readouts.
     titleLarge = TextStyle(
-        fontFamily = GeistMono,
-        fontWeight = FontWeight.Medium,
+        fontFamily = Exo2,
+        fontWeight = FontWeight.Light,
+        fontFeatureSettings = TABULAR_FIGURES,
         fontSize = 20.sp,
         lineHeight = 22.sp,
         letterSpacing = (-0.6).sp
