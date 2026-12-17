@@ -2,7 +2,6 @@ package io.github.tebben.kist.ui.engine
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -304,50 +302,89 @@ fun KnownPlaceDialog(
         return
     }
     FieldDialog(onDismiss = onDismiss) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
-        FieldLabel("NAME")
-        FieldTextInput(value = name, onValueChange = { name = it.take(40) }, placeholder = "Home, Work, Gym…", singleLine = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KnownPlace.SUGGESTED_NAMES.forEach { suggestion ->
-                KeyCap(
-                    color = colors.signal,
-                    armed = name.equals(suggestion, ignoreCase = true),
-                    onClick = { name = suggestion },
-                    modifier = Modifier.height(34.dp),
-                    showLed = false
-                ) { ink ->
-                    Text(suggestion.uppercase(), style = MaterialTheme.typography.labelSmall, color = ink, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        FieldLabel("RADIUS · MEMORIES WITHIN COUNT AS ${name.ifBlank { "THIS PLACE" }.uppercase()}")
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            RADIUS_STEPS.forEach { step ->
-                KeyCap(
-                    color = colors.signal,
-                    armed = radius == step,
-                    onClick = { radius = step },
-                    modifier = Modifier.height(34.dp),
-                    showLed = false
-                ) { ink ->
-                    Text(GeoMath.formatDistance(step.toDouble()), style = MaterialTheme.typography.labelSmall, color = ink, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        FieldDialogActions(
-            confirmLabel = "SAVE",
-            onConfirm = { onSave(name.trim(), radius) },
-            onDismiss = onDismiss,
-            confirmEnabled = name.isNotBlank(),
-            leading = onDelete?.let { { FieldTextAction(label = "DELETE", onClick = { confirmDelete = true }, color = colors.danger) } }
+        KnownPlaceForm(
+            title = title,
+            name = name,
+            onNameChange = { name = it.take(40) },
+            radius = radius,
+            onRadiusChange = { radius = it },
+            onSave = { onSave(name.trim(), radius) },
+            onDelete = onDelete?.let { { confirmDelete = true } },
+            onDismiss = onDismiss
         )
     }
 }
 
+/** The fields of [KnownPlaceDialog]: name with Home/Work keys, and the radius keys. */
+@Composable
+fun KnownPlaceForm(
+    title: String,
+    name: String,
+    onNameChange: (String) -> Unit,
+    radius: Int,
+    onRadiusChange: (Int) -> Unit,
+    onSave: () -> Unit,
+    onDelete: (() -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalKistColors.current
+    Text(title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
+    FieldLabel("NAME")
+    FieldTextInput(value = name, onValueChange = onNameChange, placeholder = "Home, Work, Gym…", singleLine = true)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        KnownPlace.SUGGESTED_NAMES.forEach { suggestion ->
+            KeyCap(
+                color = colors.signal,
+                armed = name.equals(suggestion, ignoreCase = true),
+                onClick = { onNameChange(suggestion) },
+                modifier = Modifier.height(38.dp).widthIn(min = 84.dp),
+                showLed = false
+            ) { ink ->
+                Text(
+                    suggestion.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ink,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 14.dp)
+                )
+            }
+        }
+    }
+    FieldLabel("RADIUS · MEMORIES WITHIN COUNT AS ${name.ifBlank { "THIS PLACE" }.uppercase()}")
+    // Fixed grid of equal keys, so labels never touch the key edge or scroll out of view.
+    RADIUS_STEPS.chunked(RADIUS_KEYS_PER_ROW).forEach { row ->
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            row.forEach { step ->
+                KeyCap(
+                    color = colors.signal,
+                    armed = radius == step,
+                    onClick = { onRadiusChange(step) },
+                    modifier = Modifier.weight(1f).height(38.dp),
+                    showLed = false
+                ) { ink ->
+                    Text(
+                        GeoMath.formatDistance(step.toDouble()),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ink,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+            repeat(RADIUS_KEYS_PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+    FieldDialogActions(
+        confirmLabel = "SAVE",
+        onConfirm = onSave,
+        onDismiss = onDismiss,
+        confirmEnabled = name.isNotBlank(),
+        leading = onDelete?.let { { FieldTextAction(label = "DELETE", onClick = it, color = colors.danger) } }
+    )
+}
+
 private val RADIUS_STEPS = listOf(50, 100, 150, 250, 500, 1_000, 2_000)
+private const val RADIUS_KEYS_PER_ROW = 4
 
 @Composable
 private fun CardTitle(title: String, status: String, ledOn: Boolean) {

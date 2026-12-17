@@ -49,6 +49,8 @@ import io.github.tebben.kist.ui.engine.LastBackupInfo
 import io.github.tebben.kist.ui.engine.RestorePassphraseContent
 import io.github.tebben.kist.ui.engine.ModelSpecCard
 import io.github.tebben.kist.ui.engine.SummaryLanguageCard
+import io.github.tebben.kist.ui.engine.KnownPlaceForm
+import io.github.tebben.kist.ui.components.FieldDialogCard
 import io.github.tebben.kist.ui.stream.StreamScreen
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.KistTheme
@@ -286,6 +288,24 @@ open class ComponentScreenshotTest {
     @Test
     fun backupWrongPassphrase() = render("25_backup_wrong_passphrase") {
         DialogBackdrop { RestorePassphraseContent(error = "Wrong passphrase. Try again.", onConfirm = {}, onDismiss = {}) }
+    }
+
+    @Test
+    fun knownPlaceDialog() = render("27_known_place_dialog") {
+        DialogBackdrop {
+            FieldDialogCard {
+                KnownPlaceForm(
+                    title = "Edit Home",
+                    name = "Home",
+                    onNameChange = {},
+                    radius = 150,
+                    onRadiusChange = {},
+                    onSave = {},
+                    onDelete = {},
+                    onDismiss = {}
+                )
+            }
+        }
     }
 
     @Composable
