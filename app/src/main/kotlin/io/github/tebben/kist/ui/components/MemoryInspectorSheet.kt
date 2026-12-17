@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -68,12 +69,10 @@ import kotlinx.coroutines.delay
 import java.io.File
 
 private const val SHEET_SCRIM_ALPHA = 0.72f
-private const val SHEET_EDGE_ALPHA = 0.5f
-private val SHEET_CORNER = 28.dp // matches BottomSheetDefaults.ExpandedShape
 
 /** Lid band on top of the sheet: recessed tone with the drag handle, closed off by a hairline. */
 @Composable
-private fun SheetLid(edge: Color) {
+private fun SheetLid(line: Color) {
     val colors = LocalKistColors.current
     Column(Modifier.fillMaxWidth()) {
         Box(
@@ -88,10 +87,12 @@ private fun SheetLid(edge: Color) {
                     .background(colors.muted.copy(alpha = 0.7f))
             )
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(line))
         Spacer(Modifier.height(12.dp))
     }
 }
+
+private val SHEET_CORNER = 28.dp // matches BottomSheetDefaults.ExpandedShape
 
 /** Hairline along the sheet's rounded top edge and down both sides, drawn over the lid band. */
 private fun Modifier.sheetEdge(color: Color): Modifier = drawWithContent {
@@ -152,9 +153,10 @@ fun MemoryInspectorSheet(
 
     val upcoming = EventDate.upcoming(record.derived.eventDates, KistClock.today())
 
-    // The sheet shares the app's canvas tone, so it is set apart by a darker backdrop, a lid band and a hairline
-    // edge instead of by a fill colour of its own.
-    val edge = colors.muted.copy(alpha = SHEET_EDGE_ALPHA)
+    // The sheet shares the app's canvas tone, so a darker backdrop and a lid band set it apart instead of a
+    // fill colour of its own. Light mode also gets a hairline outline; in dark mode it looked harsh.
+    val lightTheme = colors.canvas.luminance() > 0.5f
+    val edge = if (lightTheme) colors.muted.copy(alpha = 0.5f) else colors.border
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -163,7 +165,7 @@ fun MemoryInspectorSheet(
         scrimColor = Color.Black.copy(alpha = SHEET_SCRIM_ALPHA),
         dragHandle = null
     ) {
-        Column(Modifier.fillMaxWidth().sheetEdge(edge)) {
+        Column(Modifier.fillMaxWidth().then(if (lightTheme) Modifier.sheetEdge(edge) else Modifier)) {
             SheetLid(edge)
             Column(
                 modifier = Modifier

@@ -44,8 +44,9 @@ for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tr
 - Vault search mode key cycles `MIX` / `FTS` / `VEC`.
 
 ## 6. Memory inspector
-The sheet sits apart from the app behind it: a 72 % black scrim, a 32.dp recessed lid band with the drag handle,
-and a 1.dp hairline along the rounded top edge, down both sides and under the lid (one colour for all three).
+The sheet sits apart from the app behind it: a 72 % black scrim and a plain 32.dp recessed lid band with the drag
+handle and a hairline under it. Light mode adds a 1.dp hairline outline along the rounded top edge and sides;
+dark mode has none (it looked harsh there).
 Spec-sheet layout: 40.sp slot number header with type, capture stamp and Space; hero image (`Fit` on recessed well for
 receipts, tickets and documents; `Crop` for photos) with a FULL RES tag; the memory text at 18.sp (plus distinct AI
 summary / OCR excerpt, place with MAP, and tags); action keys (`edit` orange, `open`, `+ cal` green, `copy`, compact
