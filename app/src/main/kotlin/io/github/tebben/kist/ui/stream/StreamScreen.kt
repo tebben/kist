@@ -7,6 +7,7 @@ import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import io.github.tebben.kist.location.PickPhotoWithLocation
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -150,7 +151,8 @@ fun StreamScreen(
     )
 
     val galleryPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        // Asks the picker to keep GPS tags so picked photos get a place (it strips them by default).
+        contract = PickPhotoWithLocation()
     ) { uri ->
         if (uri != null) onDraftMediaChange(uri)
     }

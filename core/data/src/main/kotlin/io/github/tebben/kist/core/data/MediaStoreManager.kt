@@ -2,7 +2,11 @@ package io.github.tebben.kist.core.data
 
 import io.github.tebben.kist.core.model.KistClock
 import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import android.provider.OpenableColumns
 import io.github.tebben.kist.core.model.MemoryKind
 import java.io.File
@@ -68,7 +72,7 @@ class MediaStoreManager(
         val destFile = File(context.filesDir, relPath).apply { parentFile?.mkdirs() }
 
         return try {
-            resolver.openInputStream(uri)?.use { input ->
+            openWithLocation(uri)?.use { input ->
                 destFile.outputStream().use { output ->
                     input.copyTo(output)
                 }
@@ -82,6 +86,27 @@ class MediaStoreManager(
             null
         }
     }
+
+    /**
+     * Opens [uri], asking MediaStore for the unredacted original when it can. Scoped storage strips GPS from
+     * photos read through a `content://media/...` URI (what Files, Gallery and many apps share) unless the app
+     * holds `ACCESS_MEDIA_LOCATION` and asks for the original (ADR 0013). Other providers, such as Google Photos'
+     * own, send whatever bytes they choose, and photo picker URIs are handled by the picker's own request.
+     */
+    private fun openWithLocation(uri: Uri): java.io.InputStream? {
+        val resolver = context.contentResolver
+        if (uri.authority == MediaStore.AUTHORITY && !uri.pathSegments.contains("picker") && canReadMediaLocation()) {
+            runCatching { resolver.openInputStream(MediaStore.setRequireOriginal(uri)) }
+                .getOrNull()
+                ?.let { return it }
+        }
+        return resolver.openInputStream(uri)
+    }
+
+    /** `true` once the user allowed Kist to see the location in photos other apps share. */
+    fun canReadMediaLocation(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_MEDIA_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
 
     /** Pure path resolution with no disk stat; safe to call during LazyColumn composition. */
     fun mediaFileFor(relPath: String?): File? {

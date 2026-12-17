@@ -45,6 +45,8 @@ import io.github.tebben.kist.ui.theme.LocalKistColors
 data class PlacesUiState(
     val recordLocation: Boolean = false,
     val hasPermission: Boolean = false,
+    /** ACCESS_MEDIA_LOCATION: keep GPS of photos other apps share. */
+    val canReadSharedPhotoLocation: Boolean = true,
     val geocoderEnabled: Boolean = false,
     val geocoderAvailable: Boolean = true,
     val stats: PlaceStats = PlaceStats(),
@@ -68,6 +70,7 @@ fun PlacesCard(
     state: PlacesUiState,
     onSetRecordLocation: (Boolean) -> Unit,
     onSetGeocoder: (Boolean) -> Unit,
+    onAllowSharedPhotoLocation: () -> Unit = {},
     onStartBackfill: () -> Unit,
     onCancelBackfill: () -> Unit,
     onAddPlaceHere: (name: String, radiusMeters: Int) -> Unit,
@@ -106,6 +109,17 @@ fun PlacesCard(
             style = MaterialTheme.typography.labelSmall,
             color = colors.muted
         )
+        if (!state.canReadSharedPhotoLocation) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Android hides GPS in photos that apps like Files or Gallery share with Kist, until you allow it.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                    modifier = Modifier.weight(1f)
+                )
+                FieldTextAction(label = "ALLOW", onClick = onAllowSharedPhotoLocation, color = colors.signal)
+            }
+        }
 
         HorizontalDivider(thickness = 1.dp, color = colors.border)
 
