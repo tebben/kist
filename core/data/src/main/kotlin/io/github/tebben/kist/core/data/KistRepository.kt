@@ -1184,6 +1184,10 @@ class KistRepository(
         queryOrderedRecords(spaceId = null, limit = limit.coerceAtLeast(1))
     }
 
+    /** Memories with coordinates, newest first: the map's context dots while a search narrows the pins. */
+    suspend fun listLocatedMemories(spaceId: Long? = null, knownPlaceId: Long? = null): List<MemoryRecord> =
+        withContext(ioDispatcher) { queryOrderedRecords(spaceId, knownPlaceId = knownPlaceId, locatedOnly = true) }
+
     /**
      * Where memory [id] sits in the Stream order (0 = newest), or `null` when it is not listed. Lets the
      * Stream grow its window to reach a just-saved memory that sorts far down, e.g. an old photo.
@@ -1233,18 +1237,20 @@ class KistRepository(
         /** Only memories inside this known place (Home, Work, ...). */
         knownPlaceId: Long? = null
     ): VaultSearchResult = withContext(ioDispatcher) {
+        val window = limit?.coerceAtLeast(1)
+        if (query.isBlank()) {
+            // Browsing: the database narrows to candidates (and pages when it can); the filter makes the final call.
+            if (filter == null) {
+                return@withContext VaultSearchResult(queryOrderedRecords(spaceId, window, knownPlaceId = knownPlaceId))
+            }
+            val candidates = queryOrderedRecords(spaceId, filter = filter, knownPlaceId = knownPlaceId)
+            val filtered = applyVaultFilter(candidates, filter, today)
+            return@withContext VaultSearchResult(if (window != null) filtered.take(window) else filtered)
+        }
         if (knownPlaceId != null) {
             val inner = searchVault(query, spaceId, filter, null, today, mode, null)
             val kept = inner.records.filter { it.place?.knownPlaceId == knownPlaceId }
-            return@withContext inner.copy(records = if (limit != null) kept.take(limit.coerceAtLeast(1)) else kept)
-        }
-        val window = limit?.coerceAtLeast(1)
-        if (query.isBlank()) {
-            if (filter == null) {
-                return@withContext VaultSearchResult(queryOrderedRecords(spaceId, window))
-            }
-            val filtered = applyVaultFilter(queryOrderedRecords(spaceId), filter, today)
-            return@withContext VaultSearchResult(if (window != null) filtered.take(window) else filtered)
+            return@withContext inner.copy(records = if (window != null) kept.take(window) else kept)
         }
 
         val (records, ranks) = rankedSearch(query, spaceId, mode)
@@ -1423,23 +1429,63 @@ class KistRepository(
      * [receiptsOnly] narrows in SQL to rows that can be receipts (detected, picked by the user, or an old RECEIPT
      * kind); callers still apply [MediaType.effective], which also honours "keep as plain note".
      */
-    private fun queryOrderedRecords(spaceId: Long?, limit: Int? = null, receiptsOnly: Boolean = false): List<MemoryRecord> {
+    private fun queryOrderedRecords(
+        spaceId: Long?,
+        limit: Int? = null,
+        receiptsOnly: Boolean = false,
+        filter: VaultFilter? = null,
+        knownPlaceId: Long? = null,
+        locatedOnly: Boolean = false
+    ): List<MemoryRecord> {
+        val args = mutableListOf<String>()
+        val where = mutableListOf<String>()
+        if (spaceId != null) {
+            where += "d.space_id = ?"
+            args += spaceId.toString()
+        }
+        if (receiptsOnly) where += typeCandidates(MediaType.RECEIPT)
+        filter?.let { where += filterCandidates(it) }
+        if (knownPlaceId != null) {
+            where += "p.known_place_id = ?"
+            args += knownPlaceId.toString()
+        }
+        if (locatedOnly) where += "loc.latitude IS NOT NULL"
         val sql = buildString {
             append(BASE_RECORD_SELECT)
-            val where = listOfNotNull(
-                "d.space_id = ?".takeIf { spaceId != null },
-                "(d.media_type = 'RECEIPT' OR ut.media_type = 'RECEIPT' OR r.kind = 'RECEIPT')".takeIf { receiptsOnly }
-            )
             if (where.isNotEmpty()) append(" WHERE ${where.joinToString(" AND ")} ")
             append(" ORDER BY r.captured_date DESC, r.captured_time DESC, r.id DESC")
             if (limit != null) append(" LIMIT $limit")
         }
-        val args = if (spaceId != null) arrayOf(spaceId.toString()) else null
         val list = mutableListOf<MemoryRecord>()
-        dbHelper.readableDatabase.rawQuery(sql, args).use { c ->
+        dbHelper.readableDatabase.rawQuery(sql, args.toTypedArray().ifEmpty { null }).use { c ->
             while (c.moveToNext()) list += readRecord(c)
         }
         return list
+    }
+
+    /**
+     * SQL that keeps every row [filter] could match (a superset), so a filtered Vault reads only candidates instead
+     * of the whole archive; [VaultFilter.matches] still decides, which keeps "keep as plain note" and the kind
+     * fallbacks of [MediaType.effective] in one place.
+     */
+    private fun filterCandidates(filter: VaultFilter): String = when (filter) {
+        // Only notes can end up without a type (see MediaType.resolve).
+        VaultFilter.NOTES -> "r.kind = '${MemoryKind.FACT.name}'"
+        VaultFilter.PHOTOS -> typeCandidates(MediaType.PHOTO)
+        VaultFilter.SCREENSHOTS -> typeCandidates(MediaType.SCREENSHOT)
+        VaultFilter.RECEIPTS -> typeCandidates(MediaType.RECEIPT)
+        VaultFilter.TICKETS -> typeCandidates(MediaType.TICKET)
+        VaultFilter.RECIPES -> typeCandidates(MediaType.RECIPE)
+        VaultFilter.DOCUMENTS -> typeCandidates(MediaType.DOCUMENT)
+        VaultFilter.UPCOMING -> "(d.event_dates IS NOT NULL AND d.event_dates != '[]')"
+    }
+
+    /** Rows whose effective type can be [type]: the user's pick, the detected type, or a kind that defaults to it. */
+    private fun typeCandidates(type: MediaType): String {
+        val defaultKinds = MemoryKind.entries.filter { MediaType.resolve(it, null) == type }
+        val byKind = if (defaultKinds.isEmpty()) "" else
+            " OR r.kind IN (${defaultKinds.joinToString(",") { "'${it.name}'" }})"
+        return "(ut.media_type = '${type.name}' OR d.media_type = '${type.name}'$byKind)"
     }
 
     private fun readRecord(c: Cursor): MemoryRecord {

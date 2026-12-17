@@ -205,6 +205,10 @@ class KistDatabaseHelper(context: Context) :
             if (oldVersion < 9) {
                 clearNonReceiptFacts(db)
             }
+            if (oldVersion < 10) {
+                // v10: indexes only (duplicate check by file hash, Vault "at Home/Work" filter); no data changes.
+                createIndexes(db)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -377,6 +381,9 @@ class KistDatabaseHelper(context: Context) :
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_derived_status ON derived_enrichments(status)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_derived_space ON derived_enrichments(space_id)")
+        // v10: the Inspector's "same file" duplicate check, and browsing one known place.
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_derived_sha ON derived_enrichments(media_sha256)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_places_known ON memory_places(known_place_id)")
     }
 
     /** v7: copies the derived FTS rows into a table keyed by `docid = memory_id`, keeping the newest row per memory. */
@@ -441,7 +448,7 @@ class KistDatabaseHelper(context: Context) :
 
         /** A restore swap is renames plus one open; anything waiting longer gives up with an exception. */
         private const val SWAP_WAIT_SECONDS = 60L
-        const val DATABASE_VERSION = 9
+        const val DATABASE_VERSION = 10
         const val FTS_TABLE = "memory_fts"
         const val VECTOR_TABLE = "memory_vectors"
         const val PIPELINE_VERSION = 4
