@@ -81,6 +81,29 @@ import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.io.File
+import kotlin.math.abs
+import kotlinx.coroutines.delay
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+
+private const val SAVED_GLIDE_MAX_ITEMS = 8
+private const val SAVED_HIGHLIGHT_ALPHA = 0.22f
+private const val SAVED_HIGHLIGHT_HOLD_MS = 900L
+private const val SAVED_HIGHLIGHT_FADE_MS = 900
+
+/** Washes the card's own pixels (ticket notches stay cut out) in [color] at the alpha [amount] reads. */
+private fun Modifier.savedFlash(color: Color, amount: () -> Float): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val a = amount()
+        if (a > 0f) drawRect(color.copy(alpha = a), blendMode = BlendMode.SrcAtop)
+    }
 
 @Composable
 fun StreamScreen(
@@ -108,7 +131,10 @@ fun StreamScreen(
     onDismissReindex: () -> Unit = {},
     /** Size of the loaded window; the Stream asks for the next page as the user nears its end. */
     loadedLimit: Int = Int.MAX_VALUE,
-    onLoadMore: () -> Unit = {}
+    onLoadMore: () -> Unit = {},
+    /** A memory the user just saved: the Stream scrolls to wherever it sorts and briefly lights it up. */
+    jumpToMemoryId: Long? = null,
+    onJumpHandled: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val context = LocalContext.current
@@ -185,6 +211,40 @@ fun StreamScreen(
                 }
         }
 
+        // Bring the user's own new capture into view: the top when it is the newest, otherwise its slot
+        // (an old photo sorts by its EXIF date). Background refreshes never move the list.
+        var highlightedId by remember { mutableStateOf<Long?>(null) }
+        val currentMemories by rememberUpdatedState(memories)
+        val currentOnJumpHandled by rememberUpdatedState(onJumpHandled)
+        LaunchedEffect(jumpToMemoryId) {
+            val id = jumpToMemoryId ?: return@LaunchedEffect
+            val cardIndex = currentMemories.indexOfFirst { it.raw.id == id }
+            val layout = listState.layoutInfo
+            val alreadyVisible = layout.visibleItemsInfo.any {
+                it.key == id && it.offset >= layout.viewportStartOffset &&
+                    it.offset + it.size <= layout.viewportEndOffset
+            }
+            val target = StreamPaging.scrollTargetForSaved(cardIndex, if (showsBanner) 1 else 0, alreadyVisible)
+            if (cardIndex >= 0) highlightedId = id
+            if (target != null) {
+                // Glide over a few cards; a long way down jumps, so the user is not watching a blur.
+                if (abs(target - listState.firstVisibleItemIndex) <= SAVED_GLIDE_MAX_ITEMS) {
+                    listState.animateScrollToItem(target)
+                } else {
+                    listState.scrollToItem(target)
+                }
+            }
+            currentOnJumpHandled()
+        }
+        val highlight = remember { Animatable(0f) }
+        LaunchedEffect(highlightedId) {
+            if (highlightedId == null) return@LaunchedEffect
+            highlight.snapTo(SAVED_HIGHLIGHT_ALPHA)
+            delay(SAVED_HIGHLIGHT_HOLD_MS)
+            highlight.animateTo(0f, tween(SAVED_HIGHLIGHT_FADE_MS))
+            highlightedId = null
+        }
+
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -235,6 +295,11 @@ fun StreamScreen(
                     MemoryCardView(
                         record = record,
                         mediaFile = resolveMediaFile(record.raw.mediaRelPath),
+                        modifier = if (record.raw.id == highlightedId) {
+                            Modifier.savedFlash(colors.signal) { highlight.value }
+                        } else {
+                            Modifier
+                        },
                         showTags = false,
                         onClick = { onSelectMemory(record) },
                         onOpenMedia = { onOpenMedia(record) }

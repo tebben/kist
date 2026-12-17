@@ -218,6 +218,8 @@ fun KistApp(
     // Stream and Vault window sizes: each grows a page at a time while scrolling (see StreamPaging).
     var streamLimit by remember { mutableIntStateOf(StreamPaging.PAGE_SIZE) }
     var vaultLimit by remember { mutableIntStateOf(StreamPaging.PAGE_SIZE) }
+    // The memory the user just saved from the composer; the Stream scrolls to it once, then clears this.
+    var streamJumpToId by remember { mutableStateOf<Long?>(null) }
     var vaultStats by remember { mutableStateOf(VaultStats(0, 0L, 1, 256)) }
 
     var draftText by remember { mutableStateOf("") }
@@ -536,6 +538,8 @@ fun KistApp(
                         memories = streamMemories,
                         loadedLimit = streamLimit,
                         onLoadMore = { streamLimit = StreamPaging.nextLimit(streamLimit) },
+                        jumpToMemoryId = streamJumpToId,
+                        onJumpHandled = { streamJumpToId = null },
                         draftText = draftText,
                         draftMediaUri = draftMediaUri,
                         enginePillLabel = enginePillLabel,
@@ -559,7 +563,12 @@ fun KistApp(
                                     Toast.makeText(context, "Unsupported file type", Toast.LENGTH_SHORT).show()
                                     return@launch
                                 }
+                                // An old photo sorts by its EXIF date, possibly far below the loaded window.
+                                container.repository.streamPositionOf(inserted.raw.id)?.let { position ->
+                                    streamLimit = StreamPaging.limitToInclude(position, streamLimit)
+                                }
                                 refreshVaultData()
+                                streamJumpToId = inserted.raw.id
                                 // Notes and camera shots get the phone's location (opt-in); imported images keep
                                 // their own GPS tags. The fix may take seconds, so it runs beside enrichment.
                                 if (uriSnapshot == null || isInAppCameraUri(uriSnapshot)) {

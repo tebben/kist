@@ -59,13 +59,12 @@ object LlmEnrichmentPrompts {
 
     /**
      * Vision prompt for [type], or `null` when the image needs no caption (receipts use OCR facts).
-     * [language] is the language the caption must be written in; with Auto, [note] decides when present.
+     * [language] is the language the caption must be written in (see [SummaryLanguagePolicy]).
      */
     fun captionPrompt(
         type: MediaType,
         ocrText: String?,
-        language: SummaryLanguage = SummaryLanguage.DEFAULT,
-        note: String? = null
+        language: LanguageOption = SummaryLanguages.ENGLISH
     ): String? {
         val base = when (type) {
             MediaType.PHOTO -> PHOTO_CAPTION_PROMPT
@@ -74,7 +73,7 @@ object LlmEnrichmentPrompts {
             MediaType.TICKET -> TICKET_CAPTION_PROMPT
             MediaType.RECIPE -> RECIPE_CAPTION_PROMPT
             MediaType.DOCUMENT -> DOCUMENT_CAPTION_PROMPT
-        } + " " + SummaryLanguagePrompts.captionInstruction(language, note)
+        } + " " + SummaryLanguagePrompts.captionInstruction(language)
         val ocr = ocrText?.takeIf { it.isNotBlank() }?.takeIf { type != MediaType.PHOTO } ?: return base
         return "$base\nText read from the image by OCR (may contain errors):\n${ocr.take(MAX_CAPTION_OCR_CHARS)}"
     }
@@ -98,11 +97,12 @@ object LlmEnrichmentPrompts {
     fun buildEnrichmentPrompt(
         input: LlmEnrichmentInput,
         caption: String?,
-        language: SummaryLanguage = SummaryLanguage.DEFAULT
+        language: LanguageOption = SummaryLanguages.ENGLISH
     ): String = buildString {
         val note = userNote(input)
         val hasAttachment = input.kind != MemoryKind.FACT
-        appendLine("You index a private offline memory archive. Read the memory and reply with exactly these lines:")
+        appendLine("You index a private offline memory archive. Read the memory and reply with exactly these lines.")
+        appendLine(SummaryLanguagePrompts.summaryHeader(language))
         appendLine(
             when {
                 hasAttachment && note != null -> ATTACHMENT_SUMMARY_RULE
@@ -139,6 +139,10 @@ object LlmEnrichmentPrompts {
         appendLine("Do not invent facts that are not in the memory.")
         append(SummaryLanguagePrompts.summaryInstruction(language))
     }
+
+    /** Language for this memory's caption, summary and tags under [setting]. */
+    fun writingLanguage(input: LlmEnrichmentInput, setting: SummaryLanguage): LanguageOption =
+        SummaryLanguagePolicy.resolve(setting, userNote(input), input.ocrText)
 
     /** The text the user typed, or `null` for a generated capture placeholder. */
     fun userNote(input: LlmEnrichmentInput): String? =
@@ -179,6 +183,12 @@ class MemoryLlmEnricher(
             listOf(input.rawText, input.ocrText, input.structuredFacts, input.fileName, input.exifLocation)
         )
 
+    /** True only when [summary] is clearly in a language other than [target]; unclear text counts as fine. */
+    private fun isWrongLanguage(summary: String?, target: LanguageOption): Boolean {
+        val detected = summary?.let(LanguageDetector::detect) ?: return false
+        return detected != target.code
+    }
+
     /** True when a real model is installed and selected, so enrichment should be attempted. */
     val isAvailable: Boolean
         get() = isEngineAvailable()
@@ -186,21 +196,25 @@ class MemoryLlmEnricher(
     suspend fun enrich(input: LlmEnrichmentInput): MemoryLlmEnrichment? {
         val engine = acquireEngine() ?: return null
         return try {
-            val language = summaryLanguage()
+            val language = LlmEnrichmentPrompts.writingLanguage(input, summaryLanguage())
             val note = LlmEnrichmentPrompts.userNote(input)
             val captionPrompt = input.effectiveMediaType
                 ?.takeIf { input.imagePath != null }
-                ?.let { LlmEnrichmentPrompts.captionPrompt(it, input.ocrText, language, note) }
+                ?.let { LlmEnrichmentPrompts.captionPrompt(it, input.ocrText, language) }
             val caption = captionPrompt?.let { prompt ->
                 LlmEnrichmentParser.cleanCaption(engine.describeImage(input.imagePath!!, prompt))
             }
 
             val spaces = if (routeSpaces) input.candidateSpaces else emptyList()
             val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(input.copy(candidateSpaces = spaces), caption, language)
-            val parsed = LlmEnrichmentParser.parseEnrichment(
-                raw = engine.generate(prompt, maxTokens),
-                allowedSpaceCodes = spaces.map { it.code }.toSet()
-            )
+            val allowedCodes = spaces.map { it.code }.toSet()
+            var parsed = LlmEnrichmentParser.parseEnrichment(engine.generate(prompt, maxTokens), allowedCodes)
+            // Small models drift back to English (or to the note's language); one retry with a louder line.
+            if (isWrongLanguage(parsed.summary, language)) {
+                val retryPrompt = prompt + "\n" + SummaryLanguagePrompts.retryInstruction(language)
+                val retried = LlmEnrichmentParser.parseEnrichment(engine.generate(retryPrompt, maxTokens), allowedCodes)
+                if (retried.summary != null && !isWrongLanguage(retried.summary, language)) parsed = retried
+            }
             // Small models still echo the note now and then, sometimes translated; a summary that only
             // restates it adds nothing.
             val summary = parsed.summary?.let { restoreNames(it, input) }?.takeUnless {
