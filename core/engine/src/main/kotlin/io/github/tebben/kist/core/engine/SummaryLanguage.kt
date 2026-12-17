@@ -70,37 +70,43 @@ sealed interface SummaryLanguage {
     }
 }
 
-/**
- * Prompt lines for a [SummaryLanguage]. Auto is left to the model, which reads every language, instead
- * of an on-device language detector: no extra dependency (ML Kit language ID is closed source) and no
- * list of supported languages to keep up to date.
- */
-object SummaryLanguagePrompts {
+/** Turns the setting into one concrete language for a memory. */
+object SummaryLanguagePolicy {
 
-    private const val MAX_NOTE_HINT_CHARS = 200
+    /**
+     * A fixed language is used as is. **Auto** asks [LanguageDetector]: the note decides when it has a clear
+     * language (mixed Dutch/English goes to whichever grammar dominates), else the OCR or document text, else
+     * English. Kist picks the language itself because Gemma E2B does not follow "the note's language" reliably.
+     */
+    fun resolve(language: SummaryLanguage, note: String?, sourceText: String?): LanguageOption = when (language) {
+        is SummaryLanguage.Fixed -> language.option
+        SummaryLanguage.Auto ->
+            listOfNotNull(note, sourceText).firstNotNullOfOrNull { text ->
+                SummaryLanguages.byCode(LanguageDetector.detect(text))
+            } ?: SummaryLanguages.ENGLISH
+    }
+}
+
+/** Prompt lines that name the resolved language; repeated at the top and bottom so a small model keeps it. */
+object SummaryLanguagePrompts {
 
     private const val KEEP_VERBATIM = "Keep names, numbers, dates and codes exactly as written."
 
-    /** Caption (vision) prompt line. With Auto the caption call cannot see the note, so a short excerpt is quoted. */
-    fun captionInstruction(language: SummaryLanguage, note: String?): String = when (language) {
-        is SummaryLanguage.Fixed ->
-            "Write in ${language.option.englishName}, even when the image is in another language. $KEEP_VERBATIM"
-        SummaryLanguage.Auto -> note?.takeIf { it.isNotBlank() }?.let {
-            "Write in the same language as this note from the user: \"${it.take(MAX_NOTE_HINT_CHARS)}\". $KEEP_VERBATIM"
-        } ?: "Write in the language of the readable text in the image; if there is no text, write in English. " +
-            KEEP_VERBATIM
-    }
+    /** Caption (vision) prompt line. */
+    fun captionInstruction(language: LanguageOption): String =
+        "Write in ${language.englishName}, even when the image is in another language. $KEEP_VERBATIM"
 
-    /** Last lines of the SUMMARY / TAGS / SPACE prompt. */
-    fun summaryInstruction(language: SummaryLanguage): String {
-        val which = when (language) {
-            is SummaryLanguage.Fixed ->
-                "in ${language.option.englishName}, even when the memory is in another language"
-            SummaryLanguage.Auto ->
-                "in the language of the user's note; if there is no note, in the language of the OCR or document " +
-                    "text; if there is neither, in English"
-        }
-        return "Language: write SUMMARY and TAGS $which. Keep the labels SUMMARY, TAGS and SPACE in English. " +
-            "Copy names exactly as written."
-    }
+    /** First line of the SUMMARY / TAGS / SPACE prompt. */
+    fun summaryHeader(language: LanguageOption): String =
+        "Write the SUMMARY and TAGS in ${language.englishName}."
+
+    /** Last line of the SUMMARY / TAGS / SPACE prompt. */
+    fun summaryInstruction(language: LanguageOption): String =
+        "Language: write SUMMARY and TAGS in ${language.englishName}, even when the memory is in another " +
+            "language. Keep the labels SUMMARY, TAGS and SPACE in English. Copy names exactly as written."
+
+    /** Appended for the single retry when the first SUMMARY came back in another language. */
+    fun retryInstruction(language: LanguageOption): String =
+        "IMPORTANT: your SUMMARY was not in ${language.englishName}. Write the SUMMARY and TAGS in " +
+            "${language.englishName}."
 }
