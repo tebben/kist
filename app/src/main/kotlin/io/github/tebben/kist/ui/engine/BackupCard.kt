@@ -40,6 +40,7 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.tebben.kist.core.engine.backup.BackupCrypto
 import io.github.tebben.kist.core.engine.backup.BackupManifest
 import io.github.tebben.kist.core.model.EuropeanFormat
+import io.github.tebben.kist.ui.components.FieldNote
 import io.github.tebben.kist.ui.components.ActivityMeter
 import io.github.tebben.kist.ui.components.FieldLabel
 import io.github.tebben.kist.ui.components.FieldTextAction
@@ -121,11 +122,7 @@ fun BackupCard(
                 color = colors.muted
             )
         }
-        Text(
-            text = "AES-256-GCM · LOST PASSPHRASE = LOST BACKUP",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted
-        )
+        FieldNote("Lose the passphrase and the backup is lost (AES-256-GCM).")
     }
 }
 

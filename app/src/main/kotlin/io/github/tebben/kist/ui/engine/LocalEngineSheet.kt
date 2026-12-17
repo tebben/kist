@@ -47,6 +47,7 @@ import io.github.tebben.kist.core.model.ModelMemoryTier
 import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.VaultStats
+import io.github.tebben.kist.ui.components.FieldNote
 import io.github.tebben.kist.ui.components.ActivityMeter
 import io.github.tebben.kist.ui.components.CloseGlyph
 import io.github.tebben.kist.ui.components.DotMatrixText
@@ -158,10 +159,8 @@ fun LocalEngineSheet(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "WORKS OFFLINE WITH BUILT-IN FALLBACKS. HEAVY MODELS UNLOAD AFTER 2 MIN IDLE.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.muted,
+                        FieldNote(
+                            text = "Works offline with built-in fallbacks. Heavy models unload after 2 min idle.",
                             modifier = Modifier.weight(1f)
                         )
                         ModelActionButton(

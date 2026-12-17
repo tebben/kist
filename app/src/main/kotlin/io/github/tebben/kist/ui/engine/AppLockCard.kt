@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.lock.AppLockState
 import io.github.tebben.kist.lock.LockTimeout
+import io.github.tebben.kist.ui.components.FieldNote
 import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.components.Led
 import io.github.tebben.kist.ui.theme.LocalKistColors
@@ -99,13 +100,11 @@ fun AppLockCard(
                 }
             }
         }
-        Text(
-            text = buildString {
-                append("CAMERA, PICKERS AND VIEWERS GET 5 MIN")
-                if (isDevBuild) append(" · DEV BUILD: OFF BY DEFAULT")
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted
+        FieldNote(
+            buildString {
+                append("Camera, pickers and viewers always get 5 min.")
+                if (isDevBuild) append(" Dev build: off by default.")
+            }
         )
     }
 }
