@@ -447,13 +447,17 @@ private fun PhotoContactCard(
         modifier = modifier,
         trailing = if (mediaFile != null) {
             {
-                LocalMemoryThumbnail(
-                    file = mediaFile,
+                Box(
                     modifier = Modifier
                         .width(84.dp)
                         .fillMaxHeight()
                         .clickable(onClick = onOpenMedia ?: onClick)
-                )
+                ) {
+                    LocalMemoryThumbnail(
+                        file = mediaFile,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
             }
         } else null
     ) {
@@ -612,17 +616,35 @@ fun TagRow(tags: List<String>) {
 }
 
 @Composable
-fun LocalMemoryThumbnail(file: File, modifier: Modifier = Modifier) {
-    val cacheKey = ThumbnailCache.keyFor(file)
-    val bitmap by produceState(initialValue = ThumbnailCache.get(cacheKey), key1 = cacheKey) {
-        if (value == null) value = ThumbnailCache.load(file, cacheKey)
+fun LocalMemoryThumbnail(
+    file: File,
+    modifier: Modifier = Modifier,
+    maxSidePx: Int = ThumbnailCache.THUMB_MAX_SIDE_PX,
+    contentScale: ContentScale = ContentScale.Crop
+) {
+    val cacheKey = ThumbnailCache.keyFor(file, maxSidePx)
+    val exactHit = ThumbnailCache.get(cacheKey)
+    val previewHit = if (exactHit == null && maxSidePx > ThumbnailCache.THUMB_MAX_SIDE_PX) {
+        ThumbnailCache.get(ThumbnailCache.keyFor(file, ThumbnailCache.THUMB_MAX_SIDE_PX))
+    } else {
+        null
     }
+    val loaded by produceState(initialValue = exactHit ?: previewHit, key1 = cacheKey) {
+        val cached = ThumbnailCache.get(cacheKey)
+        if (cached != null) {
+            value = cached
+        } else {
+            value = previewHit
+            ThumbnailCache.load(file, maxSidePx, cacheKey)?.let { value = it }
+        }
+    }
+    val bitmap = exactHit ?: loaded
     val colors = LocalKistColors.current
     if (bitmap != null) {
         Image(
-            bitmap = bitmap!!,
+            bitmap = bitmap,
             contentDescription = null,
-            contentScale = ContentScale.Crop,
+            contentScale = contentScale,
             modifier = modifier
         )
     } else {
@@ -630,11 +652,7 @@ fun LocalMemoryThumbnail(file: File, modifier: Modifier = Modifier) {
             modifier = modifier.background(colors.recessed),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = file.name,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.muted
-            )
+            GalleryGlyph(color = colors.muted.copy(alpha = 0.45f), size = 18.dp)
         }
     }
 }

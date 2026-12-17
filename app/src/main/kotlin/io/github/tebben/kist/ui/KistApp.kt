@@ -575,7 +575,7 @@ fun KistApp(
                         onSelectMemory = { inspectedMemory = it },
                         onOpenMedia = ::openMedia,
                         onOpenEngine = { showEngineSheet = true },
-                        resolveMediaFile = container::resolveMediaFile,
+                        resolveMediaFile = container::mediaFileFor,
                         quickCapture = quickCapture,
                         onConsumeQuickCapture = onConsumeQuickCapture,
                         reindexCount = if (reindexBannerDismissed) 0 else vaultStats.undetectedMediaCount,
@@ -631,7 +631,7 @@ fun KistApp(
                         onSelectMemory = { inspectedMemory = it },
                         onOpenMedia = ::openMedia,
                         onOpenEngine = { showEngineSheet = true },
-                        resolveMediaFile = container::resolveMediaFile
+                        resolveMediaFile = container::mediaFileFor
                     )
 
                     KistTab.ASK -> AskScreen(
@@ -703,7 +703,7 @@ fun KistApp(
                             }
                         },
                         loadSourceRecords = { ids -> container.repository.getRecordsByIds(ids) },
-                        resolveMediaFile = container::resolveMediaFile
+                        resolveMediaFile = container::mediaFileFor
                     )
                 }
               }

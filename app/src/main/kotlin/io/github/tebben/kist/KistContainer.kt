@@ -9,6 +9,7 @@ import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.data.MediaStoreManager
 import io.github.tebben.kist.core.data.SummaryLanguageSetting
+import io.github.tebben.kist.core.data.ThumbnailStore
 import io.github.tebben.kist.core.data.VaultBackupManager
 import io.github.tebben.kist.core.data.models.HuggingFaceModelDownloader
 import io.github.tebben.kist.core.data.models.LiteRtEmbeddingGemma2Engine
@@ -42,6 +43,7 @@ import io.github.tebben.kist.lock.DeviceAuth
 import io.github.tebben.kist.ui.KEY_HEADER_STYLE
 import io.github.tebben.kist.ui.KEY_REINDEX_BANNER_DISMISSED
 import io.github.tebben.kist.ui.UI_PREFS
+import io.github.tebben.kist.ui.components.ThumbnailCache
 import io.github.tebben.kist.ui.engine.BackupController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -84,7 +86,16 @@ class KistContainer(context: Context) {
         ),
         appVersion = BuildConfig.VERSION_NAME
     ).also { it.cleanUpLeftovers() }
-    val mediaManager = MediaStoreManager(appContext)
+    val thumbnailStore = ThumbnailStore(File(appContext.cacheDir, "thumbs"))
+    val mediaManager = MediaStoreManager(appContext) { file ->
+        thumbnailStore.deleteFor(file)
+        ThumbnailCache.evict(file)
+    }
+
+    init {
+        ThumbnailCache.configure(thumbnailStore)
+        ThumbnailCache.clear()
+    }
 
     val heuristicEmbeddingEngine = LocalHeuristicEmbeddingEngine()
     val stubOcrEngine = StubOcrEngine()
@@ -221,6 +232,8 @@ class KistContainer(context: Context) {
         manager = backupManager,
         scope = appScope,
         onBeforeRestart = {
+            thumbnailStore.clear()
+            ThumbnailCache.clear()
             // A restored vault may need re-detection again, so bring the re-index banner back.
             appContext.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).edit()
                 .remove(KEY_REINDEX_BANNER_DISMISSED).commit()
@@ -274,16 +287,22 @@ class KistContainer(context: Context) {
 
     fun onTrimMemory(level: Int) {
         val pressure = MemoryTrimMapper.fromTrimLevel(level) ?: return
+        if (pressure == MemoryPressureLevel.MODERATE || pressure == MemoryPressureLevel.CRITICAL) {
+            ThumbnailCache.clear()
+        }
         appScope.launch {
             modelManager.onMemoryPressure(pressure)
         }
     }
 
     fun onLowMemory() {
+        ThumbnailCache.clear()
         appScope.launch {
             modelManager.onMemoryPressure(MemoryPressureLevel.CRITICAL)
         }
     }
+
+    fun mediaFileFor(relPath: String?): File? = mediaManager.mediaFileFor(relPath)
 
     fun resolveMediaFile(relPath: String?): File? = mediaManager.resolveMediaFile(relPath)
 
