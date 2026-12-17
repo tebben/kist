@@ -11,11 +11,11 @@ import io.github.tebben.kist.core.data.MediaStoreManager
 import io.github.tebben.kist.core.data.SummaryLanguageSetting
 import io.github.tebben.kist.core.data.VaultBackupManager
 import io.github.tebben.kist.core.data.models.HuggingFaceModelDownloader
+import io.github.tebben.kist.core.data.models.LiteRtEmbeddingGemma2Engine
 import io.github.tebben.kist.core.data.models.LiteRtLmEngine
 import io.github.tebben.kist.core.data.models.MemoryTrimMapper
 import io.github.tebben.kist.core.data.models.ModelFileStore
 import io.github.tebben.kist.core.data.models.ModelManager
-import io.github.tebben.kist.core.data.models.OnnxEmbeddingGemmaEngine
 import io.github.tebben.kist.core.data.models.OnnxPaddleOcrEngine
 import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
 import io.github.tebben.kist.core.engine.DelegatingEmbeddingEngine
@@ -48,6 +48,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
@@ -84,23 +87,24 @@ class KistContainer(context: Context) {
     val mediaManager = MediaStoreManager(appContext)
 
     val heuristicEmbeddingEngine = LocalHeuristicEmbeddingEngine()
-    val onnxEmbeddingEngine = OnnxEmbeddingGemmaEngine()
     val stubOcrEngine = StubOcrEngine()
     val onnxOcrEngine = OnnxPaddleOcrEngine()
     val stubLlmEngine = StubLlmEngine()
     private val liteRtCacheDir = File(appContext.cacheDir, "litertlm")
+    /** ADR 0016: multilingual text + photo embedder (768-dim, up to 4 096 tokens). */
+    val embeddingGemma2Engine = LiteRtEmbeddingGemma2Engine(cacheDir = liteRtCacheDir)
     private val liteRtEngines: Map<String, LiteRtLmEngine> =
         listOf(ModelCatalog.GEMMA_4_E2B_ID, ModelCatalog.GEMMA_4_E4B_ID).associateWith { id ->
             LiteRtLmEngine(modelId = id, cacheDir = liteRtCacheDir)
         }
 
-    val modelFileStore = ModelFileStore(appContext)
+    val modelFileStore = ModelFileStore(appContext).also { it.cleanUpRetiredModels() }
     val modelDownloader = HuggingFaceModelDownloader(modelFileStore)
 
     private val managedRuntimes: Map<String, ManagedModelRuntime> =
         ModelCatalog.defaultModels.associate { model ->
             model.id to when (model.id) {
-                ModelCatalog.EMBEDDING_GEMMA_ID -> onnxEmbeddingEngine
+                ModelCatalog.EMBEDDING_GEMMA_2_ID -> embeddingGemma2Engine
                 ModelCatalog.PADDLE_OCR_ID -> onnxOcrEngine
                 in liteRtEngines -> liteRtEngines.getValue(model.id)
                 else -> StubManagedModelRuntime(
@@ -134,10 +138,10 @@ class KistContainer(context: Context) {
     )
 
     val embeddingEngine: EmbeddingEngine = DelegatingEmbeddingEngine(
-        primary = onnxEmbeddingEngine,
+        primary = embeddingGemma2Engine,
         fallback = heuristicEmbeddingEngine,
-        ensurePrimaryLoaded = { modelManager.ensureAutoLoaded(ModelCatalog.EMBEDDING_GEMMA_ID) },
-        isPrimaryAvailable = { modelManager.canAutoLoad(ModelCatalog.EMBEDDING_GEMMA_ID) }
+        ensurePrimaryLoaded = { modelManager.ensureAutoLoaded(ModelCatalog.EMBEDDING_GEMMA_2_ID) },
+        isPrimaryAvailable = { modelManager.canAutoLoad(ModelCatalog.EMBEDDING_GEMMA_2_ID) }
     )
 
     val ocrEngine: OcrEngine = DelegatingOcrEngine(
@@ -165,9 +169,11 @@ class KistContainer(context: Context) {
         acquireEngine = { llmEngine.acquirePrimary() },
         isEngineAvailable = { llmEngine.hasSelectedPrimary },
         summaryLanguage = { summaryLanguage.current },
-        // Only EmbeddingGemma vectors carry meaning across languages; the hash fallback would misjudge echoes.
+        // Only EmbeddingGemma 2 vectors carry meaning across languages; the hash fallback would misjudge echoes.
         semanticEcho = SemanticEchoGuard(
-            embed = { text -> embeddingEngine.embedDocument(text).takeIf { onnxEmbeddingEngine.isReady } }
+            embed = { text ->
+                embeddingEngine.embedDocument(text).takeIf { embeddingGemma2Engine.isReady }
+            }
         )
     )
 
@@ -226,6 +232,28 @@ class KistContainer(context: Context) {
         embeddingEngine = embeddingEngine,
         llmEngine = llmEngine
     )
+
+    private val _vectorUpdate = MutableStateFlow<Pair<Int, Int>?>(null)
+
+    /** (done, total) while [updateSearchVectors] runs, else `null`. */
+    val vectorUpdate: StateFlow<Pair<Int, Int>?> = _vectorUpdate.asStateFlow()
+
+    /**
+     * Embeds what the selected search model is missing (ADR 0016) on [appScope], so closing Local Engine does not
+     * stop it. A second call while one runs does nothing.
+     */
+    fun updateSearchVectors() {
+        if (!_vectorUpdate.compareAndSet(null, 0 to 0)) return
+        appScope.launch(Dispatchers.IO) {
+            try {
+                repository.updateSearchVectors { done, total -> _vectorUpdate.value = done to total }
+            } catch (e: IllegalStateException) {
+                android.util.Log.w("Kist", "Search vector update stopped", e)
+            } finally {
+                _vectorUpdate.value = null
+            }
+        }
+    }
 
     private val askPrewarm = AtomicReference<Job?>(null)
 

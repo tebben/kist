@@ -62,13 +62,7 @@ object ModelArtifactMatcher {
                 else -> null
             }
 
-            ModelRole.EMBEDDING -> when (ext) {
-                "onnx_data" -> model.artifacts.firstOrNull { it.localFileName == "model_q4.onnx_data" }
-                "onnx" -> model.artifacts.firstOrNull { it.localFileName == "model_q4.onnx" }
-                "json" -> model.artifacts.firstOrNull { it.localFileName == "tokenizer.json" }
-                else -> null
-            }
-
+            ModelRole.EMBEDDING,
             ModelRole.LLM_VISION -> null
         }
     }

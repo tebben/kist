@@ -4,11 +4,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Routes embeddings to [primary] (e.g., ONNX EmbeddingGemma 300M) with lazy warm loading
- * and automatic fallback to [fallback] when real weights are unavailable or explicitly unloaded.
+ * Routes embeddings to the real [primary] model (EmbeddingGemma 2, ADR 0016) with lazy warm loading and automatic
+ * fallback to [fallback] when real weights are unavailable or explicitly unloaded.
  *
- * [isPrimaryAvailable] answers, without loading anything, whether [ensurePrimaryLoaded] is expected to
- * succeed (weights installed, not unloaded by the user, no load error). It drives [indexModelId].
+ * [isPrimaryAvailable] answers, without loading anything, whether [ensurePrimaryLoaded] is expected to succeed
+ * (weights installed, not unloaded by the user, no load error). It drives [indexModelId] and [supportsImages].
  */
 class DelegatingEmbeddingEngine(
     private val primary: EmbeddingEngine,
@@ -31,6 +31,10 @@ class DelegatingEmbeddingEngine(
     override val indexModelId: String
         get() = if (primary.isReady || isPrimaryAvailable()) primary.modelId else fallback.modelId
 
+    /** True when the real model reads images and is installed; the hash fallback never does. */
+    override val supportsImages: Boolean
+        get() = primary.supportsImages && (primary.isReady || isPrimaryAvailable())
+
     override suspend fun embedDocument(text: String): FloatArray =
         try {
             resolveActiveEngine().embedDocument(text)
@@ -44,6 +48,17 @@ class DelegatingEmbeddingEngine(
         } catch (_: IllegalStateException) {
             fallback.embedQuery(query)
         }
+
+    /** `null` when the selected model has no vision encoder or is not available; never a fallback vector. */
+    override suspend fun embedImage(imagePath: String): FloatArray? {
+        val engine = resolveActiveEngine()
+        if (engine === fallback || !engine.supportsImages) return null
+        return try {
+            engine.embedImage(imagePath)
+        } catch (_: IllegalStateException) {
+            null
+        }
+    }
 
     override suspend fun unload() {
         primary.unload()

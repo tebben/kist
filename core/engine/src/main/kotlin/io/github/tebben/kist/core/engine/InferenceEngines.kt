@@ -43,7 +43,7 @@ interface LlmEngine {
     suspend fun warmUp() = Unit
 }
 
-/** On-device text/multimodal vector embedding engine (e.g. EmbeddingGemma 300M). */
+/** On-device text/multimodal vector embedding engine (EmbeddingGemma 2). */
 interface EmbeddingEngine {
     /** Model that would embed a call made right now (may be a fallback while real weights are cold). */
     val modelId: String
@@ -61,6 +61,19 @@ interface EmbeddingEngine {
     suspend fun embedDocument(text: String): FloatArray
     suspend fun embedQuery(query: String): FloatArray
     suspend fun unload() = Unit
+
+    /**
+     * True when the model behind [indexModelId] can place an image in the same space as text queries
+     * (EmbeddingGemma 2), so a photo can be found from its pixels even when no caption names what is in it.
+     */
+    val supportsImages: Boolean
+        get() = false
+
+    /**
+     * Image vector comparable with [embedQuery] vectors, or `null` when this model has no vision encoder or the
+     * image could not be read. Unlike text, there is no fallback: a hash of pixels means nothing to a query.
+     */
+    suspend fun embedImage(imagePath: String): FloatArray? = null
 }
 
 /** On-device image text OCR engine (e.g. PaddleOCR Mobile via ONNX/NCNN). */
@@ -114,8 +127,11 @@ interface ModelLifecycleManager {
 object ModelCatalog {
     const val GEMMA_4_E2B_ID = "gemma-4-e2b-litertlm"
     const val GEMMA_4_E4B_ID = "gemma-4-e4b-litertlm"
-    const val EMBEDDING_GEMMA_ID = "embeddinggemma-300m-q4"
+    const val EMBEDDING_GEMMA_2_ID = "embeddinggemma-2-text-vision-440m"
     const val PADDLE_OCR_ID = "paddleocr-v5-mobile"
+
+    /** Model IDs removed from the catalog; cleaned from `filesDir/models/` on startup so storage is reclaimed. */
+    val retiredModelIds: List<String> = listOf("embeddinggemma-300m-q4")
 
     val defaultModels: List<LocalModelInfo> = listOf(
         LocalModelInfo(
@@ -162,14 +178,16 @@ object ModelCatalog {
                 )
             )
         ),
+        // ADR 0016: text and photos in one 768-dim space, 4K-token reads; replaces EmbeddingGemma 300M.
+        // The text+vision bundle leaves out the audio encoder Kist has no use for.
         LocalModelInfo(
-            id = EMBEDDING_GEMMA_ID,
-            displayName = "EmbeddingGemma 300M",
+            id = EMBEDDING_GEMMA_2_ID,
+            displayName = "EmbeddingGemma 2",
             role = ModelRole.EMBEDDING,
-            runtimeLabel = "ONNX · 256-dim",
-            sizeBytes = 216_000_000L,
-            license = "Open Weights",
-            details = "Multilingual meaning search (256-dim); stays warm in ~200 MB RAM.",
+            runtimeLabel = "LiteRT-LM · 768-dim · photos",
+            sizeBytes = 388_000_000L,
+            license = "Apache 2.0",
+            details = "Multilingual meaning & photo search (768-dim, up to ~3 000 words); finds photos by what they show.",
             status = ModelStatus.NOT_DOWNLOADED,
             memoryTier = ModelMemoryTier.WARM,
             requiresHfToken = false,
@@ -177,22 +195,10 @@ object ModelCatalog {
             isRuntimeWired = true,
             artifacts = listOf(
                 ModelArtifactSpec(
-                    localFileName = "model_q4.onnx",
-                    downloadUrl = "https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX/resolve/main/onnx/model_q4.onnx",
-                    expectedBytes = 1_200_000L,
-                    allowedExtensions = setOf("onnx")
-                ),
-                ModelArtifactSpec(
-                    localFileName = "model_q4.onnx_data",
-                    downloadUrl = "https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX/resolve/main/onnx/model_q4.onnx_data",
-                    expectedBytes = 197_000_000L,
-                    allowedExtensions = setOf("onnx_data")
-                ),
-                ModelArtifactSpec(
-                    localFileName = "tokenizer.json",
-                    downloadUrl = "https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX/resolve/main/tokenizer.json",
-                    expectedBytes = 18_000_000L,
-                    allowedExtensions = setOf("json")
+                    localFileName = "embeddinggemma-2-text-vision-440m.litertlm",
+                    downloadUrl = "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/main/embeddinggemma-2-text-vision-440m.litertlm",
+                    expectedBytes = 388_000_000L,
+                    allowedExtensions = setOf("litertlm")
                 )
             )
         ),

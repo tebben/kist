@@ -1,7 +1,7 @@
 # ADR 0005 — ONNX Runtime Mobile & EmbeddingGemma 300M Pipeline
 
 - **Date:** 2026-12-16
-- **Status:** Accepted
+- **Status:** Partially superseded by [ADR 0016](0016-embeddinggemma-2-experimental-photo-search.md) (EmbeddingGemma 300M replaced by EmbeddingGemma 2 on LiteRT-LM; ONNX Runtime remains for PaddleOCR v5 Mobile)
 
 ## Context
 
