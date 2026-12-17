@@ -71,6 +71,7 @@ class PlacesScreenshotTest {
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.onNodeWithText("Vault").performClick()
+            composeRule.onNodeWithText("ALL TYPES").performClick()
             composeRule.onNodeWithText("@HOME").performScrollTo().performClick()
             // The filtered list loads on background dispatchers.
             repeat(6) {
