@@ -618,12 +618,27 @@ private fun EditTextCard(initialText: String, onSave: (String) -> Unit, onCancel
     }
 }
 
+/** Prototype switch for the details fold look; screenshot tests flip it to compare options. */
+internal enum class DetailsFoldStyle { CURRENT, RAISED, KEYCAP, TAB }
+
+internal var detailsFoldStyle: DetailsFoldStyle = DetailsFoldStyle.CURRENT
+
 /**
  * Collapsible ADR 0002 technical audit fold: keeps raw-vs-derived provenance (`SOURCE · IMMUTABLE`
  * and `INDEX · RE-INDEXABLE`) one tap away without cluttering everyday reading or Inbox triage.
  */
 @Composable
 private fun DetailsFoldCard(number: String, record: MemoryRecord, open: Boolean, onToggle: () -> Unit) {
+    when (detailsFoldStyle) {
+        DetailsFoldStyle.CURRENT -> DetailsFoldCurrent(number, record, open, onToggle)
+        DetailsFoldStyle.RAISED -> DetailsFoldRaised(number, record, open, onToggle)
+        DetailsFoldStyle.KEYCAP -> DetailsFoldKeycap(number, record, open, onToggle)
+        DetailsFoldStyle.TAB -> DetailsFoldTab(number, record, open, onToggle)
+    }
+}
+
+@Composable
+private fun DetailsFoldCurrent(number: String, record: MemoryRecord, open: Boolean, onToggle: () -> Unit) {
     val colors = LocalKistColors.current
     InspectorCard {
         Row(
@@ -649,7 +664,6 @@ private fun DetailsFoldCard(number: String, record: MemoryRecord, open: Boolean,
                 color = colors.muted
             )
         }
-
         if (open) {
             Column(
                 modifier = Modifier
@@ -659,78 +673,254 @@ private fun DetailsFoldCard(number: String, record: MemoryRecord, open: Boolean,
                     .border(1.dp, colors.border, RoundedCornerShape(6.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) { DetailsFoldBody(record) }
+        }
+    }
+}
+
+/** Option A: the whole fold is one raised plate (card tone + hairline), header and body inside it. */
+@Composable
+private fun DetailsFoldRaised(number: String, record: MemoryRecord, open: Boolean, onToggle: () -> Unit) {
+    val colors = LocalKistColors.current
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+            .clip(shape)
+            .background(colors.recessed)
+            .border(1.dp, colors.border, shape)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(text = number, style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            Led(color = colors.ledGreen, size = 5.dp)
+            Text(
+                text = "DETAILS · SOURCE & INDEX",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ink,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = if (open) "HIDE ▴" else "SHOW ▾",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted
+            )
+        }
+        if (open) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) { DetailsFoldBody(record) }
+        }
+    }
+}
+
+/** Option B: a full-width keycap that latches (ink fill) while open; the body sits in a recessed well under it. */
+@Composable
+private fun DetailsFoldKeycap(number: String, record: MemoryRecord, open: Boolean, onToggle: () -> Unit) {
+    val colors = LocalKistColors.current
+    val keyShape = RoundedCornerShape(8.dp)
+    val fill = if (open) colors.chipActiveBg else colors.card
+    val ink = if (open) colors.chipActiveInk else colors.ink
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(keyShape)
+                .background(fill)
+                .border(1.dp, if (open) colors.chipActiveBg else colors.border, keyShape)
+                .clickable(onClick = onToggle)
+        ) {
+            Text(
+                text = number,
+                style = MaterialTheme.typography.labelSmall,
+                color = ink.copy(alpha = 0.6f),
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 5.dp)
+            )
+            Led(
+                color = colors.ledGreen,
+                size = 5.dp,
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 8.dp)
+            )
+            Row(
+                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Led(color = colors.ledGreen, size = 5.dp)
-                    Text(
-                        text = "SOURCE · IMMUTABLE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.ink,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                if (record.raw.isEdited) {
-                    SpecRow("ORIGINAL", record.raw.rawText, valueMono = false, valueColor = colors.muted)
-                }
-                SpecRow("CAPTURED", "${record.raw.capturedDate} ${record.raw.capturedTime}")
-                record.raw.mediaName?.let { SpecRow("FILE", it) }
-                record.location?.let { location ->
-                    val source = when (location.source) {
-                        LocationSource.EXIF -> "GPS IN PHOTO"
-                        LocationSource.DEVICE -> "PHONE" + (location.accuracyMeters?.let { " ± " + GeoMath.formatDistance(it) } ?: "")
-                    }
-                    SpecRow(
-                        "GPS",
-                        GeoMath.formatCoordinates(location.latitude, location.longitude) + " · " + source,
-                        valueColor = colors.muted
-                    )
-                }
-                // Tells "the photo had no GPS" apart from "Kist lost it" when a place is missing.
-                if (record.location == null && record.raw.kind != MemoryKind.FACT && record.raw.kind != MemoryKind.FILE) {
-                    SpecRow("GPS", "NONE IN PHOTO", valueColor = colors.muted)
-                }
-                SpecRow("ASSET", record.raw.mediaRelPath ?: "text-only", valueColor = colors.muted)
+                Text(
+                    text = "DETAILS · SOURCE & INDEX",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ink,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(text = if (open) "▴" else "▾", style = MaterialTheme.typography.labelMedium, color = ink)
+            }
+        }
+        if (open) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.recessed)
+                    .border(1.dp, colors.border, RoundedCornerShape(6.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) { DetailsFoldBody(record) }
+        }
+    }
+}
 
+/**
+ * Option C: a spec-sheet panel with a filled index tab on its top edge, like a section tab in a printed manual.
+ * Closed, it still shows a one-line read-off so it looks like a drawer with something in it.
+ */
+@Composable
+private fun DetailsFoldTab(number: String, record: MemoryRecord, open: Boolean, onToggle: () -> Unit) {
+    val colors = LocalKistColors.current
+    val panelShape = RoundedCornerShape(topStart = 0.dp, topEnd = 8.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clickable(onClick = onToggle)) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                .background(colors.chipActiveBg)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = number,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.chipActiveInk.copy(alpha = 0.6f)
+            )
+            Text(
+                text = "DETAILS",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.chipActiveInk,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(panelShape)
+                .background(colors.card)
+                .border(1.dp, colors.chipActiveBg.copy(alpha = 0.55f), panelShape)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Led(color = colors.ledGreen, size = 5.dp)
+                Text(
+                    text = "SOURCE & INDEX",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.ink,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (open) "HIDE ▴" else "SHOW ▾",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.ink
+                )
+            }
+            if (open) {
                 HorizontalDivider(thickness = 1.dp, color = colors.border, modifier = Modifier.padding(vertical = 2.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Led(color = colors.signal, size = 5.dp)
-                        Text(
-                            text = "INDEX · RE-INDEXABLE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.ink,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    if (record.derived.isSpaceUserLocked) {
-                        Text(text = "SPACE LOCKED", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-                    }
-                }
-                record.derived.mediaType?.let { SpecRow("DETECTED", it.label) }
-                if (record.mediaType == MediaType.RECEIPT) {
-                    record.derived.structuredFacts?.takeIf { it.isNotBlank() }?.let { SpecRow("FACTS", it) }
-                }
-                if (record.derived.status == EnrichmentStatus.LLM_INDEXED) {
-                    record.derived.summary?.takeIf { it.isNotBlank() }?.let {
-                        SpecRow("SUMMARY", MemoryMarkdown.toPlainText(it), valueMono = false)
-                    }
-                }
-                if (record.derived.eventDates.isNotEmpty()) {
-                    SpecRow("DATES", record.derived.eventDates.joinToString(" · ") { it.label })
-                }
-                record.derived.ocrText?.takeIf { it.isNotBlank() }?.let { ocr ->
-                    // A file's text comes from its text layer, not OCR; both open in full on tap.
-                    FullTextSpecRow(if (record.raw.kind == MemoryKind.FILE) "TEXT" else "OCR", ocr)
-                }
-                SpecRow("PIPELINE", "v${record.derived.pipelineVersion} · ${record.derived.modelId}", valueColor = colors.muted)
+                DetailsFoldBody(record)
+            } else {
+                Text(
+                    text = "CAPTURED ${record.raw.capturedDate} ${record.raw.capturedTime} · PIPELINE v${record.derived.pipelineVersion}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted
+                )
             }
         }
     }
+}
+
+@Composable
+private fun ColumnScope.DetailsFoldBody(record: MemoryRecord) {
+    val colors = LocalKistColors.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Led(color = colors.ledGreen, size = 5.dp)
+        Text(
+            text = "SOURCE · IMMUTABLE",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.ink,
+            fontWeight = FontWeight.Bold
+        )
+    }
+    if (record.raw.isEdited) {
+        SpecRow("ORIGINAL", record.raw.rawText, valueMono = false, valueColor = colors.muted)
+    }
+    SpecRow("CAPTURED", "${record.raw.capturedDate} ${record.raw.capturedTime}")
+    record.raw.mediaName?.let { SpecRow("FILE", it) }
+    record.location?.let { location ->
+        val source = when (location.source) {
+            LocationSource.EXIF -> "GPS IN PHOTO"
+            LocationSource.DEVICE -> "PHONE" + (location.accuracyMeters?.let { " ± " + GeoMath.formatDistance(it) } ?: "")
+        }
+        SpecRow(
+            "GPS",
+            GeoMath.formatCoordinates(location.latitude, location.longitude) + " · " + source,
+            valueColor = colors.muted
+        )
+    }
+    // Tells "the photo had no GPS" apart from "Kist lost it" when a place is missing.
+    if (record.location == null && record.raw.kind != MemoryKind.FACT && record.raw.kind != MemoryKind.FILE) {
+        SpecRow("GPS", "NONE IN PHOTO", valueColor = colors.muted)
+    }
+    SpecRow("ASSET", record.raw.mediaRelPath ?: "text-only", valueColor = colors.muted)
+
+    HorizontalDivider(thickness = 1.dp, color = colors.border, modifier = Modifier.padding(vertical = 2.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Led(color = colors.signal, size = 5.dp)
+            Text(
+                text = "INDEX · RE-INDEXABLE",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ink,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (record.derived.isSpaceUserLocked) {
+            Text(text = "SPACE LOCKED", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+        }
+    }
+    record.derived.mediaType?.let { SpecRow("DETECTED", it.label) }
+    if (record.mediaType == MediaType.RECEIPT) {
+        record.derived.structuredFacts?.takeIf { it.isNotBlank() }?.let { SpecRow("FACTS", it) }
+    }
+    if (record.derived.status == EnrichmentStatus.LLM_INDEXED) {
+        record.derived.summary?.takeIf { it.isNotBlank() }?.let {
+            SpecRow("SUMMARY", MemoryMarkdown.toPlainText(it), valueMono = false)
+        }
+    }
+    if (record.derived.eventDates.isNotEmpty()) {
+        SpecRow("DATES", record.derived.eventDates.joinToString(" · ") { it.label })
+    }
+    record.derived.ocrText?.takeIf { it.isNotBlank() }?.let { ocr ->
+        // A file's text comes from its text layer, not OCR; both open in full on tap.
+        FullTextSpecRow(if (record.raw.kind == MemoryKind.FILE) "TEXT" else "OCR", ocr)
+    }
+    SpecRow("PIPELINE", "v${record.derived.pipelineVersion} · ${record.derived.modelId}", valueColor = colors.muted)
 }
 
 /**
