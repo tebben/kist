@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kist Dev: the chest in near-black lines on the orange debug tile. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M50.36,32.10 L74.26,45.90 L57.64,55.50 L33.74,41.70 Z M33.74,62.10 L57.64,75.90 L57.64,55.50 L33.74,41.70 Z M74.26,66.30 L57.64,75.90 L57.64,55.50 L74.26,45.90 Z M33.74,47.70 L57.64,61.50 L74.26,51.90"
+        android:strokeColor="#0C0C0D"
+        android:strokeWidth="1.32"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M55.14,34.86 L38.52,44.46 L38.52,64.86 M69.48,43.14 L52.86,52.74 L52.86,73.14"
+        android:strokeColor="#0C0C0D"
+        android:strokeWidth="0.92"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#0C0C0D"
+        android:pathData="M68.29,52.95 L63.61,55.65 L63.61,62.85 L68.29,60.15 Z" />
+</vector>

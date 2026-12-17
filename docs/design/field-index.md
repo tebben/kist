@@ -34,8 +34,8 @@ Visual aesthetic inspired by Dieter Rams / Teenage Engineering pocket instrument
 
 ## 3. Brand Mark
 
-- **Mark:** 5×7 dot-matrix `K` (TE-style LED display). Lit pixels in `ink`, unlit pixels faintly visible in `border`, and exactly one lit `signal` pixel (bottom-right, "one memory").
-- **Pixel map** (`#` lit, `*` signal, `.` unlit): `#...#` / `#..#.` / `#.#..` / `##...` / `#.#..` / `#..#.` / `#...*`
+- **Mark:** a keepsake chest (*kist*) as an isometric line drawing, in the style of an instrument manual illustration: three faces, lid seam, two straps, and exactly one `signal` latch ("one memory"). Lines in `displayInk` on the near-black `display` tile; Kist Dev uses near-black lines on the orange tile. The widget and in-app marks still use the older 5×7 dot-matrix `K`.
+- **Dot-matrix K pixel map** (widget and in-app mark; `#` lit, `*` signal, `.` unlit): `#...#` / `#..#.` / `#.#..` / `##...` / `#.#..` / `#..#.` / `#...*`
 - **In-app:** `KistMarkTile` (`ui/components/KistIcons.kt`): `30.dp` dark display window (`#18191C`, launcher palette in both themes) with a `1.dp` `border` hairline and the mark at `60%` height, placed `10.dp` before the page heading in the Stream, Vault, and Ask headers (the heading names the current page, not the app).
 - **Launcher:** adaptive icon with `#18191C` background, `ic_launcher_foreground.xml` (lit `#FAF9F6`, unlit `#2A2D33`, signal `#FF5A2A`), and `ic_launcher_monochrome.xml` for Android 13+ themed icons (lit + signal pixels only).
 - **Rules:** no texture, wear, or gradients; orange stays a single pixel, never a fill.
