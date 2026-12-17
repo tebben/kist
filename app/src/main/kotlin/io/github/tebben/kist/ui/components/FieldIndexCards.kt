@@ -225,22 +225,27 @@ private const val METER_SEGMENTS = 5
 fun ProcessingMeter(modifier: Modifier = Modifier) {
     val colors = LocalKistColors.current
     val sweep = rememberInfiniteTransition(label = "processing-meter")
-    val head by sweep.animateFloat(
+    val head = sweep.animateFloat(
         initialValue = 0f,
         targetValue = METER_SEGMENTS.toFloat(),
         animationSpec = infiniteRepeatable(tween(durationMillis = 1_000, easing = LinearEasing)),
         label = "processing-meter-head"
     )
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    // The sweep is read only while drawing, so each frame repaints five squares instead of recomposing the card.
+    Canvas(modifier = modifier.size(width = 5.dp * METER_SEGMENTS + 3.dp * (METER_SEGMENTS - 1), height = 5.dp)) {
+        val side = 5.dp.toPx()
+        val step = side + 3.dp.toPx()
+        val corner = CornerRadius(1.dp.toPx())
+        val at = head.value
         repeat(METER_SEGMENTS) { index ->
             // Distance behind the moving head, wrapping around so the tail carries over.
-            val behind = (head - index + METER_SEGMENTS) % METER_SEGMENTS
+            val behind = (at - index + METER_SEGMENTS) % METER_SEGMENTS
             val glow = (1f - behind / 3f).coerceIn(0f, 1f)
-            Box(
-                modifier = Modifier
-                    .size(5.dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(if (glow > 0f) colors.signal.copy(alpha = 0.2f + 0.8f * glow) else colors.border)
+            drawRoundRect(
+                color = if (glow > 0f) colors.signal.copy(alpha = 0.2f + 0.8f * glow) else colors.border,
+                topLeft = Offset(index * step, 0f),
+                size = Size(side, side),
+                cornerRadius = corner
             )
         }
     }
@@ -578,6 +583,22 @@ internal fun relativeStamp(date: String, time: String, today: LocalDate = KistCl
 /** Slots preview at most 3 lines (files: name + 2); the full text lives in the inspector. */
 private const val SLOT_TEXT_LINES = 3
 
+/** Source lines and characters a three-line slot preview reads; enough after markdown symbols are dropped. */
+private const val SLOT_PREVIEW_MAX_LINES = 24
+private const val SLOT_PREVIEW_MAX_CHARS = 1_200
+
+/**
+ * Plain preview of the start of [text] for a slot, kept across recompositions. Long notes, recipes and PDF text
+ * used to be parsed and laid out whole every time a card scrolled into view, only to show three lines.
+ */
+@Composable
+private fun rememberSlotPreview(text: String): String = remember(text) { slotPreview(text) }
+
+internal fun slotPreview(text: String): String {
+    val head = text.lineSequence().take(SLOT_PREVIEW_MAX_LINES).joinToString("\n").take(SLOT_PREVIEW_MAX_CHARS)
+    return MemoryMarkdown.preview(head)
+}
+
 /** Slot meta line: smaller than labels, all caps (`■ INBOX  TODAY 19:36 · PHOTO`). */
 @Composable
 private fun MetaStyle(): TextStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.7.sp)
@@ -629,7 +650,7 @@ private fun PhotoContactCard(
         } else null
     ) {
         Text(
-            text = MemoryMarkdown.preview(imageCardText(record)),
+            text = rememberSlotPreview(imageCardText(record)),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink,
             maxLines = SLOT_TEXT_LINES,
@@ -707,7 +728,7 @@ private fun ReceiptCard(
         val facts = record.derived.structuredFacts
         if (facts != null && record.raw.text.isNotBlank() && !facts.contains(record.raw.text.trim())) {
             Text(
-                text = MemoryMarkdown.preview(record.raw.text),
+                text = remember(record.raw.text) { MemoryMarkdown.preview(record.raw.text) },
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.muted
             )
@@ -729,7 +750,7 @@ private fun FactIndexCard(
     MemorySlot(record = record, shape = shape, typeLabel = record.mediaType?.let(::shortType), onClick = onClick, modifier = modifier) {
         Text(
             // Slots stay plain: markdown symbols dropped, list lines kept (`· melk`), cut at three lines.
-            text = MemoryMarkdown.preview(record.raw.text),
+            text = rememberSlotPreview(record.raw.text),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink,
             maxLines = SLOT_TEXT_LINES,
@@ -770,7 +791,7 @@ private fun FileIndexCard(
             )
         }
         Text(
-            text = MemoryMarkdown.preview(fileCardText(record)),
+            text = rememberSlotPreview(fileCardText(record)),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink,
             maxLines = SLOT_TEXT_LINES - 1,
@@ -786,7 +807,8 @@ private fun fileCardText(record: MemoryRecord): String {
     record.derived.summary
         ?.takeIf { it.isNotBlank() && record.derived.status == EnrichmentStatus.LLM_INDEXED }
         ?.let { return it }
-    return record.derived.ocrText?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }
+    // A PDF's text layer can run to many pages; only the first three non-empty lines are needed.
+    return record.derived.ocrText?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }
         ?.take(3)?.joinToString(" · ")?.takeIf { it.isNotEmpty() }
         ?: text
 }

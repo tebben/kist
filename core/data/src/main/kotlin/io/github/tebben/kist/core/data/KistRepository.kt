@@ -104,6 +104,19 @@ class KistRepository(
     private fun notifyChanged() {
         _changes.update { it + 1 }
     }
+
+    /**
+     * Recent query embeddings by "model|query". Every committed write refreshes an open Vault search (and its map),
+     * which re-embedded the same words through EmbeddingGemma 2 on the CPU each time while photos were processing.
+     */
+    private val queryVectorCache = object : LinkedHashMap<String, FloatArray>(QUERY_VECTOR_CACHE_SIZE, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?): Boolean =
+            size > QUERY_VECTOR_CACHE_SIZE
+    }
+
+    /** Media folder size, walked again only after a write ([changes] moved on); every refresh used to `stat()` it. */
+    @Volatile
+    private var mediaBytesCache: Pair<Long, Long>? = null
     private val placeStore = PlaceStore(dbHelper)
     private val mediaTextReader = MediaTextReader(ocrEngine, context.cacheDir)
 
@@ -916,7 +929,7 @@ class KistRepository(
     }
 
     override suspend fun listReceipts(spaceId: Long?): List<MemoryRecord> = withContext(ioDispatcher) {
-        queryOrderedRecords(spaceId).filter { it.mediaType == MediaType.RECEIPT }
+        queryOrderedRecords(spaceId, receiptsOnly = true).filter { it.mediaType == MediaType.RECEIPT }
     }
 
     /**
@@ -1225,7 +1238,7 @@ class KistRepository(
         withContext(ioDispatcher) {
             val trimmed = query.trim()
             val ftsIds = if (mode == SearchMode.MEANING) emptyList() else searchFtsIds(trimmed, spaceId, limit = 30)
-            val queryVector = if (mode == SearchMode.WORDS) null else embeddingEngine.embedQuery(trimmed)
+            val queryVector = if (mode == SearchMode.WORDS) null else embedQueryCached(trimmed)
             val vecHits = queryVector?.let { scoreAllVectors(it, spaceId, limit = 30) }.orEmpty()
             val imageHits = queryVector?.let { scoreImageVectors(it, spaceId) }.orEmpty()
             val ranked = SearchRanking.rank(ftsIds, vecHits, imageHits = imageHits)
@@ -1234,6 +1247,24 @@ class KistRepository(
             val byId = getRecordsByIds(ranked.map { it.first }).associateBy { it.raw.id }
             ranked.mapNotNull { byId[it.first] } to ranked.toMap()
         }
+
+    /**
+     * The query vector for [query], reused while the same model is warm. A cold model reports the fallback id, so
+     * the first call after an eviction embeds again and the result is stored under the model that made it.
+     */
+    private suspend fun embedQueryCached(query: String): FloatArray {
+        synchronized(queryVectorCache) { queryVectorCache["${embeddingEngine.modelId}|$query"] }?.let { return it }
+        val vector = embeddingEngine.embedQuery(query)
+        val key = "${embeddingEngine.modelId}|$query"
+        synchronized(queryVectorCache) { queryVectorCache[key] = vector }
+        return vector
+    }
+
+    private fun mediaBytes(): Long {
+        val stamp = _changes.value
+        mediaBytesCache?.let { (at, bytes) -> if (at == stamp) return bytes }
+        return mediaManager.totalMediaBytes().also { mediaBytesCache = stamp to it }
+    }
 
     suspend fun getVaultStats(): VaultStats = withContext(ioDispatcher) {
         val db = dbHelper.readableDatabase
@@ -1270,7 +1301,7 @@ class KistRepository(
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
         VaultStats(
             memoryCount = count,
-            totalSizeBytes = mediaManager.totalVaultBytes(),
+            totalSizeBytes = mediaManager.databaseBytes() + mediaBytes(),
             pipelineVersion = KistDatabaseHelper.PIPELINE_VERSION,
             vectorDimensions = embeddingEngine.dimensions,
             activeEmbeddingModelId = activeModelId,
@@ -1352,10 +1383,18 @@ class KistRepository(
         return "$base$index"
     }
 
-    private fun queryOrderedRecords(spaceId: Long?, limit: Int? = null): List<MemoryRecord> {
+    /**
+     * [receiptsOnly] narrows in SQL to rows that can be receipts (detected, picked by the user, or an old RECEIPT
+     * kind); callers still apply [MediaType.effective], which also honours "keep as plain note".
+     */
+    private fun queryOrderedRecords(spaceId: Long?, limit: Int? = null, receiptsOnly: Boolean = false): List<MemoryRecord> {
         val sql = buildString {
             append(BASE_RECORD_SELECT)
-            if (spaceId != null) append(" WHERE d.space_id = ? ")
+            val where = listOfNotNull(
+                "d.space_id = ?".takeIf { spaceId != null },
+                "(d.media_type = 'RECEIPT' OR ut.media_type = 'RECEIPT' OR r.kind = 'RECEIPT')".takeIf { receiptsOnly }
+            )
+            if (where.isNotEmpty()) append(" WHERE ${where.joinToString(" AND ")} ")
             append(" ORDER BY r.captured_date DESC, r.captured_time DESC, r.id DESC")
             if (limit != null) append(" LIMIT $limit")
         }
@@ -1495,6 +1534,7 @@ class KistRepository(
         private val IMAGE_KINDS = setOf(MemoryKind.IMAGE, MemoryKind.PHOTO, MemoryKind.RECEIPT)
         private val IMAGE_KINDS_SQL = IMAGE_KINDS.joinToString(",") { "'${it.name}'" }
         private const val MIN_VECTOR_SIMILARITY = 0.05f
+        private const val QUERY_VECTOR_CACHE_SIZE = 16
         private const val OCR_MODEL_PREFIX = "paddleocr"
 
         /**
