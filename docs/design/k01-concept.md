@@ -44,7 +44,7 @@ for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tr
   the ticker or the level meter.
 - Slots: `MEM` + number at one size, all-caps 9,5.sp meta line (`■ INBOX  TODAY 19:42 · RCPT`), 3 text lines max,
   relative dates up to four weeks (`TODAY 19:42`, `YESTERDAY 09:07`, `3D AGO`, `2W AGO`) then `YYYY-MM-DD`.
-  Type codes: PHOTO, SCRN, RCPT, TCKT, COOK, DOC. Tickets get a notched stub, receipts the sawtooth edge.
+  Type codes: PHOTO, SCRN, RCPT, TCKT, COOK, DOC. Tickets get a notched stub, receipts the sawtooth edge. Recipes get two ring-binder holes in the left edge and other documents a folded top-right corner. A receipt reads its total off on the right (`€ 23,47`), store and date stay on the left.
 - Vault search mode key cycles `MIX` / `FTS` / `VEC`.
 - A Vault search hit carries its rank inside the slot: five yellow score blocks under the `MEM` number (same place with or without a thumbnail) and lit or ghosted `FTS` / `VEC` / `PIX` words on the meta line. The list order is the rank, so there is no rank number.
 
