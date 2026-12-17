@@ -26,12 +26,34 @@ class CitationParserTest {
         assertEquals(listOf("MEM·014", "MEM·008"), resolved.map { it.memoryCode })
     }
 
-    private fun sampleRecord(id: Long, code: String, facts: String): MemoryRecord = MemoryRecord(
+    @Test
+    fun `source title is the note itself, receipt facts only for receipts`() {
+        val note = sampleRecord(2, "MEM·002", facts = null, rawText = "# Lasagne\n\n_4 personen_, oven op 180")
+        assertEquals("Lasagne 4 personen, oven op 180", CitationParser.buildEvidenceTitle(note))
+
+        val photo = sampleRecord(3, "MEM·003", facts = null, rawText = "Captured photo", ocr = "MENU\nDA MICHELE")
+        assertEquals("MENU DA MICHELE", CitationParser.buildEvidenceTitle(photo))
+
+        val receipt = sampleRecord(
+            4, "MEM·004", facts = "Albert Heijn · € 23,47 · 2026-12-16",
+            rawText = "Captured receipt", kind = MemoryKind.RECEIPT
+        )
+        assertEquals("Albert Heijn · € 23,47 · 2026-12-16", CitationParser.buildEvidenceTitle(receipt))
+    }
+
+    private fun sampleRecord(
+        id: Long,
+        code: String,
+        facts: String?,
+        rawText: String = "Sample memory $id",
+        ocr: String? = null,
+        kind: MemoryKind = MemoryKind.FACT
+    ): MemoryRecord = MemoryRecord(
         raw = RawMemory(
             id = id,
             code = code,
-            kind = MemoryKind.FACT,
-            rawText = "Sample memory $id",
+            kind = kind,
+            rawText = rawText,
             mediaRelPath = null,
             capturedAtIso = "2026-07-14T20:15:00",
             capturedDate = "2026-07-14",
@@ -41,7 +63,7 @@ class CitationParserTest {
         derived = DerivedEnrichment(
             memoryId = id,
             spaceId = travelSpace.id,
-            ocrText = null,
+            ocrText = ocr,
             summary = null,
             structuredFacts = facts,
             tags = emptyList(),
