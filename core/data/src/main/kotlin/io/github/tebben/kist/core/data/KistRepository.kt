@@ -25,7 +25,6 @@ import io.github.tebben.kist.core.engine.Sha256Verifier
 import io.github.tebben.kist.core.engine.SpaceClassifier
 import io.github.tebben.kist.core.engine.SpaceTagging
 import io.github.tebben.kist.core.model.CapturePlaceholders
-import io.github.tebben.kist.core.model.DateMath
 import io.github.tebben.kist.core.model.DefaultSpaces
 import io.github.tebben.kist.core.model.DerivedEnrichment
 import io.github.tebben.kist.core.model.DuplicateMatch
@@ -282,10 +281,12 @@ class KistRepository(
         }
         val eventDates = EventDateExtractor.extract(listOfNotNull(raw.text, ocrText).joinToString("\n"))
 
+        // Only receipts have real facts (store, total, date, serials parsed from the OCR). Anything else would just
+        // be a cut-off copy of the note or OCR text, which the index and Ask already have in full.
         val structuredFacts = if (isReceipt && !ocrText.isNullOrBlank()) {
             ReceiptFactExtractor.buildReceiptStructuredFacts(ocrText, raw.capturedDate)
         } else {
-            buildStructuredFacts(raw.text, raw.capturedDate, ocrText)
+            null
         }
 
         val spaces = listSpaces()
@@ -298,7 +299,7 @@ class KistRepository(
                     rawText = raw.text,
                     capturedDate = raw.capturedDate,
                     ocrText = ocrText,
-                    structuredFacts = structuredFacts.takeIf { isReceipt },
+                    structuredFacts = structuredFacts,
                     exifLocation = placeText,
                     imagePath = imageFile?.absolutePath,
                     candidateSpaces = if (isLocked) emptyList() else spaces.filter { it.id != inboxId },
@@ -338,15 +339,15 @@ class KistRepository(
             else -> EnrichmentStatus.INDEXED
         }
 
-        // Each fact once: the stored summary repeats the caption, and the deterministic summary and non-receipt
-        // facts only repeat the note or OCR, so they stay out of the vector.
+        // Each fact once: the stored summary repeats the caption, and the deterministic summary only repeats the
+        // note or OCR, so it stays out of the vector.
         val vectorInput = EmbeddingDocument.build(
             EmbeddingDocument.Parts(
                 note = raw.text,
                 fileName = raw.mediaName,
                 caption = llm?.caption,
                 aiSummary = llm?.summary,
-                receiptFacts = structuredFacts.takeIf { isReceipt },
+                receiptFacts = structuredFacts,
                 tags = tags,
                 location = placeText,
                 ocrText = ocrText
@@ -1454,17 +1455,6 @@ class KistRepository(
      */
     private fun ftsRawText(raw: RawMemory): String =
         listOfNotNull(MemoryMarkdown.toPlainText(raw.text), raw.mediaName).joinToString(" ")
-
-    private fun buildStructuredFacts(rawText: String, capturedDate: String, ocrText: String?): String {
-        val dates = DateMath.extractIsoDates("$rawText ${ocrText.orEmpty()}")
-        val dateAnchor = dates.firstOrNull()?.toString() ?: capturedDate
-        return if (!ocrText.isNullOrBlank()) {
-            ocrText.take(64)
-        } else {
-            // Excerpt of the words, not the markdown (`# Lasagne`, `_4 personen_`).
-            "${MemoryMarkdown.toPlainText(rawText).replace('\n', ' ').take(44)} · $dateAnchor"
-        }
-    }
 
     /** Photo captions lead; the LLM summary follows when it adds information beyond the caption. */
     private fun aiSummary(llm: MemoryLlmEnrichment): String? =
