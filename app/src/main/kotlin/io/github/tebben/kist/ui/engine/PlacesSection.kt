@@ -23,6 +23,7 @@ import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.PlaceStats
 import io.github.tebben.kist.location.DeviceLocator
 import io.github.tebben.kist.ui.components.SectionHeader
+import io.github.tebben.kist.ui.map.MapRenderer
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -47,6 +48,9 @@ fun PlacesSection(container: KistContainer, onPlacesChanged: () -> Unit) {
     var knownPlaces by remember { mutableStateOf<List<KnownPlace>>(emptyList()) }
     var suggestion by remember { mutableStateOf<SuggestedPlace?>(null) }
     var offlineCount by remember { mutableIntStateOf(0) }
+    var locatedPoints by remember { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
+    val mapSettings by container.mapSettings.state.collectAsStateWithLifecycle()
+    val offlineAreas by container.offlineAreas.state.collectAsStateWithLifecycle()
     var reloadKey by remember { mutableIntStateOf(0) }
     // What to do once the permission prompt answers.
     var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -54,6 +58,7 @@ fun PlacesSection(container: KistContainer, onPlacesChanged: () -> Unit) {
     suspend fun reload() {
         stats = container.repository.placeStats()
         knownPlaces = container.repository.listKnownPlaces()
+        locatedPoints = container.repository.locatedPoints()
         suggestion = container.repository.suggestKnownPlace()?.let { s ->
             val label = withContext(Dispatchers.IO) { container.offlinePlaceLabel(s.latitude, s.longitude) }
             SuggestedPlace(s.latitude, s.longitude, s.memoryCount, label)
@@ -63,6 +68,9 @@ fun PlacesSection(container: KistContainer, onPlacesChanged: () -> Unit) {
     LaunchedEffect(reloadKey, backfill.running, backfill.done) {
         reload()
         if (offlineCount == 0) offlineCount = withContext(Dispatchers.IO) { container.offlinePlaceCount() }
+    }
+    LaunchedEffect(Unit) {
+        if (MapRenderer.isAvailable) container.offlineAreas.refresh()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasPermission = container.deviceLocator.hasPermission()
@@ -117,8 +125,23 @@ fun PlacesSection(container: KistContainer, onPlacesChanged: () -> Unit) {
             backfillTotal = backfill.total,
             knownPlaces = knownPlaces,
             suggestion = suggestion,
-            offlinePlaceCount = offlineCount
+            offlinePlaceCount = offlineCount,
+            onlineTiles = mapSettings.onlineTiles,
+            savedAreaCount = offlineAreas.areaCount,
+            savedAreaBytes = offlineAreas.bytes,
+            locatedPoints = locatedPoints
         ),
+        onSetOnlineTiles = { container.mapSettings.setOnlineTiles(it) },
+        onDeleteSavedAreas = { container.offlineAreas.deleteAll() },
+        onRequestMyLocation = { done ->
+            withPermission {
+                scope.launch {
+                    val fix = container.deviceLocator.currentLocation()
+                    if (fix == null) Toast.makeText(context, "No location fix. Is location on?", Toast.LENGTH_SHORT).show()
+                    done(fix?.let { it.latitude to it.longitude })
+                }
+            }
+        },
         onSetRecordLocation = { on ->
             if (on) {
                 withPermission { container.locationSettings.setRecordCaptureLocation(true) }
@@ -133,29 +156,15 @@ fun PlacesSection(container: KistContainer, onPlacesChanged: () -> Unit) {
         },
         onStartBackfill = { GeocodeWorker.enqueueBackfill(container.appContext) },
         onCancelBackfill = { GeocodeWorker.cancelBackfill(container.appContext) },
-        onAddPlaceHere = { name, radius ->
-            withPermission {
-                scope.launch {
-                    val fix = container.deviceLocator.currentLocation()
-                    if (fix == null) {
-                        Toast.makeText(context, "No location fix. Is location on?", Toast.LENGTH_SHORT).show()
-                    } else {
-                        container.repository.addKnownPlace(name, fix.latitude, fix.longitude, radius)
-                        rezone()
-                    }
-                }
-            }
-        },
-        onAddSuggestedPlace = { name, radius ->
-            val spot = suggestion ?: return@PlacesCard
+        onAddPlace = { name, lat, lon, radius ->
             scope.launch {
-                container.repository.addKnownPlace(name, spot.latitude, spot.longitude, radius)
+                container.repository.addKnownPlace(name, lat, lon, radius)
                 rezone()
             }
         },
-        onUpdatePlace = { id, name, radius ->
+        onUpdatePlace = { id, name, lat, lon, radius ->
             scope.launch {
-                container.repository.updateKnownPlace(id, name, radius)
+                container.repository.updateKnownPlace(id, name, radius, lat, lon)
                 rezone()
             }
         },

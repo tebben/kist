@@ -2,7 +2,6 @@ package io.github.tebben.kist.ui.engine
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,14 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,8 +28,7 @@ import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.PlaceStats
-import io.github.tebben.kist.ui.components.ConfirmDialog
-import io.github.tebben.kist.ui.components.FieldDialog
+import io.github.tebben.kist.ui.map.MapBase
 import io.github.tebben.kist.ui.components.FieldDialogActions
 import io.github.tebben.kist.ui.components.FieldLabel
 import io.github.tebben.kist.ui.components.FieldTextAction
@@ -56,7 +52,13 @@ data class PlacesUiState(
     val knownPlaces: List<KnownPlace> = emptyList(),
     /** "Most memories are here" cluster with its offline town name, offered as Home. */
     val suggestion: SuggestedPlace? = null,
-    val offlinePlaceCount: Int = 0
+    val offlinePlaceCount: Int = 0,
+    /** Map tiles (ADR 0017): OpenFreeMap online, off by default. */
+    val onlineTiles: Boolean = false,
+    val savedAreaCount: Int = 0,
+    val savedAreaBytes: Long = 0,
+    /** Every capture location, for the dots on the known-place map. */
+    val locatedPoints: List<Pair<Double, Double>> = emptyList()
 )
 
 data class SuggestedPlace(val latitude: Double, val longitude: Double, val memoryCount: Int, val label: String?)
@@ -73,15 +75,17 @@ fun PlacesCard(
     onAllowSharedPhotoLocation: () -> Unit = {},
     onStartBackfill: () -> Unit,
     onCancelBackfill: () -> Unit,
-    onAddPlaceHere: (name: String, radiusMeters: Int) -> Unit,
-    onAddSuggestedPlace: (name: String, radiusMeters: Int) -> Unit,
-    onUpdatePlace: (id: Long, name: String, radiusMeters: Int) -> Unit,
+    onAddPlace: (name: String, latitude: Double, longitude: Double, radiusMeters: Int) -> Unit,
+    onUpdatePlace: (id: Long, name: String, latitude: Double, longitude: Double, radiusMeters: Int) -> Unit,
     onDeletePlace: (id: Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSetOnlineTiles: (Boolean) -> Unit = {},
+    onDeleteSavedAreas: () -> Unit = {},
+    /** Asks for the phone's position (permission first); the callback gets `null` without a fix. */
+    onRequestMyLocation: ((Pair<Double, Double>?) -> Unit) -> Unit = { it(null) }
 ) {
     val colors = LocalKistColors.current
-    var editing by remember { mutableStateOf<KnownPlace?>(null) }
-    var adding by remember { mutableStateOf<AddTarget?>(null) }
+    var editing by remember { mutableStateOf<KnownPlaceDraft?>(null) }
 
     Column(
         modifier = modifier
@@ -214,7 +218,12 @@ fun PlacesCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.muted
                 )
-                FieldTextAction(label = "EDIT", onClick = { editing = place })
+                FieldTextAction(
+                    label = "EDIT",
+                    onClick = {
+                        editing = KnownPlaceDraft(place.id, place.name, place.latitude, place.longitude, place.radiusMeters)
+                    }
+                )
             }
         }
         state.suggestion?.let { suggestion ->
@@ -227,7 +236,10 @@ fun PlacesCard(
                 )
                 FieldTextAction(
                     label = if (state.knownPlaces.isEmpty()) "SAVE AS HOME" else "SAVE AS PLACE",
-                    onClick = { adding = AddTarget.SUGGESTION },
+                    onClick = {
+                        editing = newPlaceStart(suggestion, state.knownPlaces, state.locatedPoints)
+                            .copy(name = if (state.knownPlaces.isEmpty()) "Home" else "")
+                    },
                     color = colors.signal
                 )
             }
@@ -235,119 +247,148 @@ fun PlacesCard(
         KeyCap(
             color = colors.signal,
             armed = false,
-            onClick = { adding = AddTarget.HERE },
+            onClick = { editing = newPlaceStart(null, state.knownPlaces, state.locatedPoints) },
             modifier = Modifier.fillMaxWidth().height(40.dp),
             showLed = false
         ) { ink ->
-            Text("+ ADD PLACE WHERE I AM", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
+            Text("+ ADD PLACE ON MAP", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
+        }
+
+        HorizontalDivider(thickness = 1.dp, color = colors.border)
+
+        // Map tiles (ADR 0017)
+        CardTitle(
+            title = "MAP TILES",
+            status = if (state.onlineTiles) "OPENFREEMAP" else "OFF · BUILT-IN",
+            ledOn = state.onlineTiles
+        )
+        Body(
+            "Off: maps show coastlines and borders built into Kist, plus areas you saved. On: street maps come from " +
+                "OpenFreeMap (OpenStreetMap data, no account). It then sees which area you look at, never your " +
+                "memories or pins. Save an area from the Vault map to use it offline."
+        )
+        OnOffKeys(selected = state.onlineTiles, onSelect = onSetOnlineTiles)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = if (state.savedAreaCount == 0) {
+                    "NO SAVED AREAS"
+                } else {
+                    "${state.savedAreaCount} SAVED ${if (state.savedAreaCount == 1) "AREA" else "AREAS"} · " +
+                        formatMegabytes(state.savedAreaBytes)
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted,
+                modifier = Modifier.weight(1f)
+            )
+            if (state.savedAreaCount > 0) {
+                FieldTextAction(label = "DELETE", onClick = onDeleteSavedAreas, color = colors.danger)
+            }
         }
     }
 
-    adding?.let { target ->
-        val defaultName = KnownPlace.SUGGESTED_NAMES.firstOrNull { name ->
-            state.knownPlaces.none { it.name.equals(name, ignoreCase = true) }
-        } ?: ""
-        KnownPlaceDialog(
-            title = if (target == AddTarget.HERE) "Add a place where you are" else "Save this spot",
-            initialName = defaultName,
-            initialRadius = KnownPlace.DEFAULT_RADIUS_M,
-            onSave = { name, radius ->
-                adding = null
-                if (target == AddTarget.HERE) onAddPlaceHere(name, radius) else onAddSuggestedPlace(name, radius)
-            },
-            onDelete = null,
-            onDismiss = { adding = null }
-        )
-    }
-    editing?.let { place ->
-        KnownPlaceDialog(
-            title = "Edit ${place.name}",
-            initialName = place.name,
-            initialRadius = place.radiusMeters,
-            onSave = { name, radius ->
+    editing?.let { draft ->
+        KnownPlaceEditor(
+            draft = draft,
+            otherPlaces = state.knownPlaces.filter { it.id != draft.id },
+            locatedPoints = state.locatedPoints,
+            base = MapBase(useTiles = state.onlineTiles || state.savedAreaCount > 0, online = state.onlineTiles),
+            onSave = { name, lat, lon, radius ->
                 editing = null
-                onUpdatePlace(place.id, name, radius)
+                val id = draft.id
+                if (id == null) onAddPlace(name, lat, lon, radius) else onUpdatePlace(id, name, lat, lon, radius)
             },
-            onDelete = {
-                editing = null
-                onDeletePlace(place.id)
+            onDelete = draft.id?.let { id ->
+                {
+                    editing = null
+                    onDeletePlace(id)
+                }
             },
-            onDismiss = { editing = null }
+            onDismiss = { editing = null },
+            onRequestMyLocation = onRequestMyLocation
         )
     }
 }
 
-private enum class AddTarget { HERE, SUGGESTION }
+private fun formatMegabytes(bytes: Long): String {
+    val tenths = (bytes / 100_000.0).toLong()
+    return "${tenths / 10},${tenths % 10} MB"
+}
 
-/** Name + radius ("buffer") for a known place. */
+
+/** The fields of the known-place editor: name with Home/Work keys, the radius keys, and the actions. */
 @Composable
-fun KnownPlaceDialog(
-    title: String,
-    initialName: String,
-    initialRadius: Int,
-    onSave: (name: String, radiusMeters: Int) -> Unit,
+fun KnownPlaceForm(
+    title: String?,
+    name: String,
+    onNameChange: (String) -> Unit,
+    radius: Int,
+    onRadiusChange: (Int) -> Unit,
+    onSave: () -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
     val colors = LocalKistColors.current
-    var name by remember { mutableStateOf(initialName) }
-    var radius by remember { mutableIntStateOf(initialRadius) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    if (confirmDelete && onDelete != null) {
-        ConfirmDialog(
-            title = "Delete this place?",
-            message = "Its memories keep their location and get town or street names again.",
-            confirmLabel = "DELETE",
-            onConfirm = onDelete,
-            onDismiss = { confirmDelete = false }
-        )
-        return
-    }
-    FieldDialog(onDismiss = onDismiss) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
-        FieldLabel("NAME")
-        FieldTextInput(value = name, onValueChange = { name = it.take(40) }, placeholder = "Home, Work, Gym…", singleLine = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KnownPlace.SUGGESTED_NAMES.forEach { suggestion ->
-                KeyCap(
-                    color = colors.signal,
-                    armed = name.equals(suggestion, ignoreCase = true),
-                    onClick = { name = suggestion },
-                    modifier = Modifier.height(34.dp),
-                    showLed = false
-                ) { ink ->
-                    Text(suggestion.uppercase(), style = MaterialTheme.typography.labelSmall, color = ink, fontWeight = FontWeight.Bold)
-                }
+    if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
+    FieldLabel("NAME")
+    FieldTextInput(value = name, onValueChange = onNameChange, placeholder = "Home, Work, Gym…", singleLine = true)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        KnownPlace.SUGGESTED_NAMES.forEach { suggestion ->
+            KeyCap(
+                color = colors.signal,
+                armed = name.equals(suggestion, ignoreCase = true),
+                onClick = { onNameChange(suggestion) },
+                modifier = Modifier.height(38.dp).widthIn(min = 84.dp),
+                showLed = false
+            ) { ink ->
+                Text(
+                    suggestion.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ink,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 14.dp)
+                )
             }
         }
-        FieldLabel("RADIUS · MEMORIES WITHIN COUNT AS ${name.ifBlank { "THIS PLACE" }.uppercase()}")
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            RADIUS_STEPS.forEach { step ->
+    }
+    FieldLabel("RADIUS · MEMORIES WITHIN COUNT AS ${name.ifBlank { "THIS PLACE" }.uppercase()}")
+    // Fixed grid of equal keys, so labels never touch the key edge or scroll out of view.
+    RADIUS_STEPS.chunked(RADIUS_KEYS_PER_ROW).forEach { row ->
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            row.forEach { step ->
                 KeyCap(
                     color = colors.signal,
                     armed = radius == step,
-                    onClick = { radius = step },
-                    modifier = Modifier.height(34.dp),
+                    onClick = { onRadiusChange(step) },
+                    modifier = Modifier.weight(1f).height(38.dp),
                     showLed = false
                 ) { ink ->
-                    Text(GeoMath.formatDistance(step.toDouble()), style = MaterialTheme.typography.labelSmall, color = ink, fontWeight = FontWeight.Bold)
+                    Text(
+                        GeoMath.formatDistance(step.toDouble()),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ink,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
             }
+            repeat(RADIUS_KEYS_PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
         }
-        FieldDialogActions(
-            confirmLabel = "SAVE",
-            onConfirm = { onSave(name.trim(), radius) },
-            onDismiss = onDismiss,
-            confirmEnabled = name.isNotBlank(),
-            leading = onDelete?.let { { FieldTextAction(label = "DELETE", onClick = { confirmDelete = true }, color = colors.danger) } }
-        )
     }
+    FieldDialogActions(
+        confirmLabel = "SAVE",
+        onConfirm = onSave,
+        onDismiss = onDismiss,
+        confirmEnabled = name.isNotBlank(),
+        leading = onDelete?.let { { FieldTextAction(label = "DELETE", onClick = it, color = colors.danger) } }
+    )
 }
 
 private val RADIUS_STEPS = listOf(50, 100, 150, 250, 500, 1_000, 2_000)
+private const val RADIUS_KEYS_PER_ROW = 4
 
 @Composable
 private fun CardTitle(title: String, status: String, ledOn: Boolean) {

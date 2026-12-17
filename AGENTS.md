@@ -78,6 +78,7 @@ just deploy
   - [docs/decisions/0014-encrypted-vault-backup.md](docs/decisions/0014-encrypted-vault-backup.md)
   - [docs/decisions/0015-memory-text-formatting.md](docs/decisions/0015-memory-text-formatting.md)
   - [docs/decisions/0016-embeddinggemma-2-experimental-photo-search.md](docs/decisions/0016-embeddinggemma-2-experimental-photo-search.md)
+  - [docs/decisions/0017-map-view-maplibre-openfreemap.md](docs/decisions/0017-map-view-maplibre-openfreemap.md)
 - **Specs & Design:**
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)

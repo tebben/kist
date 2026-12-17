@@ -49,6 +49,12 @@ import io.github.tebben.kist.ui.engine.LastBackupInfo
 import io.github.tebben.kist.ui.engine.RestorePassphraseContent
 import io.github.tebben.kist.ui.engine.ModelSpecCard
 import io.github.tebben.kist.ui.engine.SummaryLanguageCard
+import io.github.tebben.kist.ui.engine.KnownPlaceForm
+import io.github.tebben.kist.ui.engine.KnownPlaceDraft
+import io.github.tebben.kist.ui.engine.KnownPlaceEditorContent
+import io.github.tebben.kist.ui.map.MapBase
+import io.github.tebben.kist.core.model.KnownPlace
+import io.github.tebben.kist.ui.components.FieldDialogCard
 import io.github.tebben.kist.ui.stream.StreamScreen
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.KistTheme
@@ -286,6 +292,38 @@ open class ComponentScreenshotTest {
     @Test
     fun backupWrongPassphrase() = render("25_backup_wrong_passphrase") {
         DialogBackdrop { RestorePassphraseContent(error = "Wrong passphrase. Try again.", onConfirm = {}, onDismiss = {}) }
+    }
+
+    @Test
+    fun knownPlaceDialog() = render("27_known_place_dialog") {
+        DialogBackdrop {
+            FieldDialogCard {
+                KnownPlaceForm(
+                    title = "Edit Home",
+                    name = "Home",
+                    onNameChange = {},
+                    radius = 150,
+                    onRadiusChange = {},
+                    onSave = {},
+                    onDelete = {},
+                    onDismiss = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun knownPlaceEditor() = render("28_known_place_editor") {
+        KnownPlaceEditorContent(
+            draft = KnownPlaceDraft(id = 1, name = "Home", latitude = 51.0545, longitude = 3.7213, radiusMeters = 150),
+            otherPlaces = listOf(KnownPlace(2, "Work", 51.0380, 3.7100, 250)),
+            locatedPoints = listOf(51.0546 to 3.7215, 51.0541 to 3.7209, 51.0550 to 3.7220, 51.0480 to 3.7300, 51.0382 to 3.7102),
+            base = MapBase(useTiles = false, online = false),
+            onSave = { _, _, _, _ -> },
+            onDelete = {},
+            onDismiss = {},
+            onRequestMyLocation = {}
+        )
     }
 
     @Composable

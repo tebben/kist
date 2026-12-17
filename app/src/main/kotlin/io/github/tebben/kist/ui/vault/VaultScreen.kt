@@ -102,7 +102,11 @@ fun VaultScreen(
     /** Known places (Home, Work, ...): filter chips, since their names stay out of search (ADR 0013). */
     knownPlaces: List<KnownPlace> = emptyList(),
     selectedKnownPlaceId: Long? = null,
-    onSelectKnownPlace: (Long?) -> Unit = {}
+    onSelectKnownPlace: (Long?) -> Unit = {},
+    /** LIST or MAP (ADR 0017): the map shows the same filters and search by place. */
+    isMapView: Boolean = false,
+    onToggleMapView: (() -> Unit)? = null,
+    mapPane: (@Composable (Modifier) -> Unit)? = null
 ) {
     val colors = LocalKistColors.current
     var showCreateSpaceDialog by remember { mutableStateOf(false) }
@@ -129,7 +133,9 @@ fun VaultScreen(
                     if (StreamPaging.shouldLoadMore(lastCard, currentMemoryCount, currentLimit)) currentOnLoadMore()
                 }
         }
-        LazyColumn(
+        if (isMapView && mapPane != null) {
+            mapPane(Modifier.weight(1f).fillMaxWidth())
+        } else LazyColumn(
             state = listState,
             modifier = Modifier
                 .weight(1f)
@@ -275,6 +281,7 @@ fun VaultScreen(
                     modifier = Modifier.weight(1f)
                 )
                 SearchModeKey(mode = searchMode, onClick = { onSearchModeChange(searchMode.next()) })
+                if (onToggleMapView != null) MapViewKey(isMapView = isMapView, onClick = onToggleMapView)
             }
         }
     }
@@ -439,6 +446,30 @@ private fun SearchModeKey(mode: SearchMode, onClick: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+/** LIST / MAP switch: lit yellow (a find control) while the map is showing. */
+@Composable
+private fun MapViewKey(isMapView: Boolean, onClick: () -> Unit) {
+    val colors = LocalKistColors.current
+    Box(
+        modifier = Modifier
+            .width(58.dp)
+            .height(46.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isMapView) colors.find else colors.card)
+            .border(1.dp, if (isMapView) colors.find else colors.border, RoundedCornerShape(8.dp))
+            .semantics { contentDescription = if (isMapView) "Show list" else "Show map" }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "MAP",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (isMapView) colors.onKey else colors.ink,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
