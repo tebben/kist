@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,10 +38,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlin.math.PI
 import kotlin.math.abs
@@ -214,24 +219,169 @@ enum class EngineLed { IDLE, READY, BUSY }
 /** One line of the display ticker: a short mono key in the mode colour, then the memory-derived text. */
 data class TickerLine(val key: String, val text: String)
 
+/** A status word on the LCD. [OFF] stays faintly visible (ghosted), like an unlit LCD annunciator. */
+enum class StatusState { OFF, ON, READY, BUSY }
+
+data class StatusWord(val label: String, val state: StatusState)
+
+private val SEGMENTS: Map<Char, String> = mapOf(
+    '0' to "abcdef", '1' to "bc", '2' to "abdeg", '3' to "abcdg", '4' to "bcfg",
+    '5' to "acdfg", '6' to "acdefg", '7' to "abc", '8' to "abcdefg", '9' to "abcdfg", ' ' to ""
+)
+
 /**
- * Slim display strip heading every screen (40.dp): the dot-matrix K mark with its one pixel lit in the
- * current mode colour, then a ticker line taken from your archive (next upcoming date, last save, hit count,
- * last answer), then the engine LED. While anything processes, the ticker swaps for the moving level meter.
+ * Digits drawn as seven-segment LCD numerals ([text] may hold digits, spaces and `:`). With [ghost] set the
+ * unlit segments stay faintly visible, so a blank position still shows its "8".
+ */
+@Composable
+fun SegmentText(
+    text: String,
+    lit: Color,
+    height: Dp,
+    modifier: Modifier = Modifier,
+    ghost: Color? = null
+) {
+    val digitW = height * 0.56f
+    val gap = height * 0.16f
+    val colonW = height * 0.24f
+    val chars = text.toList()
+    val totalW = chars.foldIndexed(0.dp) { i, acc, c ->
+        acc + (if (c == ':') colonW else digitW) + (if (i < chars.lastIndex) gap else 0.dp)
+    }
+    Canvas(
+        modifier = modifier
+            .size(totalW, height)
+            .semantics { contentDescription = text.trim() }
+    ) {
+        val h = size.height
+        val w = digitW.toPx()
+        val t = h * 0.12f
+        val inset = t * 0.22f
+        val mid = h / 2f
+        fun horizontal(x: Float, y: Float): Path = Path().apply {
+            moveTo(x + t / 2 + inset, y)
+            lineTo(x + t + inset, y - t / 2)
+            lineTo(x + w - t - inset, y - t / 2)
+            lineTo(x + w - t / 2 - inset, y)
+            lineTo(x + w - t - inset, y + t / 2)
+            lineTo(x + t + inset, y + t / 2)
+            close()
+        }
+        fun vertical(x: Float, top: Float, bottom: Float): Path = Path().apply {
+            moveTo(x, top + inset)
+            lineTo(x + t / 2, top + t / 2 + inset)
+            lineTo(x + t / 2, bottom - t / 2 - inset)
+            lineTo(x, bottom - inset)
+            lineTo(x - t / 2, bottom - t / 2 - inset)
+            lineTo(x - t / 2, top + t / 2 + inset)
+            close()
+        }
+        var x = 0f
+        chars.forEachIndexed { i, c ->
+            if (c == ':') {
+                val cw = colonW.toPx()
+                val dot = Size(t, t)
+                drawRect(lit, Offset(x + (cw - t) / 2, h * 0.30f - t / 2), dot)
+                drawRect(lit, Offset(x + (cw - t) / 2, h * 0.70f - t / 2), dot)
+                x += cw
+            } else {
+                val on = SEGMENTS[c] ?: ""
+                val paths = mapOf(
+                    'a' to horizontal(x, t / 2),
+                    'g' to horizontal(x, mid),
+                    'd' to horizontal(x, h - t / 2),
+                    'f' to vertical(x + t / 2, t / 2, mid),
+                    'b' to vertical(x + w - t / 2, t / 2, mid),
+                    'e' to vertical(x + t / 2, mid, h - t / 2),
+                    'c' to vertical(x + w - t / 2, mid, h - t / 2)
+                )
+                paths.forEach { (name, path) ->
+                    if (name in on) drawPath(path, lit) else if (ghost != null) drawPath(path, ghost)
+                }
+                x += w
+            }
+            if (i < chars.lastIndex) x += gap.toPx()
+        }
+    }
+}
+
+/** Unlit LCD ink: segments and status words that are off. */
+private val LcdGhost = Color(0xFF26262B)
+
+@Composable
+private fun StatusWords(words: List<StatusWord>, modifier: Modifier = Modifier, activeColor: Color? = null) {
+    val colors = LocalKistColors.current
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        words.forEach { word ->
+            Text(
+                text = word.label,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                color = when (word.state) {
+                    StatusState.OFF -> LcdGhost
+                    StatusState.ON -> activeColor ?: colors.displayInk
+                    StatusState.READY -> colors.ledGreen
+                    StatusState.BUSY -> colors.signal
+                }
+            )
+        }
+    }
+}
+
+/** Ticker line, or the level meter with its label while anything processes. */
+@Composable
+private fun RowScope.TickerOrMeter(ticker: TickerLine, modeColor: Color, busy: Boolean, busyLabel: String?, bars: Int) {
+    val colors = LocalKistColors.current
+    if (busy) {
+        Text(
+            text = busyLabel ?: "WORKING",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.signal,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        ActivityMeter(busy = true, color = colors.signal, modifier = Modifier.weight(1f), bars = bars)
+    } else {
+        Text(
+            text = ticker.key,
+            style = MaterialTheme.typography.labelSmall,
+            color = modeColor,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Text(
+            text = ticker.text,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.displayInk,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            // A real ticker: a line too long for the window scrolls past a few times instead of being cut.
+            modifier = Modifier.weight(1f).basicMarquee()
+        )
+    }
+}
+
+/**
+ * Slim LCD strip heading every screen (40.dp): the memory counter in seven-segment digits (orange while
+ * anything is being read or saved), a ticker line taken from your archive (next upcoming date, last save,
+ * hit count, last answer) and the status words (tap for Local Engine). While anything processes, the ticker
+ * swaps for the moving level meter. Tapping the counter switches to the big display.
  *
  * ```
- * ┌────────────────────────────────────────────────┐
- * │ K │ NEXT  Dentist · 2026-12-22 09:30     ■ FALLBACK │
- * │ K │ ▂▅▇▅▂▁▂▅▇▅▂▁▂▅▇▅▂▁  READING 2        ■ FALLBACK │
- * └────────────────────────────────────────────────┘
+ * ┌──────────────────────────────────────────────────┐
+ * │ 1023 │ NEXT  Dentist · in 6 d        AI OCR GPS LOCK │
+ * │ 1024 │ READING ▂▅▇▅▂▁▂▅▇▅▂▁▂▅▇       AI OCR GPS LOCK │
+ * └──────────────────────────────────────────────────┘
  * ```
  */
 @Composable
 fun InstrumentDisplay(
     modeColor: Color,
     ticker: TickerLine,
-    engineLabel: String,
-    engineLed: EngineLed,
+    counter: Int,
+    statuses: List<StatusWord>,
     busy: Boolean,
     busyLabel: String?,
     onOpenEngine: () -> Unit,
@@ -251,12 +401,10 @@ fun InstrumentDisplay(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        DotMatrixText(
-            text = "K",
-            lit = colors.displayInk,
-            unlit = colors.displayDim,
-            pitch = 2.4.dp,
-            accentLastDot = modeColor,
+        SegmentText(
+            text = "%03d".format(counter),
+            lit = if (busy) colors.signal else colors.displayInk,
+            height = 18.dp,
             modifier = Modifier.clickable(onClick = onToggleStyle)
         )
         Box(Modifier.width(1.dp).height(18.dp).background(colors.displayDim))
@@ -265,78 +413,36 @@ fun InstrumentDisplay(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (busy) {
-                ActivityMeter(busy = true, color = colors.signal, modifier = Modifier.weight(1f), bars = 24)
-                Text(
-                    text = busyLabel ?: "WORKING",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.signal,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-            } else {
-                Text(
-                    text = ticker.key,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = modeColor,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-                Text(
-                    text = ticker.text,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.displayInk,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            TickerOrMeter(ticker, modeColor, busy, busyLabel, bars = 20)
         }
-        Row(
+        StatusWords(
+            words = statuses,
             modifier = Modifier
                 .clip(RoundedCornerShape(5.dp))
                 .clickable(onClick = onOpenEngine)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Led(
-                color = when (engineLed) {
-                    EngineLed.READY -> colors.ledGreen
-                    EngineLed.BUSY -> colors.signal
-                    EngineLed.IDLE -> colors.displayMuted
-                },
-                blinking = engineLed == EngineLed.BUSY
-            )
-            Text(
-                // "LOCAL · FALLBACK" -> "FALLBACK": everything is local, the mode is what changes.
-                text = engineLabel.substringAfterLast('·').trim(),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.displayMuted,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
+                .padding(start = 4.dp, end = 7.dp, top = 10.dp, bottom = 10.dp)
+        )
     }
 }
 
-/** Which header the screens use; switchable in Local Engine (or by tapping the dot-matrix mark). */
+/** Which header the screens use; switchable in Local Engine (or by tapping the counter). */
 enum class HeaderStyle { PANEL, STRIP }
 
 /**
- * Big instrument panel (the first K.01 version): dot-matrix mode word, dot-matrix clock, mono readouts,
- * engine LED and a full-width activity meter.
+ * The big LCD display: a seven-segment counter with ghost segments ([counterLabel] says what it counts:
+ * `MEM`, `HITS`, `ASKED`), the clock, the three mode words with the current one lit in [modeColor], the
+ * status words (tap for Local Engine), and a bottom line with the ticker or the level meter.
  */
 @Composable
 fun InstrumentPanel(
-    mode: String,
+    modeIndex: Int,
     modeColor: Color,
-    index: Int,
-    readouts: List<String>,
+    counterLabel: String,
+    counter: Int,
+    counterColor: Color,
     clock: String,
-    engineLabel: String,
-    engineLed: EngineLed,
+    ticker: TickerLine,
+    statuses: List<StatusWord>,
     busy: Boolean,
     busyLabel: String?,
     onOpenEngine: () -> Unit,
@@ -351,78 +457,52 @@ fun InstrumentPanel(
             .clip(shape)
             .background(colors.display)
             .border(1.dp, colors.border, shape)
-            .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            DotMatrixText(
-                text = mode,
-                lit = modeColor,
-                unlit = colors.displayDim,
-                pitch = 3.6.dp,
-                modifier = Modifier.clickable(onClick = onToggleStyle)
-            )
-            Spacer(Modifier.weight(1f))
-            DotMatrixText(text = clock, lit = colors.displayInk, unlit = colors.displayDim, pitch = 2.4.dp)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "%02d/03".format(index),
-                style = MaterialTheme.typography.labelSmall,
-                color = modeColor,
-                fontWeight = FontWeight.Bold
-            )
-            readouts.forEach {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.displayMuted,
-                    maxLines = 1
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable(onClick = onOpenEngine)
-                    .border(1.dp, colors.displayDim, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 7.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Column(
+                modifier = Modifier.clickable(onClick = onToggleStyle),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Led(
-                    color = when (engineLed) {
-                        EngineLed.READY -> colors.ledGreen
-                        EngineLed.BUSY -> colors.signal
-                        EngineLed.IDLE -> colors.displayMuted
-                    },
-                    blinking = engineLed == EngineLed.BUSY
-                )
                 Text(
-                    text = engineLabel,
+                    text = counterLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.displayInk,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    fontSize = 9.sp,
+                    color = colors.displayMuted
+                )
+                SegmentText(
+                    text = "%4d".format(counter.coerceIn(0, 9999)),
+                    lit = if (busy) colors.signal else counterColor,
+                    height = 26.dp,
+                    ghost = LcdGhost
                 )
             }
+            Spacer(Modifier.weight(1f))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SegmentText(text = clock, lit = colors.displayInk, height = 14.dp)
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(onClick = onOpenEngine),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    StatusWords(
+                        words = listOf("STREAM", "VAULT", "ASK").mapIndexed { i, label ->
+                            StatusWord(label, if (i == modeIndex) StatusState.ON else StatusState.OFF)
+                        },
+                        activeColor = modeColor
+                    )
+                    StatusWords(words = statuses)
+                }
+            }
         }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ActivityMeter(busy = busy, color = colors.signal, modifier = Modifier.weight(1f))
-            Text(
-                text = busyLabel ?: "IDLE",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (busy) colors.signal else colors.displayMuted,
-                fontWeight = FontWeight.Bold
-            )
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(colors.displayDim))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TickerOrMeter(ticker, modeColor, busy, busyLabel, bars = 32)
         }
     }
 }

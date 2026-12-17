@@ -93,7 +93,7 @@ open class AppScreenshotTest {
             shot("05_memory_inspector")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
-            composeRule.onNodeWithText("FALLBACK", substring = true).performClick()
+            composeRule.onNodeWithText("OCR").performClick()
             shot("06_local_engine")
             composeRule.onNodeWithText("↻ re-index vault").performScrollTo()
             shot("06b_local_engine_bottom")

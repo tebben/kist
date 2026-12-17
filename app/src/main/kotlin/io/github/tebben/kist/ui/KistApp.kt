@@ -76,7 +76,8 @@ import io.github.tebben.kist.ui.ask.AskScreen
 import io.github.tebben.kist.ui.ask.PendingAsk
 import io.github.tebben.kist.ui.components.AiPassState
 import io.github.tebben.kist.ui.components.AskGlyph
-import io.github.tebben.kist.ui.components.EngineLed
+import io.github.tebben.kist.ui.components.StatusState
+import io.github.tebben.kist.ui.components.StatusWord
 import io.github.tebben.kist.ui.components.FullScreenMediaViewer
 import io.github.tebben.kist.ui.components.HeaderStyle
 import io.github.tebben.kist.ui.components.InstrumentDisplay
@@ -302,6 +303,8 @@ fun KistApp(
     val enginePillLabel = remember(models) { DefaultModelLifecycleManager.computeStatusPillLabel(models) }
     val isEngineDownloading = models.any { it.status == ModelStatus.DOWNLOADING }
     val hasActiveEngine = models.any { it.status == ModelStatus.ACTIVE }
+    val headerLocation by container.locationSettings.state.collectAsStateWithLifecycle()
+    val headerLock by container.appLock.state.collectAsStateWithLifecycle()
     val enrichmentMode by container.enrichmentQueue.mode.collectAsStateWithLifecycle()
     val summaryLanguage by container.summaryLanguage.language.collectAsStateWithLifecycle()
     val isEnrichingNow by container.enrichmentQueue.isEnrichingNow.collectAsStateWithLifecycle()
@@ -504,71 +507,91 @@ fun KistApp(
                     isEngineDownloading -> "DOWNLOAD"
                     else -> null
                 }
-                val engineLed = when {
-                    isEngineDownloading -> EngineLed.BUSY
-                    hasActiveEngine -> EngineLed.READY
-                    else -> EngineLed.IDLE
-                }
                 val headerModifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
                 val toggleHeader = {
                     headerStyle = if (headerStyle == HeaderStyle.STRIP) HeaderStyle.PANEL else HeaderStyle.STRIP
                     uiPrefs.edit().putString(KEY_HEADER_STYLE, headerStyle.name).apply()
                 }
+                val ticker = when (activeTab) {
+                    KistTab.STREAM -> streamTicker(streamMemories)
+                    KistTab.VAULT -> when {
+                        vaultSearchQuery.isNotBlank() -> TickerLine(
+                            "FIND",
+                            "${vaultResult.records.size} hits for \u201c${vaultSearchQuery.trim()}\u201d · ${vaultSearchMode.label}"
+                        )
+                        else -> TickerLine(
+                            "VAULT",
+                            "%03d memories · %d %s".format(vaultStats.memoryCount, spaces.size, if (spaces.size == 1) "space" else "spaces")
+                        )
+                    }
+                    KistTab.ASK -> askResults.lastOrNull()?.let { last ->
+                        TickerLine(
+                            "Q%02d".format(askResults.size),
+                            last.result.question + (last.result.citations.firstOrNull()?.let { " → ${it.memoryCode}" } ?: "")
+                        )
+                    } ?: TickerLine("ASK", "Scope ${askScopeSpace?.name ?: "all spaces"} · answers cite sources")
+                }
+                val busy = busyLabel != null
+                val aiInstalled = models.any {
+                    it.role == ModelRole.LLM_VISION && (it.status == ModelStatus.ACTIVE || it.status == ModelStatus.DOWNLOADED)
+                }
+                val ocrInstalled = models.any {
+                    it.role == ModelRole.OCR && (it.status == ModelStatus.ACTIVE || it.status == ModelStatus.DOWNLOADED)
+                }
+                val aiWorking = isQuerying || aiInFlight.isNotEmpty() || isEnrichingNow ||
+                    heavyQueueState == HeavyQueueState.RUNNING
+                val statuses = listOf(
+                    StatusWord(
+                        "AI",
+                        when {
+                            aiInstalled && aiWorking -> StatusState.BUSY
+                            aiInstalled -> StatusState.READY
+                            else -> StatusState.OFF
+                        }
+                    ),
+                    StatusWord("OCR", if (ocrInstalled) StatusState.READY else StatusState.OFF),
+                    StatusWord("GPS", if (headerLocation.recordCaptureLocation) StatusState.ON else StatusState.OFF),
+                    StatusWord("LOCK", if (headerLock.active) StatusState.ON else StatusState.OFF)
+                )
                 if (headerStyle == HeaderStyle.PANEL) {
+                    val searching = activeTab == KistTab.VAULT && vaultSearchQuery.isNotBlank()
                     InstrumentPanel(
-                        mode = activeTab.label,
+                        modeIndex = activeTab.ordinal,
                         modeColor = activeTab.color(),
-                        index = activeTab.ordinal + 1,
-                        readouts = when (activeTab) {
-                            KistTab.STREAM -> listOf("MEM %03d".format(vaultStats.memoryCount), "${spaces.size} SP")
-                            KistTab.VAULT -> listOf(
-                                if (vaultSearchQuery.isBlank()) "%03d SHOWN".format(vaultResult.records.size)
-                                else "%02d HITS".format(vaultResult.records.size),
-                                spaces.firstOrNull { it.id == vaultSelectedSpaceId }?.code ?: "ALL"
-                            )
-                            KistTab.ASK -> listOf("Q%02d".format(askResults.size), askScopeSpace?.code ?: "ALL")
+                        counterLabel = when {
+                            searching -> "HITS"
+                            activeTab == KistTab.ASK -> "ASKED"
+                            else -> "MEM"
                         },
+                        counter = when {
+                            searching -> vaultResult.records.size
+                            activeTab == KistTab.ASK -> askResults.size
+                            else -> vaultStats.memoryCount
+                        },
+                        counterColor = if (searching) colors.find else colors.displayInk,
                         clock = remember(activeTab, askResults.size, streamMemories.size) {
                             KistClock.time().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
                         },
-                        engineLabel = enginePillLabel,
-                        engineLed = engineLed,
-                        busy = busyLabel != null,
+                        ticker = ticker,
+                        statuses = statuses,
+                        busy = busy,
                         busyLabel = busyLabel,
                         onOpenEngine = { showEngineSheet = true },
                         onToggleStyle = toggleHeader,
                         modifier = headerModifier
                     )
                 } else {
-                InstrumentDisplay(
-                    modeColor = activeTab.color(),
-                    ticker = when (activeTab) {
-                        KistTab.STREAM -> streamTicker(streamMemories)
-                        KistTab.VAULT -> when {
-                            vaultSearchQuery.isNotBlank() -> TickerLine(
-                                "FIND",
-                                "${vaultResult.records.size} hits for \u201c${vaultSearchQuery.trim()}\u201d · ${vaultSearchMode.label}"
-                            )
-                            else -> TickerLine(
-                                "VAULT",
-                                "%03d memories · %d %s".format(vaultStats.memoryCount, spaces.size, if (spaces.size == 1) "space" else "spaces")
-                            )
-                        }
-                        KistTab.ASK -> askResults.lastOrNull()?.let { last ->
-                            TickerLine(
-                                "Q%02d".format(askResults.size),
-                                last.result.question + (last.result.citations.firstOrNull()?.let { " → ${it.memoryCode}" } ?: "")
-                            )
-                        } ?: TickerLine("ASK", "Scope ${askScopeSpace?.name ?: "all spaces"} · answers cite sources")
-                    },
-                    engineLabel = enginePillLabel,
-                    engineLed = engineLed,
-                    onToggleStyle = toggleHeader,
-                    busy = busyLabel != null,
-                    busyLabel = busyLabel,
-                    onOpenEngine = { showEngineSheet = true },
-                    modifier = headerModifier
-                )
+                    InstrumentDisplay(
+                        modeColor = activeTab.color(),
+                        ticker = ticker,
+                        counter = vaultStats.memoryCount,
+                        statuses = statuses,
+                        busy = busy,
+                        busyLabel = busyLabel,
+                        onOpenEngine = { showEngineSheet = true },
+                        onToggleStyle = toggleHeader,
+                        modifier = headerModifier
+                    )
                 }
               Box(Modifier.weight(1f)) {
                 when (activeTab) {

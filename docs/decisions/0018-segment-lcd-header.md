@@ -1,0 +1,30 @@
+# ADR 0018 — Segment LCD Header
+
+- **Date:** 2026-12-17
+- **Status:** Accepted
+
+## Context
+
+The K.01 header (ADR 0012) used a 5×7 dot-matrix K mark in the strip and a dot-matrix mode word and clock in the
+panel. The dot matrix read more like an LED sign than a Teenage Engineering instrument, the panel spent its height
+on the screen name (already shown on the keybed), and the engine state was one LED plus a model name.
+
+## Decision
+
+Both header styles become a segment LCD, and both stay switchable (Local Engine, or tap the counter):
+
+1. **Seven-segment numerals** (`SegmentText`, drawn on a Canvas, no font or dependency added). The strip shows the
+   memory count; the panel shows a labelled counter with ghost segments (`MEM`, `HITS`, `ASKED`) and the clock.
+2. **Status words** replace the engine LED and model name: `AI OCR GPS LOCK`, each lit or ghosted. Green = model
+   ready, orange = working, display ink = setting on, ghost = off. Tapping them opens Local Engine. The panel also
+   shows `STREAM VAULT ASK` with the current mode lit in its function colour.
+3. **The ticker and the level meter stay** and now show in the panel too (its bottom line).
+4. The panel is compact: about the height of the old panel, never taller.
+
+Colour still means function (ADR 0012); no new colours.
+
+## Consequences
+
+- The header no longer names the active model; Local Engine does.
+- `DotMatrixText` stays for the Local Engine title, lock screen and Save to Kist sheet until those are revisited.
+- The launcher and widget mark still use the dot-matrix K; a new icon is a separate decision.

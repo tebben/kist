@@ -4,9 +4,10 @@ A full-redesign concept that keeps the Teenage Engineering voice but treats the 
 a display on top, a work surface in the middle, a keybed at the bottom.
 
 ## 1. Layout system
-- **Display strip** (`InstrumentDisplay`, 40.dp): dot-matrix K mark with its one pixel in the tab's
-  function colour, a **ticker** drawn from the archive (`NEXT Dentist appointment · in 6 d`, `FIND 4 hits`,
-  `Q01 When is the dentist? → MEM·002`, `SAVED MEM·005`) and the engine LED (tap → Local Engine sheet).
+- **Display strip** (`InstrumentDisplay`, 40.dp, ADR 0018): a segment LCD. The memory counter in seven-segment
+  digits (orange while anything is read or saved), a **ticker** drawn from the archive (`NEXT Dentist appointment · in 6 d`,
+  `FIND 4 hits`, `Q01 When is the dentist? → MEM·002`, `SAVED MEM·005`) and the status words `AI OCR GPS LOCK`
+  (green = ready, orange = working, white = on, ghosted = off; tap → Local Engine sheet).
   While anything processes, the ticker swaps for the level meter (`READING`, `AI PASS`, `RECALL`).
 - **Work surface**: memory *slots* instead of index cards. Big Geist Mono slot number (`005`) and type on the
   left, a hairline, then date/time, Space and text. Media slots add an 84.dp thumbnail on the right.
@@ -37,7 +38,10 @@ for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tr
 
 ## 5. Header switch and slots
 - Header style is a user setting (`kist_ui` prefs, `header_style` = `STRIP` | `PANEL`), chosen in Local Engine
-  or by tapping the dot matrix. The *panel* is the big LCD with the dot-matrix mode word and clock.
+  or by tapping the counter. The *panel* (`InstrumentPanel`) is the compact LCD display: a labelled seven-segment
+  counter with ghost segments (`MEM`, `HITS` in yellow while searching, `ASKED`), the clock, the mode words
+  `STREAM VAULT ASK` with the current one lit in its function colour, the status words, and a bottom line with
+  the ticker or the level meter.
 - Slots: `MEM` + number at one size, all-caps 9,5.sp meta line (`■ INBOX  TODAY 19:42 · RCPT`), 3 text lines max,
   relative dates up to four weeks (`TODAY 19:42`, `YESTERDAY 09:07`, `3D AGO`, `2W AGO`) then `YYYY-MM-DD`.
   Type codes: PHOTO, SCRN, RCPT, TCKT, COOK, DOC. Tickets get a notched stub, receipts the sawtooth edge.
