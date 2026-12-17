@@ -154,4 +154,20 @@ class KistRepositoryPerfTest {
                 "ON DELETE CASCADE, PRIMARY KEY (chat_id, space_id))"
         )
     }
+
+    @Test
+    fun `stream position of a saved memory follows the stream order`() = runBlocking {
+        val ids = (0 until 5).map { capture("note $it") }
+        // Back-date one, like an old photo whose EXIF date sorts it below the rest.
+        val old = capture("old photo")
+        app.container.dbHelper.writableDatabase.execSQL(
+            "UPDATE raw_memories SET captured_date = '2019-06-01' WHERE id = $old"
+        )
+
+        val order = repo.listRecentMemories(100).map { it.raw.id }
+        assertEquals(old, order.last())
+        order.forEachIndexed { index, id -> assertEquals(index, repo.streamPositionOf(id)) }
+        assertEquals(0, repo.streamPositionOf(ids.last()))
+        assertEquals(null, repo.streamPositionOf(9_999L))
+    }
 }

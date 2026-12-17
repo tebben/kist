@@ -1119,6 +1119,26 @@ class KistRepository(
     }
 
     /**
+     * Where memory [id] sits in the Stream order (0 = newest), or `null` when it is not listed. Lets the
+     * Stream grow its window to reach a just-saved memory that sorts far down, e.g. an old photo.
+     */
+    suspend fun streamPositionOf(id: Long): Int? = withContext(ioDispatcher) {
+        val db = dbHelper.readableDatabase
+        val (date, time) = db.rawQuery(
+            "SELECT r.captured_date, r.captured_time FROM raw_memories r " +
+                "JOIN derived_enrichments d ON d.memory_id = r.id JOIN spaces s ON s.id = d.space_id WHERE r.id = ?",
+            arrayOf(id.toString())
+        ).use { c -> if (c.moveToFirst()) c.getString(0) to c.getString(1) else return@withContext null }
+        db.rawQuery(
+            "SELECT COUNT(*) FROM raw_memories r " +
+                "JOIN derived_enrichments d ON d.memory_id = r.id JOIN spaces s ON s.id = d.space_id " +
+                "WHERE r.captured_date > ?1 OR (r.captured_date = ?1 AND r.captured_time > ?2) " +
+                "OR (r.captured_date = ?1 AND r.captured_time = ?2 AND r.id > ?3)",
+            arrayOf(date, time, id.toString())
+        ).use { c -> c.moveToFirst(); c.getInt(0) }
+    }
+
+    /**
      * Stream / Vault listing: newest first, or hybrid-ranked for a [query]; narrowed by [filter]. The
      * [VaultFilter.UPCOMING] filter sorts by the soonest mentioned date instead.
      */
