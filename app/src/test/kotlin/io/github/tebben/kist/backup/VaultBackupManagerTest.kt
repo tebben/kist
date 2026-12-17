@@ -9,7 +9,12 @@ import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.PlaceResolveWorker
 import androidx.work.WorkManager
 import io.github.tebben.kist.core.data.VaultBackupManager
+import io.github.tebben.kist.core.engine.backup.BackupArchiveWriter
 import io.github.tebben.kist.core.engine.backup.BackupException
+import io.github.tebben.kist.core.engine.backup.BackupManifest
+import io.github.tebben.kist.core.engine.backup.EncryptedBackupOutputStream
+import android.database.sqlite.SQLiteDatabase
+import java.util.Properties
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -166,6 +171,115 @@ class VaultBackupManagerTest {
         assertEquals("PANEL", context.getSharedPreferences("kist_ui", Context.MODE_PRIVATE).getString("header_style", null))
         assertFalse(File(context.filesDir, "backup-restore-staging").exists())
         assertFalse(File(context.filesDir, "backup-restore-previous").exists())
+    }
+
+    /**
+     * A backup made by Kist at database version 4 (the schema of commit 7bb1985, kept in
+     * `backup/kist-v4-schema.sql`), written straight through the backup format so it is exactly what an old
+     * phone would have produced. Restore must run every migration since, and keep the user's data intact.
+     */
+    private fun v4Backup(): ByteArray {
+        val dir = File(context.cacheDir, "v4-vault").apply { deleteRecursively(); mkdirs() }
+        val dbFile = File(dir, "kist.db")
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+            val schema = javaClass.classLoader!!.getResource("backup/kist-v4-schema.sql")!!.readText()
+            schema.split(Regex("(?m)^;$")).map { sql -> sql.lines().filterNot { it.startsWith("--") }.joinToString("\n").trim() }
+                .filter { it.isNotEmpty() }
+                .forEach { db.execSQL(it) }
+            db.execSQL(
+                "INSERT INTO spaces (id, code, name, description, color_hex, created_at_iso) " +
+                    "VALUES (1, 'INBOX', 'Inbox', 'Uncategorized captures', 4284637274, '2026-12-16T00:00:00')"
+            )
+            db.execSQL(
+                "INSERT INTO spaces (id, code, name, description, color_hex, created_at_iso) " +
+                    "VALUES (2, 'FIETS', 'Fiets', 'Alles over de fiets', 4278255360, '2026-12-16T09:00:00')"
+            )
+            // 1: a photo with GPS in the v4 label format, an AI summary, a user edit and a user type.
+            db.execSQL(
+                "INSERT INTO raw_memories (id, kind, raw_text, media_rel_path, captured_at_iso, captured_date, captured_time, exif_location, media_name) " +
+                    "VALUES (1, 'IMAGE', 'band geplakt bij Jansen', 'media/KIST_20261210_101500_aaaaaa.jpg', " +
+                    "'2026-12-10T10:15:00', '2026-12-10', '10:15', '52,1601° N, 4,4970° E', 'IMG_1234.jpg')"
+            )
+            db.execSQL("INSERT INTO memory_user_edits VALUES (1, 'band geplakt bij Jansen, € 12,50', '2026-12-11T08:00:00')")
+            db.execSQL("INSERT INTO memory_user_types VALUES (1, 'RECEIPT', '2026-12-11T08:01:00')")
+            db.execSQL(
+                "INSERT INTO derived_enrichments VALUES (1, 2, 1, 'JANSEN TWEEWIELERS 12,50', 'Bonnetje fietsenmaker', " +
+                    "NULL, '[\"fiets\"]', 3, 'kist-local-hash-256d', 'ENRICHED', '2026-12-10T10:16:00', 'RECEIPT', 'abc', NULL)"
+            )
+            db.execSQL(
+                "INSERT INTO memory_vectors VALUES (1, 4, 'kist-local-hash-256d', ?)",
+                arrayOf(ByteArray(16) { it.toByte() })
+            )
+            db.execSQL(
+                "INSERT INTO memory_fts (memory_id, raw_text, ocr_text, summary, structured_facts, tags, exif_location) " +
+                    "VALUES ('1', 'band geplakt bij Jansen', 'JANSEN TWEEWIELERS', 'Bonnetje fietsenmaker', '', 'fiets', '52,1601° N, 4,4970° E')"
+            )
+            // 2: a plain note.
+            db.execSQL(
+                "INSERT INTO raw_memories (id, kind, raw_text, captured_at_iso, captured_date, captured_time) " +
+                    "VALUES (2, 'NOTE', 'tandarts dinsdag 14:30', '2026-12-12T20:00:00', '2026-12-12', '20:00')"
+            )
+            db.execSQL(
+                "INSERT INTO derived_enrichments (memory_id, space_id, tags_json, pipeline_version, model_id, status, updated_at_iso) " +
+                    "VALUES (2, 1, '[]', 3, 'kist-local-hash-256d', 'ENRICHED', '2026-12-12T20:00:01')"
+            )
+            db.execSQL(
+                "INSERT INTO memory_fts (memory_id, raw_text, ocr_text, summary, structured_facts, tags, exif_location) " +
+                    "VALUES ('2', 'tandarts dinsdag 14:30', '', '', '', '', '')"
+            )
+            db.version = 4
+        }
+        val photo = File(dir, "KIST_20261210_101500_aaaaaa.jpg").apply { writeBytes(ByteArray(5_000) { (it % 7).toByte() }) }
+
+        val out = ByteArrayOutputStream()
+        BackupArchiveWriter(EncryptedBackupOutputStream.open(out, passphrase, iterations = 1_000)).use { w ->
+            w.writeManifest(
+                BackupManifest(
+                    createdAtIso = "2026-12-16T21:40:00",
+                    sourceAppId = "io.github.tebben.kist",
+                    sourceAppVersion = "0.1.0",
+                    databaseVersion = 4,
+                    memoryCount = 2,
+                    mediaCount = 1,
+                    mediaBytes = photo.length()
+                )
+            )
+            w.writeSettings(Properties().apply { setProperty("kist_ui/header_style", "s:PANEL") })
+            w.writeDatabase(dbFile)
+            w.writeMedia(photo)
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `backup from database version 4 restores and upgrades to the current schema`() = runBlocking {
+        addMemory("this vault gets replaced")
+        val preview = manager.prepareRestore(ByteArrayInputStream(v4Backup()), passphrase, null)
+        assertEquals(4, preview.manifest.databaseVersion)
+        assertEquals(0, preview.missingMediaCount)
+
+        manager.commitRestore(preview)
+
+        assertEquals(KistDatabaseHelper.DATABASE_VERSION.toString(), scalar("PRAGMA user_version"))
+        assertEquals("ok", scalar("PRAGMA integrity_check"))
+        // Raw captures and the user's own overlays come back untouched.
+        assertEquals(listOf("band geplakt bij Jansen", "tandarts dinsdag 14:30"), texts())
+        assertEquals("band geplakt bij Jansen, € 12,50", scalar("SELECT edited_text FROM memory_user_edits WHERE memory_id = 1"))
+        assertEquals("RECEIPT", scalar("SELECT media_type FROM memory_user_types WHERE memory_id = 1"))
+        assertEquals("IMG_1234.jpg", scalar("SELECT media_name FROM raw_memories WHERE id = 1"))
+        assertEquals("FIETS", scalar("SELECT s.code FROM derived_enrichments d JOIN spaces s ON s.id = d.space_id WHERE d.memory_id = 1"))
+        assertEquals("1", scalar("SELECT space_user_locked FROM derived_enrichments WHERE memory_id = 1"))
+        // v6: the old GPS label became a real location row.
+        assertEquals("52.1601", scalar("SELECT printf('%.4f', latitude) FROM memory_locations WHERE memory_id = 1"))
+        assertEquals("4.4970", scalar("SELECT printf('%.4f', longitude) FROM memory_locations WHERE memory_id = 1"))
+        // v7: search rows are keyed by memory id and still match.
+        assertEquals("1", scalar("SELECT docid FROM memory_fts WHERE memory_fts MATCH 'fietsenmaker'"))
+        assertEquals("2", scalar("SELECT docid FROM memory_fts WHERE memory_fts MATCH 'tandarts'"))
+        // v8: the vector survived the per-model table rebuild.
+        assertEquals("1", scalar("SELECT COUNT(*) FROM memory_vectors WHERE memory_id = 1 AND model_id = 'kist-local-hash-256d'"))
+        // Media and settings.
+        assertArrayEquals(ByteArray(5_000) { (it % 7).toByte() }, File(mediaDir, "KIST_20261210_101500_aaaaaa.jpg").readBytes())
+        assertEquals("PANEL", context.getSharedPreferences("kist_ui", Context.MODE_PRIVATE).getString("header_style", null))
     }
 
     @Test
