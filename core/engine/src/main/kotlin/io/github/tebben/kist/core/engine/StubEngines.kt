@@ -77,7 +77,10 @@ class StubLlmEngine(
             ?.removePrefix("OCR:")?.trim().orEmpty()
         val factsLine = archiveLines.firstOrNull { it.startsWith("Receipt facts:") }
             ?.removePrefix("Receipt facts:")?.trim().orEmpty()
-        val dateMatch = Regex("""\((\d{4}-\d{2}-\d{2})""").find(firstHeader)?.groupValues?.get(1)
+        // A date the record names (a ticket's event date) answers "when" better than the save date in the header.
+        val namedDate = archiveLines.firstOrNull { it.startsWith(GroundedPromptBuilder.DATES_LABEL) }
+            ?.let { Regex("""\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?""").find(it)?.value }
+        val dateMatch = namedDate ?: Regex("""\((\d{4}-\d{2}-\d{2})""").find(firstHeader)?.groupValues?.get(1)
 
         if (hintsSection.isNotBlank()) {
             val nextBday = Regex("""next_birthday=(\d{4}-\d{2}-\d{2})""").find(hintsSection)?.groupValues?.get(1)
