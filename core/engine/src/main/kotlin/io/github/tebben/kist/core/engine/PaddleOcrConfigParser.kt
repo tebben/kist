@@ -52,10 +52,13 @@ object PaddleOcrConfigParser {
 
         for (rawLine in lines) {
             val line = rawLine.trimEnd('\r')
-            val trimmed = line.trim()
+            // YAML 1.2 whitespace is strictly ASCII space/tab; Kotlin's String.trim() strips Unicode
+            // space separators like U+3000 (the first unquoted entry in PP-OCRv5's character_dict),
+            // which dropped entry 0 and shifted every subsequent CTC class index by one.
+            val trimmed = line.trimYamlWhitespace()
             if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
 
-            val indent = line.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+            val indent = line.indexOfFirst { !isYamlWhitespace(it) }.coerceAtLeast(0)
 
             if (readingDict) {
                 val isListEntry = trimmed.startsWith("- ") || trimmed == "-"
@@ -129,7 +132,7 @@ object PaddleOcrConfigParser {
                 trimmed.startsWith("character_dict:") -> {
                     readingDict = true
                     dictIndent = indent
-                    val inline = trimmed.substringAfter("character_dict:").trim()
+                    val inline = trimmed.substringAfter("character_dict:").trimYamlWhitespace()
                     if (inline.startsWith("[") && inline.endsWith("]")) {
                         val items = parseFlowList(inline)
                         characterDict.addAll(items)
@@ -176,17 +179,17 @@ object PaddleOcrConfigParser {
 
     private fun parseSequenceScalar(trimmedLine: String): String {
         if (trimmedLine == "-") return ""
-        val body = trimmedLine.substring(2).trimStart()
+        val body = trimmedLine.substring(2).trimStartYamlWhitespace()
         return parseScalar(body)
     }
 
     private fun parseFlowList(flow: String): List<String> {
-        val inner = flow.removeSurrounding("[", "]").trim()
+        val inner = flow.removeSurrounding("[", "]").trimYamlWhitespace()
         if (inner.isEmpty()) return emptyList()
         val result = mutableListOf<String>()
         var i = 0
         while (i < inner.length) {
-            while (i < inner.length && (inner[i] == ',' || inner[i].isWhitespace())) i++
+            while (i < inner.length && (inner[i] == ',' || isYamlWhitespace(inner[i]))) i++
             if (i >= inner.length) break
             val ch = inner[i]
             if (ch == '\'' || ch == '"') {
@@ -195,7 +198,7 @@ object PaddleOcrConfigParser {
                 i = nextIdx
             } else {
                 val end = inner.indexOf(',', i).let { if (it < 0) inner.length else it }
-                val token = inner.substring(i, end).trim()
+                val token = inner.substring(i, end).trimYamlWhitespace()
                 if (token.isNotEmpty()) result += token
                 i = end + 1
             }
@@ -208,7 +211,7 @@ object PaddleOcrConfigParser {
         return when (body[0]) {
             '\'' -> readQuotedWithEndIndex(body, 0, '\'').first
             '"' -> readQuotedWithEndIndex(body, 0, '"').first
-            else -> stripUnquotedComment(body).trimEnd()
+            else -> stripUnquotedComment(body).trimEndYamlWhitespace()
         }
     }
 
@@ -305,4 +308,12 @@ object PaddleOcrConfigParser {
         val commentIdx = scalar.indexOf(" #")
         return if (commentIdx >= 0) scalar.substring(0, commentIdx) else scalar
     }
+
+    private fun isYamlWhitespace(ch: Char): Boolean = ch == ' ' || ch == '\t'
+
+    private fun String.trimYamlWhitespace(): String = trim(::isYamlWhitespace)
+
+    private fun String.trimStartYamlWhitespace(): String = trimStart(::isYamlWhitespace)
+
+    private fun String.trimEndYamlWhitespace(): String = trimEnd(::isYamlWhitespace)
 }

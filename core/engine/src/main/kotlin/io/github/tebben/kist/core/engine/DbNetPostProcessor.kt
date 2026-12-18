@@ -86,7 +86,7 @@ object DbNetPostProcessor {
         boxThresh: Float = 0.6f,
         unclipRatio: Float = 1.5f,
         minSize: Float = 3f,
-        maxCandidates: Int = 200
+        maxCandidates: Int = 1000
     ): List<OcrQuad> {
         if (mapWidth <= 0 || mapHeight <= 0 || origWidth <= 0 || origHeight <= 0) return emptyList()
         val total = mapWidth * mapHeight
