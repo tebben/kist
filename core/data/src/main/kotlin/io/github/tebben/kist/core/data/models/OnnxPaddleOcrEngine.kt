@@ -91,6 +91,15 @@ class OnnxPaddleOcrEngine(
                     ?.lastOrNull()
                     ?.toInt()
                     ?.takeIf { it > 0 }
+                if (expectedNumClasses != null &&
+                    expectedNumClasses != parsedConfig.characterDict.size + 1 &&
+                    expectedNumClasses != parsedConfig.characterDict.size + 2
+                ) {
+                    Log.w(
+                        LOG_TAG,
+                        "PaddleOCR dict/class count mismatch: dict=${parsedConfig.characterDict.size} classes=$expectedNumClasses"
+                    )
+                }
 
                 detSession = det
                 recSession = rec
