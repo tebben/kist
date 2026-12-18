@@ -1,5 +1,10 @@
 package io.github.tebben.kist.ui
 
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.DisposableEffect
+import android.content.ContextWrapper
+import android.app.Activity
 import androidx.compose.runtime.produceState
 import io.github.tebben.kist.core.model.KistClock
 import android.content.Context
@@ -504,7 +509,8 @@ fun KistApp(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
+                    // The full-width display paints its own black band behind the status bar.
+                    .then(if (headerStyle == HeaderStyle.PANEL) Modifier else Modifier.statusBarsPadding())
                     .padding(bottom = innerPadding.calculateBottomPadding())
                     .consumeWindowInsets(innerPadding)
                     .imePadding()
@@ -595,8 +601,9 @@ fun KistApp(
                         busyLabel = busyLabel,
                         onOpenEngine = { showEngineSheet = true },
                         onToggleStyle = toggleHeader,
-                        modifier = headerModifier
+                        modifier = Modifier.background(colors.display).statusBarsPadding()
                     )
+                    LightStatusBarIcons()
                 } else {
                     InstrumentDisplay(
                         modeColor = activeTab.color(),
@@ -1090,3 +1097,26 @@ fun KistApp(
 
 private fun headerClockText(): String =
     KistClock.time().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+
+
+/**
+ * The display is near-black in both themes, so while it sits behind the status bar the system icons
+ * must be light. Restores the previous appearance when the strip header takes over again.
+ */
+@Composable
+private fun LightStatusBarIcons() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        var context = view.context
+        while (context is ContextWrapper && context !is Activity) context = context.baseContext
+        val window = (context as? Activity)?.window
+        if (window == null) {
+            onDispose { }
+        } else {
+            val controller = WindowCompat.getInsetsController(window, view)
+            val before = controller.isAppearanceLightStatusBars
+            controller.isAppearanceLightStatusBars = false
+            onDispose { controller.isAppearanceLightStatusBars = before }
+        }
+    }
+}

@@ -43,7 +43,8 @@ bundled under SIL OFL 1.1 (`third_party/fonts/`).
   or by tapping the counter. The *panel* (`InstrumentPanel`) is the compact LCD display: a labelled seven-segment
   counter with ghost segments (`MEM`, `HITS` in yellow while searching, `ASKED`), the clock, the mode words
   `STREAM VAULT ASK` with the current one lit in its function colour, the status words, and a bottom line with
-  the ticker or the level meter.
+  the ticker or the level meter. It runs edge to edge as a black band that continues behind the status bar
+  (light status icons in both themes) and ends in one hairline; the strip stays boxed inside the margin.
 - Slots: `MEM` + number at one size, all-caps 9,5.sp meta line (`■ INBOX  TODAY 19:42 · RCPT`), 3 text lines max,
   relative dates up to four weeks (`TODAY 19:42`, `YESTERDAY 09:07`, `3D AGO`, `2W AGO`) then `YYYY-MM-DD`.
   Type codes: PHOTO, SCRN, RCPT, TCKT, COOK, DOC. Tickets get a notched stub, receipts the sawtooth edge. Recipes get two ring-binder holes in the left edge and other documents a folded top-right corner. A receipt reads its total off on the right (`€ 23,47`), store and date stay on the left.
