@@ -230,11 +230,11 @@ data class StatusWord(val label: String, val state: StatusState)
 
 private val SEGMENTS: Map<Char, String> = mapOf(
     '0' to "abcdef", '1' to "bc", '2' to "abdeg", '3' to "abcdg", '4' to "bcfg",
-    '5' to "acdfg", '6' to "acdefg", '7' to "abc", '8' to "abcdefg", '9' to "abcdfg", ' ' to ""
+    '5' to "acdfg", '6' to "acdefg", '7' to "abc", '8' to "abcdefg", '9' to "abcdfg", ' ' to "", '-' to "g"
 )
 
 /**
- * Digits drawn as seven-segment LCD numerals ([text] may hold digits, spaces and `:`). With [ghost] set the
+ * Digits drawn as seven-segment LCD numerals ([text] may hold digits, spaces, `-` and `:`). With [ghost] set the
  * unlit segments stay faintly visible, so a blank position still shows its "8".
  */
 @Composable
@@ -310,7 +310,7 @@ fun SegmentText(
 }
 
 /** Unlit LCD ink: segments and status words that are off. */
-private val LcdGhost = Color(0xFF26262B)
+internal val LcdGhost = Color(0xFF26262B)
 
 @Composable
 private fun StatusWords(words: List<StatusWord>, modifier: Modifier = Modifier, activeColor: Color? = null) {
