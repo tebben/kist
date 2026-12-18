@@ -455,13 +455,15 @@ fun InstrumentPanel(
     onToggleStyle: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
-    // Full bleed (ADR 0018): the display is a black band from edge to edge, closed by one hairline.
-    // The caller extends the band behind the status bar through [modifier].
+    // Full bleed (ADR 0018): the display is a black band from edge to edge between two hairlines.
+    // It starts under the status bar, which keeps the app background so the system icons stay apart.
     Column(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
-                val y = size.height - 0.5.dp.toPx()
+                val half = 0.5.dp.toPx()
+                drawLine(colors.border, Offset(0f, half), Offset(size.width, half), 1.dp.toPx())
+                val y = size.height - half
                 drawLine(colors.border, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
             }
             .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)
