@@ -10,6 +10,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import io.github.tebben.kist.location.PickPhotoWithLocation
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
@@ -39,7 +39,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import io.github.tebben.kist.widget.QuickCaptureMode
@@ -60,37 +59,59 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.StreamPaging
 import io.github.tebben.kist.ui.components.CameraGlyph
 import io.github.tebben.kist.ui.components.CloseGlyph
 import io.github.tebben.kist.ui.components.FileGlyph
 import io.github.tebben.kist.ui.components.GalleryGlyph
-import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.components.MemoryCardView
-import io.github.tebben.kist.ui.components.SendArrowGlyph
+import io.github.tebben.kist.ui.components.Op1CircleKey
+import io.github.tebben.kist.ui.components.Op1DayTrackBar
+import io.github.tebben.kist.ui.components.Op1OledTextField
+import io.github.tebben.kist.ui.components.Op1OledTile
+import io.github.tebben.kist.ui.components.Op1RecordDot
+import io.github.tebben.kist.ui.components.Op1SeamWidth
+import io.github.tebben.kist.ui.components.Op1Tile
+import io.github.tebben.kist.ui.components.PlusGlyph
+import io.github.tebben.kist.ui.components.ScrollDetentEffect
+import io.github.tebben.kist.ui.components.op1Palette
+import io.github.tebben.kist.ui.components.op1ReelBackground
+import io.github.tebben.kist.ui.components.registerComposerTouchZone
 import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
+import io.github.tebben.kist.ui.components.rememberKistHaptics
 import io.github.tebben.kist.ui.components.rememberScrollToDismissConnection
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.sp
 
 private const val SAVED_GLIDE_MAX_ITEMS = 8
 private const val SAVED_HIGHLIGHT_ALPHA = 0.22f
@@ -106,6 +127,7 @@ private fun Modifier.savedFlash(color: Color, amount: () -> Float): Modifier = t
         if (a > 0f) drawRect(color.copy(alpha = a), blendMode = BlendMode.SrcAtop)
     }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StreamScreen(
     memories: List<MemoryRecord>,
@@ -135,16 +157,26 @@ fun StreamScreen(
     onLoadMore: () -> Unit = {},
     /** A memory the user just saved: the Stream scrolls to wherever it sorts and briefly lights it up. */
     jumpToMemoryId: Long? = null,
-    onJumpHandled: () -> Unit = {}
+    onJumpHandled: () -> Unit = {},
+    /** Total saved memories so the OLED composer can display the upcoming slot number (e.g. MEM·1025). */
+    memoryCount: Int = memories.size,
+    /** Reports 0..1 scroll progress so the right aluminum tape rail playhead tracks scrolling live. */
+    onScrollProgressChange: (Float) -> Unit = {},
+    /** Incremented when the user taps the already-active Stream tab to smoothly glide back to top. */
+    scrollToTopSignal: Int = 0
 ) {
     val colors = LocalKistColors.current
     val context = LocalContext.current
+    val haptics = rememberKistHaptics()
     // Saveable: the camera app may outlive our process while the user frames the shot.
     var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     val composerFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val dismissKeyboard = rememberKeyboardDismiss()
     var isComposerFocused by remember { mutableStateOf(false) }
+    // Option 1: tapping the composer folds CAM/IMG/DOC into [+], expanding the OLED to full multi-line width.
+    // Tapping [+] while typing reveals CAM/IMG/DOC inline without leaving the note.
+    var mediaExpandedWhileTyping by remember { mutableStateOf(false) }
     val scrollDismissConnection = rememberScrollToDismissConnection(
         isInputFocused = { isComposerFocused },
         onDismiss = dismissKeyboard
@@ -195,45 +227,72 @@ fun StreamScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
+    val palette = op1Palette()
+    Column(
+        modifier = modifier.fillMaxSize().background(palette.seam),
+        verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
+    ) {
 
         val listState = rememberLazyListState()
+        ScrollDetentEffect(listState, haptics)
         val showsBanner = reindexCount > 0 || isReindexing
+        val today = KistClock.today()
+        val reelSections = remember(memories, today) { buildStreamReelSections(memories, today) }
+        val totalReelItems = remember(reelSections) { reelSections.sumOf { 1 + it.records.size } }
+        val currentReelCount by rememberUpdatedState(totalReelItems)
         val currentMemoryCount by rememberUpdatedState(memories.size)
         val currentLimit by rememberUpdatedState(loadedLimit)
         val currentOnLoadMore by rememberUpdatedState(onLoadMore)
         LaunchedEffect(listState, showsBanner) {
             snapshotFlow {
-                val lastItem = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                lastItem - if (showsBanner) 1 else 0
+                val info = listState.layoutInfo
+                val lastItem = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                val total = info.totalItemsCount
+                val visibleCount = info.visibleItemsInfo.size
+                val maxFirst = (total - visibleCount).coerceAtLeast(1)
+                val firstSize = info.visibleItemsInfo.firstOrNull()?.size?.coerceAtLeast(1) ?: 1
+                val exactFirst = listState.firstVisibleItemIndex +
+                    (listState.firstVisibleItemScrollOffset.toFloat() / firstSize).coerceIn(0f, 1f)
+                val progress = if (total <= visibleCount) 0f else (exactFirst / maxFirst).coerceIn(0f, 1f)
+                (lastItem - if (showsBanner) 1 else 0) to progress
             }
                 .distinctUntilChanged()
-                .collect { lastCard ->
-                    if (StreamPaging.shouldLoadMore(lastCard, currentMemoryCount, currentLimit)) currentOnLoadMore()
+                .collect { (lastIndex, progress) ->
+                    onScrollProgressChange(progress)
+                    if (currentMemoryCount >= currentLimit && lastIndex >= currentReelCount - 6) {
+                        currentOnLoadMore()
+                    }
                 }
         }
 
+        val stickyHeaderClearancePx = with(LocalDensity.current) { 30.dp.roundToPx() }
+        LaunchedEffect(scrollToTopSignal) {
+            if (scrollToTopSignal > 0 && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+                listState.animateScrollToItem(0)
+            }
+        }
         // Bring the user's own new capture into view: the top when it is the newest, otherwise its slot
-        // (an old photo sorts by its EXIF date). Background refreshes never move the list.
+        // (an old photo sorts by its EXIF date), clearing the pinned sticky header.
         var highlightedId by remember { mutableStateOf<Long?>(null) }
-        val currentMemories by rememberUpdatedState(memories)
+        val currentReelSections by rememberUpdatedState(reelSections)
         val currentOnJumpHandled by rememberUpdatedState(onJumpHandled)
         LaunchedEffect(jumpToMemoryId) {
             val id = jumpToMemoryId ?: return@LaunchedEffect
-            val cardIndex = currentMemories.indexOfFirst { it.raw.id == id }
+            val itemIndex = flatIndexOfMemory(currentReelSections, id)
             val layout = listState.layoutInfo
             val alreadyVisible = layout.visibleItemsInfo.any {
-                it.key == id && it.offset >= layout.viewportStartOffset &&
+                it.key == id && it.offset >= layout.viewportStartOffset + stickyHeaderClearancePx &&
                     it.offset + it.size <= layout.viewportEndOffset
             }
-            val target = StreamPaging.scrollTargetForSaved(cardIndex, if (showsBanner) 1 else 0, alreadyVisible)
-            if (cardIndex >= 0) highlightedId = id
+            val target = StreamPaging.scrollTargetForSaved(itemIndex, if (showsBanner) 1 else 0, alreadyVisible)
+            if (itemIndex >= 0) highlightedId = id
             if (target != null) {
-                // Glide over a few cards; a long way down jumps, so the user is not watching a blur.
-                if (abs(target - listState.firstVisibleItemIndex) <= SAVED_GLIDE_MAX_ITEMS) {
-                    listState.animateScrollToItem(target)
+                val dest = if (itemIndex == 1 && !showsBanner) 0 else target
+                val scrollOffset = if (dest == 0) 0 else -stickyHeaderClearancePx
+                if (abs(dest - listState.firstVisibleItemIndex) <= SAVED_GLIDE_MAX_ITEMS) {
+                    listState.animateScrollToItem(dest, scrollOffset)
                 } else {
-                    listState.scrollToItem(target)
+                    listState.scrollToItem(dest, scrollOffset)
                 }
             }
             currentOnJumpHandled()
@@ -252,12 +311,11 @@ fun StreamScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(2.dp))
+                .op1ReelBackground(palette)
                 .nestedScroll(scrollDismissConnection),
-            contentPadding = PaddingValues(
-                horizontal = KistSpacing.screenPad,
-                vertical = 14.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(KistSpacing.cardGap)
+            contentPadding = PaddingValues(0.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             if (reindexCount > 0 || isReindexing) {
                 item(key = "reindex-banner") {
@@ -269,10 +327,8 @@ fun StreamScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.card)
-                            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                            .padding(horizontal = KistSpacing.cardPadH, vertical = KistSpacing.cardPadV),
+                            .background(palette.tileAlt)
+                            .padding(horizontal = KistSpacing.cardPadH, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
@@ -284,118 +340,225 @@ fun StreamScreen(
                         Text(
                             text = "Drop a quick fact, photo, screenshot, receipt, or small PDF / text file below. Kist works out what it is, saves it locally to Inbox, and indexes it in the background.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = colors.muted
+                            color = palette.inkMuted
                         )
                     }
                 }
             } else {
-                items(
-                    items = memories,
-                    key = { it.raw.id },
-                    contentType = { it.raw.kind }
-                ) { record ->
-                    MemoryCardView(
-                        record = record,
-                        mediaFile = resolveMediaFile(record.raw.mediaRelPath),
-                        modifier = if (record.raw.id == highlightedId) {
-                            Modifier.savedFlash(colors.signal) { highlight.value }
-                        } else {
-                            Modifier
-                        },
-                        showTags = false,
-                        onClick = { onSelectMemory(record) },
-                        onOpenMedia = { onOpenMedia(record) }
-                    )
+                reelSections.forEach { section ->
+                    stickyHeader(key = "hdr-${section.key}", contentType = "header") {
+                        Op1DayTrackBar(
+                            title = section.title,
+                            trailing = section.trailing,
+                            accentTrailing = section.live
+                        )
+                    }
+                    items(
+                        items = section.records,
+                        key = { it.raw.id },
+                        contentType = { it.raw.kind }
+                    ) { record ->
+                        MemoryCardView(
+                            record = record,
+                            mediaFile = resolveMediaFile(record.raw.mediaRelPath),
+                            modifier = if (record.raw.id == highlightedId) {
+                                Modifier.savedFlash(colors.signal) { highlight.value }
+                            } else {
+                                Modifier
+                            },
+                            showTags = false,
+                            onClick = {
+                                haptics.tick()
+                                onSelectMemory(record)
+                            },
+                            onOpenMedia = {
+                                haptics.tick()
+                                onOpenMedia(record)
+                            }
+                        )
+                    }
                 }
             }
         }
 
-        // Quick Capture Instrument Bar (no mic/voice button in v1)
+        // OP-1 Field Option 1 Neumorphic Capture Row locked flush inside the continuous unibody seam grid.
+        val canSend = draftText.isNotBlank() || draftMediaUri != null
+        val wideComposer = (isComposerFocused || draftText.isNotEmpty()) && !mediaExpandedWhileTyping
+        val highestId = maxOf(memoryCount.toLong(), memories.maxOfOrNull { it.raw.id } ?: 0L)
+        val nextSlotCode = "MEM·%03d".format((highestId + 1L).coerceAtLeast(1L))
+        fun submitCapture() {
+            if (!canSend) return
+            haptics.confirm()
+            mediaExpandedWhileTyping = false
+            dismissKeyboard()
+            onSubmitCapture()
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.canvas)
-                .padding(horizontal = KistSpacing.screenPad, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+            verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
         ) {
             if (draftMediaUri != null) {
-                AttachmentTray(uri = draftMediaUri, onRemove = { onDraftMediaChange(null) })
-            }
-
-            val canSend = draftText.isNotBlank() || draftMediaUri != null
-            fun submitCapture() {
-                if (!canSend) return
-                dismissKeyboard()
-                onSubmitCapture()
-            }
-            // Capture deck: a recessed tape-label field over a row of keys. Every key here writes to the
-            // archive, so they all carry the capture colour; SAVE fills orange once there is something to save.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.recessed)
-                    .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-            ) {
-                if (draftText.isEmpty()) {
-                    Text(
-                        text = "Drop a fact, photo, or file...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.muted
-                    )
-                }
-                BasicTextField(
-                    value = draftText,
-                    onValueChange = onDraftTextChange,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
-                    cursorBrush = SolidColor(colors.signal),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Send
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onSend = { submitCapture() }
-                    ),
-                    maxLines = 4,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(composerFocus)
-                        .onFocusChanged { isComposerFocused = it.isFocused }
+                Op1AttachmentBay(
+                    uri = draftMediaUri,
+                    onRemove = { onDraftMediaChange(null) }
                 )
             }
+
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .registerComposerTouchZone(),
+                horizontalArrangement = Arrangement.spacedBy(Op1SeamWidth),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                val keyMod = Modifier.weight(1f).height(44.dp)
-                KeyCap(color = colors.signal, armed = false, onClick = { launchCamera() }, modifier = keyMod, showLed = false) { ink ->
-                    CameraGlyph(color = ink, size = 16.dp)
-                    Text("cam", style = MaterialTheme.typography.labelMedium, color = ink)
+                if (wideComposer) {
+                    Op1CircleKey(
+                        onClick = { mediaExpandedWhileTyping = true },
+                        description = "Attach media",
+                        diameter = 34.dp,
+                        modifier = Modifier.width(46.dp).fillMaxHeight().heightIn(min = 54.dp)
+                    ) { ink ->
+                        PlusGlyph(color = ink, size = 16.dp)
+                    }
+                } else {
+                    Op1CircleKey(
+                        onClick = {
+                            mediaExpandedWhileTyping = false
+                            launchCamera()
+                        },
+                        description = "Take photo",
+                        diameter = 32.dp,
+                        modifier = Modifier.width(44.dp).fillMaxHeight().heightIn(min = 52.dp)
+                    ) { ink ->
+                        CameraGlyph(color = ink, size = 15.dp)
+                    }
+                    Op1CircleKey(
+                        onClick = {
+                            mediaExpandedWhileTyping = false
+                            launchGallery()
+                        },
+                        description = "Pick image",
+                        diameter = 32.dp,
+                        modifier = Modifier.width(44.dp).fillMaxHeight().heightIn(min = 52.dp)
+                    ) { ink ->
+                        GalleryGlyph(color = if (draftMediaUri != null) colors.signal else ink, size = 15.dp)
+                    }
+                    Op1CircleKey(
+                        onClick = {
+                            mediaExpandedWhileTyping = false
+                            filePicker.launch(ATTACHABLE_FILE_MIMES)
+                        },
+                        description = "Attach file",
+                        diameter = 32.dp,
+                        modifier = Modifier.width(44.dp).fillMaxHeight().heightIn(min = 52.dp)
+                    ) { ink ->
+                        FileGlyph(color = ink, size = 15.dp)
+                    }
                 }
-                KeyCap(color = colors.signal, armed = false, onClick = { launchGallery() }, modifier = keyMod, showLed = false) { ink ->
-                    GalleryGlyph(color = if (draftMediaUri != null) colors.signal else ink, size = 16.dp)
-                    Text("img", style = MaterialTheme.typography.labelMedium, color = ink)
+
+                val tapeFraction = when {
+                    draftText.isNotEmpty() -> (0.24f + (draftText.length / 120f) * 0.76f).coerceIn(0.24f, 1f)
+                    draftMediaUri != null -> 0.55f
+                    isComposerFocused -> 0.34f
+                    else -> 0.18f
                 }
-                KeyCap(
-                    color = colors.signal,
-                    armed = false,
-                    onClick = { filePicker.launch(ATTACHABLE_FILE_MIMES) },
-                    modifier = keyMod,
-                    showLed = false
-                ) { ink ->
-                    FileGlyph(color = ink, size = 16.dp)
-                    Text("file", style = MaterialTheme.typography.labelMedium, color = ink)
+                Op1OledTile(
+                    accentColor = colors.signal,
+                    tapeFraction = tapeFraction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = if (wideComposer) 66.dp else 52.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = nextSlotCode,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                            color = colors.displayInk.copy(alpha = 0.85f),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = when {
+                                canSend -> "● ARMED"
+                                isComposerFocused -> "TYPING"
+                                else -> "INBOX"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                            color = colors.signal,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = if (wideComposer) 4.dp else 2.dp)
+                    ) {
+                        if (draftText.isEmpty()) {
+                            Text(
+                                text = if (wideComposer) "Drop a fact, photo, or file..." else "Drop a fact...",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = if (wideComposer) 14.sp else 12.5.sp
+                                ),
+                                color = colors.displayMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Op1OledTextField(
+                            value = draftText,
+                            onValueChange = { next ->
+                                if (mediaExpandedWhileTyping && next.length > draftText.length) {
+                                    mediaExpandedWhileTyping = false
+                                }
+                                onDraftTextChange(next)
+                            },
+                            cursorColor = colors.signal,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = colors.displayInk,
+                                fontSize = if (wideComposer) 14.sp else 13.sp,
+                                lineHeight = 19.sp
+                            ),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Send
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onSend = { submitCapture() }
+                            ),
+                            maxLines = if (wideComposer) 4 else 1,
+                            onFocusChanged = { nowFocused ->
+                                if (nowFocused && !isComposerFocused) {
+                                    haptics.tick()
+                                    mediaExpandedWhileTyping = false
+                                } else if (!nowFocused) {
+                                    mediaExpandedWhileTyping = false
+                                }
+                                isComposerFocused = nowFocused
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(composerFocus)
+                        )
+                    }
                 }
-                KeyCap(
-                    color = colors.signal,
-                    armed = canSend,
-                    enabled = canSend,
+
+                Op1CircleKey(
                     onClick = ::submitCapture,
-                    modifier = Modifier.weight(1.6f).height(44.dp)
-                ) { ink ->
-                    Text("save", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
-                    SendArrowGlyph(color = ink, size = 14.dp)
+                    description = "Save memory",
+                    enabled = canSend,
+                    diameter = 34.dp,
+                    onHaptic = { /* confirm haptic runs inside submitCapture */ },
+                    modifier = Modifier.width(48.dp).fillMaxHeight().heightIn(min = 52.dp)
+                ) {
+                    Op1RecordDot(armed = canSend)
                 }
             }
         }
@@ -480,11 +643,11 @@ private fun describeAttachment(context: Context, uri: Uri): AttachmentPreview {
 }
 
 /**
- * Attachment tray above the composer: a thumbnail (or file glyph) tile, the file name, and a REMOVE key, so it
- * is obvious something is attached before sending.
+ * Integrated OLED attachment bay locked directly into the OP-1 modular seam grid above the composer:
+ * framed thumbnail tile on the left, OLED filename & status in the center, extruded circular × key on the right.
  */
 @Composable
-private fun AttachmentTray(uri: Uri, onRemove: () -> Unit) {
+private fun Op1AttachmentBay(uri: Uri, onRemove: () -> Unit) {
     val colors = LocalKistColors.current
     val context = LocalContext.current
     val preview by produceState<AttachmentPreview?>(initialValue = null, uri) {
@@ -493,62 +656,71 @@ private fun AttachmentTray(uri: Uri, onRemove: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.card)
-            .border(1.dp, colors.signal, RoundedCornerShape(10.dp))
-            .padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            .height(56.dp),
+        horizontalArrangement = Arrangement.spacedBy(Op1SeamWidth),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(colors.recessed)
-                .border(1.dp, colors.border, RoundedCornerShape(7.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            val thumb = preview?.thumbnail
-            when {
-                thumb != null -> Image(
-                    bitmap = thumb,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                preview?.isImage == true -> GalleryGlyph(color = colors.signal, size = 22.dp)
-                else -> FileGlyph(color = colors.signal, size = 22.dp)
+        Op1Tile(modifier = Modifier.width(56.dp).fillMaxHeight()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(colors.display),
+                contentAlignment = Alignment.Center
+            ) {
+                val thumb = preview?.thumbnail
+                when {
+                    thumb != null -> Image(
+                        bitmap = thumb,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    preview?.isImage == true -> GalleryGlyph(color = colors.signal, size = 20.dp)
+                    else -> FileGlyph(color = colors.signal, size = 20.dp)
+                }
             }
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Op1OledTile(
+            accentColor = colors.signal,
+            modifier = Modifier.weight(1f).fillMaxHeight()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "● ${preview?.kindLabel ?: "FILE"} ATTACHED",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                    color = colors.signal,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = "AUTO TYPE",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                    color = colors.displayMuted,
+                    maxLines = 1
+                )
+            }
             Text(
-                text = "● ${preview?.kindLabel ?: "FILE"} ATTACHED",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.signal,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = preview?.name.orEmpty(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.ink,
+                text = preview?.name.orEmpty().ifBlank { "Pending attachment" },
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
+                color = colors.displayInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = "TYPE DETECTED ON SAVE",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.muted
-            )
         }
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .border(1.dp, colors.border, RoundedCornerShape(7.dp))
-                .clickable(onClick = onRemove),
-            contentAlignment = Alignment.Center
-        ) {
-            CloseGlyph(color = colors.ink, size = 12.dp)
+        Op1CircleKey(
+            onClick = onRemove,
+            description = "Remove attachment",
+            diameter = 32.dp,
+            onHaptic = { it.reject() },
+            modifier = Modifier.width(46.dp).fillMaxHeight()
+        ) { ink ->
+            CloseGlyph(color = ink, size = 12.dp)
         }
     }
 }
@@ -567,3 +739,53 @@ private fun createTempCameraUri(context: Context): Uri {
 fun isInAppCameraUri(uri: Uri): Boolean = uri.lastPathSegment?.startsWith(CAMERA_FILE_PREFIX) == true
 
 private const val CAMERA_FILE_PREFIX = "capture_"
+
+private data class StreamReelSection(
+    val key: String,
+    val title: String,
+    val trailing: String,
+    val live: Boolean,
+    val records: List<MemoryRecord>
+)
+
+private fun flatIndexOfMemory(sections: List<StreamReelSection>, memoryId: Long): Int {
+    var index = 0
+    sections.forEach { section ->
+        index += 1 // sticky header occupies one slot in LazyColumn
+        val offset = section.records.indexOfFirst { it.raw.id == memoryId }
+        if (offset >= 0) return index + offset
+        index += section.records.size
+    }
+    return -1
+}
+
+private fun buildStreamReelSections(memories: List<MemoryRecord>, today: LocalDate): List<StreamReelSection> {
+    if (memories.isEmpty()) return emptyList()
+    data class Bucket(val key: String, val title: String, val live: Boolean, val records: MutableList<MemoryRecord> = mutableListOf())
+    val buckets = linkedMapOf<String, Bucket>()
+    memories.forEach { rec ->
+        val day = runCatching { LocalDate.parse(rec.raw.capturedDate) }.getOrNull()
+        val days = if (day != null) ChronoUnit.DAYS.between(day, today) else 999L
+        val (k, title, live) = when {
+            days == 0L -> Triple("today", "TODAY · ${rec.raw.capturedDate}", true)
+            days == 1L -> Triple("yesterday", "YESTERDAY · ${rec.raw.capturedDate}", false)
+            days in 2L..6L -> Triple("week", "THIS WEEK", false)
+            day != null -> {
+                val ym = rec.raw.capturedDate.take(7)
+                Triple("ym-$ym", "ARCHIVE · $ym", false)
+            }
+            else -> Triple("other", "ARCHIVE", false)
+        }
+        buckets.getOrPut(k) { Bucket(k, title, live) }.records.add(rec)
+    }
+    return buckets.values.map { bucket ->
+        val trailing = if (bucket.live) "LIVE REEL" else "${bucket.records.size} ${if (bucket.records.size == 1) "SLOT" else "SLOTS"}"
+        StreamReelSection(
+            key = bucket.key,
+            title = bucket.title,
+            trailing = trailing,
+            live = bucket.live,
+            records = bucket.records
+        )
+    }
+}

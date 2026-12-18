@@ -72,15 +72,16 @@ internal val AnodizedGraphiteColors = KistColorTokens(
     canvas = Color(0xFF0C0C0D),
     card = Color(0xFF161618),
     recessed = Color(0xFF1F1F22),
-    ink = Color(0xFFEDEBE6),
-    muted = Color(0xFFA0A0A7),
+    // Calm warm titanium ink instead of glaring pure white; pitch-black OLED windows keep bright displayInk.
+    ink = Color(0xFFD2D1CB),
+    muted = Color(0xFF94959C),
     border = Color(0xFF2C2C31),
     signal = Color(0xFFFF5B1F),
     onSignal = Color(0xFF0C0C0D),
     ledGreen = Color(0xFF36D07A),
     stampBg = Color(0x24FF5B1F),
     stampBorder = Color(0x6BFF5B1F),
-    chipActiveBg = Color(0xFFEDEBE6),
+    chipActiveBg = Color(0xFFD2D1CB),
     chipActiveInk = Color(0xFF0C0C0D)
 )
 
@@ -111,6 +112,22 @@ val GeistMono = FontFamily(
     geist(HeadingWeight),
     geist(FontWeight.SemiBold),
     geist(FontWeight.Bold)
+)
+
+/** Bundled Geist Sans variable font (SIL OFL 1.1, see third_party/fonts/geist-sans/OFL.txt). */
+@OptIn(ExperimentalTextApi::class)
+private fun geistSans(weight: FontWeight) = Font(
+    resId = R.font.geist_sans,
+    weight = weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
+)
+
+/** Geist Sans pairs with Geist Mono for calm, Swiss-proportioned memory body reading. */
+val GeistSans = FontFamily(
+    geistSans(FontWeight.Normal),
+    geistSans(FontWeight.Medium),
+    geistSans(FontWeight.SemiBold),
+    geistSans(FontWeight.Bold)
 )
 
 @OptIn(ExperimentalTextApi::class)
@@ -148,24 +165,25 @@ private val FieldIndexTypography = Typography(
         letterSpacing = (-0.6).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
+        fontFamily = GeistSans,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
-        lineHeight = 20.sp,
-        letterSpacing = (-0.2).sp
+        lineHeight = 20.5.sp,
+        letterSpacing = (-0.15).sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = GeistSans,
         fontWeight = FontWeight.Normal,
         fontSize = 14.5.sp,
-        lineHeight = 20.sp
+        lineHeight = 21.sp,
+        letterSpacing = (-0.05).sp
     ),
     // Helper notes under a control: whole sentences, so sans and sentence case (never caps mono).
     bodySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = GeistSans,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
-        lineHeight = 18.sp
+        lineHeight = 18.5.sp
     ),
     labelMedium = TextStyle(
         fontFamily = GeistMono,
@@ -186,6 +204,24 @@ private val FieldIndexShapes = Shapes(
     medium = RoundedCornerShape(5.dp),
     large = RoundedCornerShape(10.dp)
 )
+
+/** User-selectable finish override in Local Engine (`01 DISPLAY`): follow Android or force Light/Dark. */
+enum class ThemeMode(val key: String, val label: String) {
+    SYSTEM("system", "SYSTEM"),
+    LIGHT("light", "LIGHT"),
+    DARK("dark", "DARK");
+
+    companion object {
+        fun fromKey(key: String?): ThemeMode = entries.firstOrNull { it.key == key } ?: SYSTEM
+    }
+}
+
+@Composable
+fun ThemeMode.isDark(): Boolean = when (this) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
 
 @Composable
 fun KistTheme(

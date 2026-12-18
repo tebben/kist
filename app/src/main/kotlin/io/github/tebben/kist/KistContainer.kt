@@ -1,6 +1,8 @@
 package io.github.tebben.kist
 
+import android.app.UiModeManager
 import android.content.Context
+import android.os.Build
 import io.github.tebben.kist.core.data.EnrichmentQueue
 import io.github.tebben.kist.core.data.GeocodeWorker
 import io.github.tebben.kist.core.data.LocationSettings
@@ -44,9 +46,11 @@ import io.github.tebben.kist.location.DeviceLocator
 import io.github.tebben.kist.lock.DeviceAuth
 import io.github.tebben.kist.ui.KEY_HEADER_STYLE
 import io.github.tebben.kist.ui.KEY_REINDEX_BANNER_DISMISSED
+import io.github.tebben.kist.ui.KEY_THEME_MODE
 import io.github.tebben.kist.ui.UI_PREFS
 import io.github.tebben.kist.ui.components.ThumbnailCache
 import io.github.tebben.kist.ui.engine.BackupController
+import io.github.tebben.kist.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -77,7 +81,7 @@ class KistContainer(context: Context) {
         context = appContext,
         dbHelper = dbHelper,
         settingsAllowlist = mapOf(
-            UI_PREFS to setOf(KEY_HEADER_STYLE),
+            UI_PREFS to setOf(KEY_HEADER_STYLE, KEY_THEME_MODE),
             EnrichmentQueue.PREFS_NAME to setOf(EnrichmentQueue.KEY_HEAVY_MODE),
             SummaryLanguageSetting.PREFS_NAME to setOf(SummaryLanguageSetting.KEY_LANGUAGE),
             LocationSettings.PREFS_NAME to setOf(
@@ -232,6 +236,34 @@ class KistContainer(context: Context) {
         defaultEnabled = BuildConfig.APP_LOCK_DEFAULT,
         isDeviceSecure = { DeviceAuth.isDeviceSecure(appContext) }
     )
+
+    private val uiPrefs = appContext.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
+    private val _themeMode = MutableStateFlow(ThemeMode.fromKey(uiPrefs.getString(KEY_THEME_MODE, null)))
+
+    /** Active appearance override (`SYSTEM`, `LIGHT`, or `DARK`), persisted in [UI_PREFS]. */
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    fun setThemeMode(mode: ThemeMode) {
+        _themeMode.value = mode
+        uiPrefs.edit().putString(KEY_THEME_MODE, mode.key).apply()
+        syncApplicationNightMode(mode)
+    }
+
+    /**
+     * Persists the user's theme choice with Android's [UiModeManager] (API 31+) so cold-start splash
+     * screens and `values-night/themes.xml` match immediately with zero white flash.
+     */
+    fun syncApplicationNightMode(mode: ThemeMode = _themeMode.value) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val uiMode = appContext.getSystemService(UiModeManager::class.java) ?: return
+            val nightMode = when (mode) {
+                ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+                ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+            }
+            runCatching { uiMode.setApplicationNightMode(nightMode) }
+        }
+    }
 
     /** Export / restore runs on [appScope] so closing Local Engine does not stop it. */
     val backupController = BackupController(

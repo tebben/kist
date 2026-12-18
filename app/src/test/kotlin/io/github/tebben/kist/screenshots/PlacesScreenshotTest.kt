@@ -70,7 +70,7 @@ class PlacesScreenshotTest {
             shot("dark_02_inspector_place")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
-            composeRule.onNodeWithText("Vault").performClick()
+            composeRule.onNodeWithContentDescription("Vault").performClick()
             composeRule.onNodeWithText("ALL TYPES").performClick()
             composeRule.onNodeWithText("@HOME").performScrollTo().performClick()
             // The filtered list loads on background dispatchers.
@@ -89,7 +89,7 @@ class PlacesScreenshotTest {
             shot("dark_05_engine_places_bottom")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
-            composeRule.onNodeWithText("Vault").performClick()
+            composeRule.onNodeWithContentDescription("Vault").performClick()
             composeRule.onNodeWithContentDescription("Show map").performClick()
             repeat(6) {
                 Thread.sleep(250)

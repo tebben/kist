@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -65,7 +66,7 @@ class StreamJumpToSavedTest {
             settle(2)
 
             composeRule.onNode(hasSetTextAction()).performTextInput("Fietsslot code 4711")
-            composeRule.onNodeWithText("save").performClick()
+            composeRule.onNodeWithContentDescription("Save memory").performClick()
             // Catch the slot while it is still lit, then let the flash fade.
             repeat(3) {
                 Thread.sleep(150)

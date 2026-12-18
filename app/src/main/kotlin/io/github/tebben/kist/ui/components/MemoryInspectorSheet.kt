@@ -6,6 +6,15 @@ import androidx.compose.foundation.layout.heightIn
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,9 +27,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -82,28 +93,34 @@ import java.io.File
 
 private const val SHEET_SCRIM_ALPHA = 0.72f
 
-/** Lid band on top of the sheet: recessed tone with the drag handle, closed off by a hairline. */
+/** Machined anodized top handle bar of the sheet with subtle detent ticks and top bevel sheen. */
 @Composable
-private fun SheetLid(line: Color) {
-    val colors = LocalKistColors.current
+private fun SheetLid(palette: Op1Palette) {
     Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.chassisTopHighlight))
         Box(
-            modifier = Modifier.fillMaxWidth().height(32.dp).background(colors.recessed),
+            modifier = Modifier.fillMaxWidth().height(24.dp),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                Modifier
-                    .width(32.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(colors.muted.copy(alpha = 0.7f))
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(Modifier.size(width = 8.dp, height = 1.dp).background(palette.inkMuted.copy(alpha = 0.35f)))
+                Box(
+                    Modifier
+                        .width(36.dp)
+                        .height(3.5.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(palette.seam.copy(alpha = 0.65f))
+                )
+                Box(Modifier.size(width = 8.dp, height = 1.dp).background(palette.inkMuted.copy(alpha = 0.35f)))
+            }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(line))
     }
 }
 
-private val SHEET_CORNER = 28.dp // matches BottomSheetDefaults.ExpandedShape
+private val SHEET_CORNER = 18.dp
 
 /** Hairline along the sheet's rounded top edge and down both sides, drawn over the lid band. */
 private fun Modifier.sheetEdge(color: Color): Modifier = drawWithContent {
@@ -171,197 +188,235 @@ fun MemoryInspectorSheet(
 
     val upcoming = EventDate.upcoming(record.derived.eventDates, KistClock.today())
 
-    // The sheet shares the app's canvas tone, so a darker backdrop and a lid band set it apart instead of a
-    // fill colour of its own. Light mode also gets a hairline outline; in dark mode it looked harsh.
+    val palette = op1Palette()
     val lightTheme = colors.canvas.luminance() > 0.5f
-    val edge = if (lightTheme) colors.muted.copy(alpha = 0.5f) else colors.border
+    val edge = if (lightTheme) colors.muted.copy(alpha = 0.45f) else palette.chassisTopHighlight
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = colors.canvas,
-        contentColor = colors.ink,
+        shape = RoundedCornerShape(topStart = SHEET_CORNER, topEnd = SHEET_CORNER),
+        containerColor = palette.chassis,
+        contentColor = palette.ink,
         scrimColor = Color.Black.copy(alpha = SHEET_SCRIM_ALPHA),
-        dragHandle = null
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
-        Column(Modifier.fillMaxWidth().then(if (lightTheme) Modifier.sheetEdge(edge) else Modifier)) {
-            SheetLid(edge)
-            // The readout spans the sheet and stays put while the memory scrolls under it.
-            InspectorHeader(record)
-            HorizontalDivider(thickness = 1.dp, color = colors.border)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.chassis)
+                .op1MicroGrain(if (lightTheme) 0.058f else 0.048f, coarse = true)
+                .then(if (lightTheme) Modifier.sheetEdge(edge) else Modifier)
+                .navigationBarsPadding()
+        ) {
+            SheetLid(palette)
+            // One continuous OP-1 modular seam frame housing the inlaid OLED readout, media bay,
+            // reading surface, spec matrix, and pinned neumorphic action deck.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp)
-                    .padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 6.dp)
+                    .padding(bottom = 12.dp)
+                    .op1RecessedBezel(palette, cornerRadius = 4.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(palette.seam)
+                    .padding(Op1SeamWidth),
+                verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
             ) {
-                if (mediaFile != null && record.raw.kind != MemoryKind.FILE) {
-                    val fitHero = record.mediaType in FIT_HERO_TYPES
-                    Box {
-                        LocalMemoryThumbnail(
-                            file = mediaFile,
-                            maxSidePx = ThumbnailCache.INSPECTOR_MAX_SIDE_PX,
-                            contentScale = if (fitHero) ContentScale.Fit else ContentScale.Crop,
+                InspectorHeader(record, palette)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
+                ) {
+                    if (mediaFile != null && record.raw.kind != MemoryKind.FILE) {
+                        val fitHero = record.mediaType in FIT_HERO_TYPES
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(220.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(colors.recessed)
-                                .border(1.dp, colors.border, RoundedCornerShape(6.dp))
-                                .clickable(onClick = onOpenMedia)
-                        )
-                        Text(
-                            text = "FULL RES ↗",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.displayInk,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(8.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.display.copy(alpha = 0.8f))
-                                .padding(horizontal = 6.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-
-                if (mediaFile != null && record.raw.kind == MemoryKind.FILE) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.recessed)
-                            .border(1.dp, colors.border, RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenMedia)
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        FileGlyph(color = colors.ink, size = 30.dp)
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = record.raw.mediaName ?: mediaFile.name,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.ink,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "${record.raw.mediaExtension?.uppercase() ?: "FILE"} · ${formatKb(mediaFile.length())} · OPENS IN VIEWER APP",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.muted
-                            )
-                        }
-                        Text("↗", style = MaterialTheme.typography.labelMedium, color = colors.ink, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                if (isEditing) {
-                    EditTextCard(
-                        initialText = record.raw.text,
-                        onSave = { text ->
-                            isEditing = false
-                            onEditText(text)
-                        },
-                        onCancel = { isEditing = false }
-                    )
-                } else {
-                    InspectorBodyContent(
-                        record = record,
-                        onRevertEdit = { onEditText(record.raw.rawText) },
-                        onAddToCalendar = onAddToCalendar,
-                        mapBase = mapBase,
-                        knownPlaces = knownPlaces,
-                        onShowOnMap = onShowOnMap
-                    )
-                }
-
-                if (duplicates.isNotEmpty()) DuplicatesCard(duplicates, onOpenMemory)
-
-                val hasType = MediaType.choicesFor(record.raw.kind).isNotEmpty()
-                // Numbers are fixed up front: a counter bumped while composing would drift on recomposition.
-                val typeNumber = 2
-                val datesNumber = if (hasType) 3 else 2
-                val detailsNumber = datesNumber + if (upcoming.size > 1) 1 else 0
-                val typeUserSet = record.raw.userMediaType != null || record.raw.userKeepsNote
-
-                SpecIndexCard {
-                    SpecIndexRow(
-                        number = "01",
-                        label = "SPACE",
-                        led = Color(record.space.colorHex),
-                        value = record.space.name,
-                        open = openPicker == PICK_SPACE,
-                        onToggle = { openPicker = if (openPicker == PICK_SPACE) null else PICK_SPACE }
-                    ) {
-                        SpaceChips(record, spaces) { id ->
-                            openPicker = null
-                            onAssignSpace(id)
-                        }
-                    }
-                    if (hasType) {
-                        SpecRule()
-                        SpecIndexRow(
-                            number = "%02d".format(typeNumber),
-                            label = "TYPE",
-                            led = if (typeUserSet) colors.signal else colors.muted,
-                            value = typeValue(record),
-                            note = if (typeUserSet) "SET BY YOU" else null,
-                            open = openPicker == PICK_TYPE,
-                            onToggle = { openPicker = if (openPicker == PICK_TYPE) null else PICK_TYPE },
-                            trailing = if (typeUserSet) {
-                                { FieldTextAction(label = "RESET", color = colors.signal, onClick = { onSetMediaType(null, false) }) }
-                            } else null
+                                .background(palette.mediaWell)
                         ) {
-                            TypeChips(record) { type, keepAsNote ->
+                            LocalMemoryThumbnail(
+                                file = mediaFile,
+                                maxSidePx = ThumbnailCache.INSPECTOR_MAX_SIDE_PX,
+                                contentScale = if (fitHero) ContentScale.Fit else ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(224.dp)
+                                    .background(palette.mediaWell)
+                                    .border(0.5.dp, Color.White.copy(alpha = 0.08f))
+                                    .clickable(onClick = onOpenMedia)
+                            )
+                            Text(
+                                text = "FULL RES ↗",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.8.sp),
+                                color = colors.displayInk,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(10.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(colors.display.copy(alpha = 0.86f))
+                                    .border(1.dp, palette.oledRim, RoundedCornerShape(3.dp))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    if (mediaFile != null && record.raw.kind == MemoryKind.FILE) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(palette.tileFlat)
+                                .clickable(onClick = onOpenMedia)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            FileGlyph(color = palette.ink, size = 28.dp)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = record.raw.mediaName ?: mediaFile.name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.ink,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${record.raw.mediaExtension?.uppercase() ?: "FILE"} · ${formatKb(mediaFile.length())} · OPENS IN VIEWER APP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.inkMuted
+                                )
+                            }
+                            Text("↗", style = MaterialTheme.typography.labelMedium, color = palette.ink, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (isEditing) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(palette.tileFlat)
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            EditTextCard(
+                                initialText = record.raw.text,
+                                onSave = { text ->
+                                    isEditing = false
+                                    onEditText(text)
+                                },
+                                onCancel = { isEditing = false }
+                            )
+                        }
+                    } else {
+                        InspectorBodyContent(
+                            record = record,
+                            palette = palette,
+                            onRevertEdit = { onEditText(record.raw.rawText) },
+                            onAddToCalendar = onAddToCalendar,
+                            mapBase = mapBase,
+                            knownPlaces = knownPlaces,
+                            onShowOnMap = onShowOnMap
+                        )
+                    }
+
+                    if (duplicates.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(palette.tileAlt)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            DuplicatesCard(duplicates, onOpenMemory)
+                        }
+                    }
+
+                    val hasType = MediaType.choicesFor(record.raw.kind).isNotEmpty()
+                    // Numbers are fixed up front: a counter bumped while composing would drift on recomposition.
+                    val typeNumber = 2
+                    val datesNumber = if (hasType) 3 else 2
+                    val detailsNumber = datesNumber + if (upcoming.size > 1) 1 else 0
+                    val typeUserSet = record.raw.userMediaType != null || record.raw.userKeepsNote
+
+                    SpecIndexCard(palette = palette) {
+                        SpecIndexRow(
+                            number = "01",
+                            label = "SPACE",
+                            led = Color(record.space.colorHex),
+                            value = record.space.name,
+                            open = openPicker == PICK_SPACE,
+                            onToggle = { openPicker = if (openPicker == PICK_SPACE) null else PICK_SPACE }
+                        ) {
+                            SpaceChips(record, spaces) { id ->
                                 openPicker = null
-                                onSetMediaType(type, keepAsNote)
+                                onAssignSpace(id)
                             }
                         }
-                    }
-                    if (upcoming.size > 1) {
+                        if (hasType) {
+                            SpecRule()
+                            SpecIndexRow(
+                                number = "%02d".format(typeNumber),
+                                label = "TYPE",
+                                led = if (typeUserSet) colors.signal else colors.muted,
+                                value = typeValue(record),
+                                note = if (typeUserSet) "SET BY YOU" else null,
+                                open = openPicker == PICK_TYPE,
+                                onToggle = { openPicker = if (openPicker == PICK_TYPE) null else PICK_TYPE },
+                                trailing = if (typeUserSet) {
+                                    { FieldTextAction(label = "RESET", color = colors.signal, onClick = { onSetMediaType(null, false) }) }
+                                } else null
+                            ) {
+                                TypeChips(record) { type, keepAsNote ->
+                                    openPicker = null
+                                    onSetMediaType(type, keepAsNote)
+                                }
+                            }
+                        }
+                        if (upcoming.size > 1) {
+                            SpecRule()
+                            SpecIndexRow(
+                                number = "%02d".format(datesNumber),
+                                label = "DATES",
+                                led = colors.ledGreen,
+                                value = null,
+                                note = "${upcoming.size} UPCOMING",
+                                open = true,
+                                onToggle = null
+                            ) { UpcomingDates(upcoming, onAddToCalendar) }
+                        }
                         SpecRule()
                         SpecIndexRow(
-                            number = "%02d".format(datesNumber),
-                            label = "DATES",
+                            number = "%02d".format(detailsNumber),
+                            label = "DETAILS",
                             led = colors.ledGreen,
                             value = null,
-                            note = "${upcoming.size} UPCOMING",
-                            open = true,
-                            onToggle = null
-                        ) { UpcomingDates(upcoming, onAddToCalendar) }
+                            note = "SOURCE & INDEX",
+                            open = detailsOpen,
+                            onToggle = { detailsOpen = !detailsOpen }
+                        ) { DetailsContent(record) }
                     }
-                    SpecRule()
-                    SpecIndexRow(
-                        number = "%02d".format(detailsNumber),
-                        label = "DETAILS",
-                        led = colors.ledGreen,
-                        value = null,
-                        note = "SOURCE & INDEX",
-                        open = detailsOpen,
-                        onToggle = { detailsOpen = !detailsOpen }
-                    ) { DetailsContent(record) }
                 }
-            }
-            // The action keys stay put under the scrolling sheet, within thumb reach.
-            if (!isEditing) {
-                HorizontalDivider(thickness = 1.dp, color = colors.border)
-                InspectorActionBar(
-                    hasMedia = mediaFile != null,
-                    hasUpcoming = upcoming.isNotEmpty(),
-                    copied = copied,
-                    onEdit = { isEditing = true },
-                    onOpenMedia = onOpenMedia,
-                    onAddToCalendar = { onAddToCalendar(upcoming.first()) },
-                    onCopy = {
-                        copyTextToClipboard(context, inspectorCopyText(record))
-                        copied = true
-                    },
-                    onDelete = { confirmDelete = true },
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 14.dp)
-                )
+
+                // Pinned OP-1 Field neumorphic action keys integrated directly into the same seam grid.
+                if (!isEditing) {
+                    InspectorActionBar(
+                        hasMedia = mediaFile != null,
+                        hasUpcoming = upcoming.isNotEmpty(),
+                        copied = copied,
+                        onEdit = { isEditing = true },
+                        onOpenMedia = onOpenMedia,
+                        onAddToCalendar = { onAddToCalendar(upcoming.first()) },
+                        onCopy = {
+                            copyTextToClipboard(context, inspectorCopyText(record))
+                            copied = true
+                        },
+                        onDelete = { confirmDelete = true }
+                    )
+                }
             }
         }
     }
@@ -382,12 +437,14 @@ fun MemoryInspectorSheet(
 }
 
 /**
- * Top human-facing memory content: promotes receipt facts, user note, distinct AI summary, or OCR
- * excerpt up front instead of hiding them inside the details fold or echoing raw placeholders.
+ * Top human-facing memory content split into calm modular tiles:
+ * 1. Primary reading surface (`tileFlat`) for the user's own note / receipt facts, edit bar, place, map, and quiet tags.
+ * 2. Separate muted sub-module (`tileAlt`) for secondary AI summary or OCR readout so machine text never crowds user text.
  */
 @Composable
 private fun InspectorBodyContent(
     record: MemoryRecord,
+    palette: Op1Palette,
     onRevertEdit: () -> Unit,
     onAddToCalendar: (EventDate) -> Unit,
     mapBase: MapBase? = null,
@@ -395,12 +452,13 @@ private fun InspectorBodyContent(
     onShowOnMap: (MemoryRecord) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
-    val bodyStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 18.sp, lineHeight = 25.sp)
+    val bodyStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 17.5.sp, lineHeight = 25.sp)
     val hasUserText = record.raw.text.isNotBlank() && !CapturePlaceholders.isPlaceholder(record.raw.text)
     val receiptFacts = record.derived.structuredFacts
         ?.takeIf { record.mediaType == MediaType.RECEIPT && it.isNotBlank() }
     val llmSummary = record.derived.summary
         ?.takeIf { record.derived.status == EnrichmentStatus.LLM_INDEXED && it.isNotBlank() }
+        ?.let { dedupeSummaryEcho(MemoryMarkdown.toPlainText(it)) }
     val ocrExcerpt = record.derived.ocrText
         ?.lines()
         ?.map(String::trim)
@@ -409,90 +467,125 @@ private fun InspectorBodyContent(
         ?.joinToString(" · ")
         ?.takeIf { it.isNotEmpty() }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        when {
-            receiptFacts != null -> {
-                Text(text = receiptFacts, style = bodyStyle, color = colors.ink)
-                if (hasUserText &&
-                    !receiptFacts.contains(record.raw.text.trim(), ignoreCase = true) &&
-                    !sameContent(record.raw.text, receiptFacts)
-                ) {
-                    MemoryText(
-                        text = record.raw.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.ink,
-                        onDateClick = onAddToCalendar
+    val secondaryAiSummary: String? = when {
+        receiptFacts != null &&
+            llmSummary != null &&
+            !sameContent(llmSummary, receiptFacts) &&
+            (!hasUserText || !sameContent(llmSummary, record.raw.text)) -> llmSummary
+        receiptFacts == null &&
+            hasUserText &&
+            llmSummary != null &&
+            !sameContent(llmSummary, record.raw.text) -> llmSummary
+        else -> null
+    }
+
+    val hasPlaceOrMap = PlaceLabels.display(record) != null || (mapBase != null && record.location != null)
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
+    ) {
+        val isLight = palette.tileFlat.luminance() > 0.5f
+        // Primary reading module
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.tileFlat)
+                .op1TopCatchlight(isLight)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            when {
+                receiptFacts != null -> {
+                    Text(text = receiptFacts, style = bodyStyle, color = colors.ink)
+                    if (hasUserText &&
+                        !receiptFacts.contains(record.raw.text.trim(), ignoreCase = true) &&
+                        !sameContent(record.raw.text, receiptFacts)
+                    ) {
+                        MemoryText(
+                            text = record.raw.text,
+                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                            color = palette.ink.copy(alpha = 0.85f),
+                            onDateClick = onAddToCalendar
+                        )
+                    }
+                }
+                hasUserText -> {
+                    MemoryText(text = record.raw.text, style = bodyStyle, color = colors.ink, onDateClick = onAddToCalendar)
+                }
+                llmSummary != null -> {
+                    LabeledInsightRow(tag = "AI", text = llmSummary, prominent = true)
+                }
+                ocrExcerpt != null -> {
+                    LabeledInsightRow(tag = "OCR", text = ocrExcerpt, prominent = true)
+                }
+                else -> {
+                    MemoryText(text = record.raw.text, style = bodyStyle, color = colors.muted, onDateClick = onAddToCalendar)
+                }
+            }
+
+            if (record.raw.isEdited) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Led(color = colors.signal, size = 5.dp)
+                    Text(
+                        text = "EDITED ${record.raw.editedAtIso?.replace('T', ' ')?.take(16).orEmpty()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.inkMuted
                     )
-                }
-                if (llmSummary != null &&
-                    !sameContent(llmSummary, receiptFacts) &&
-                    (!hasUserText || !sameContent(llmSummary, record.raw.text))
-                ) {
-                    LabeledInsightRow(tag = "AI", text = MemoryMarkdown.toPlainText(llmSummary), prominent = false)
+                    FieldTextAction(label = "REVERT", onClick = onRevertEdit)
                 }
             }
-            hasUserText -> {
-                MemoryText(text = record.raw.text, style = bodyStyle, color = colors.ink, onDateClick = onAddToCalendar)
-                if (llmSummary != null && !sameContent(llmSummary, record.raw.text)) {
-                    LabeledInsightRow(tag = "AI", text = MemoryMarkdown.toPlainText(llmSummary), prominent = false)
+
+            if (hasPlaceOrMap) {
+                HorizontalDivider(thickness = 1.dp, color = palette.seam.copy(alpha = 0.55f))
+                PlaceStrip(record)
+                if (mapBase != null) {
+                    InspectorMiniMap(record, mapBase, knownPlaces, onShowOnMap = { onShowOnMap(record) })
                 }
             }
-            llmSummary != null -> {
-                LabeledInsightRow(tag = "AI", text = MemoryMarkdown.toPlainText(llmSummary), prominent = true)
-            }
-            ocrExcerpt != null -> {
-                LabeledInsightRow(tag = "OCR", text = ocrExcerpt, prominent = true)
-            }
-            else -> {
-                MemoryText(text = record.raw.text, style = bodyStyle, color = colors.muted, onDateClick = onAddToCalendar)
+
+            if (record.derived.tags.isNotEmpty()) {
+                TagRow(record.derived.tags)
             }
         }
 
-        if (record.raw.isEdited) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Led(color = colors.signal, size = 5.dp)
-                Text(
-                    text = "EDITED ${record.raw.editedAtIso?.replace('T', ' ')?.take(16).orEmpty()}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted
-                )
-                FieldTextAction(label = "REVERT", onClick = onRevertEdit)
+        // Secondary AI insight lives in its own calm matte band so it never visually collides with the user's note.
+        if (secondaryAiSummary != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.tileAlt)
+                    .op1TopCatchlight(isLight)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                LabeledInsightRow(tag = "AI", text = secondaryAiSummary, prominent = false)
             }
         }
-
-        PlaceStrip(record)
-        if (mapBase != null) {
-            InspectorMiniMap(record, mapBase, knownPlaces, onShowOnMap = { onShowOnMap(record) })
-        }
-        if (record.derived.tags.isNotEmpty()) TagRow(record.derived.tags)
     }
 }
 
 @Composable
 private fun LabeledInsightRow(tag: String, text: String, prominent: Boolean) {
     val colors = LocalKistColors.current
-    val tagColor = if (tag == "AI") colors.signal else colors.muted
+    val palette = op1Palette()
+    val tagColor = if (tag == "AI") colors.signal else palette.inkMuted
     val textStyle = if (prominent) {
-        MaterialTheme.typography.bodyMedium.copy(fontSize = 18.sp, lineHeight = 25.sp)
+        MaterialTheme.typography.bodyMedium.copy(fontSize = 17.5.sp, lineHeight = 25.sp)
     } else {
-        MaterialTheme.typography.bodyMedium
+        MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp)
     }
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.Top
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .padding(top = if (prominent) 4.dp else 2.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(colors.recessed)
-                .border(1.dp, colors.border, RoundedCornerShape(3.dp))
-                .padding(horizontal = 5.dp, vertical = 2.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            Led(color = tagColor, size = 5.dp)
             Text(
                 text = tag,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 1.sp),
                 color = tagColor,
                 fontWeight = FontWeight.Bold
             )
@@ -500,8 +593,7 @@ private fun LabeledInsightRow(tag: String, text: String, prominent: Boolean) {
         Text(
             text = text,
             style = textStyle,
-            color = if (prominent) colors.ink else colors.muted,
-            modifier = Modifier.weight(1f)
+            color = if (prominent) colors.ink else palette.ink.copy(alpha = 0.78f)
         )
     }
 }
@@ -605,48 +697,80 @@ private fun InspectorActionBar(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        KeyCap(color = colors.signal, armed = false, onClick = onEdit, modifier = Modifier.weight(1f).height(44.dp)) { ink ->
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Op1SeamWidth)
+    ) {
+        Op1PillKey(
+            onClick = onEdit,
+            dotColor = colors.signal,
+            dotBright = true,
+            height = 48.dp,
+            pillHeight = 34.dp,
+            modifier = Modifier.weight(1f)
+        ) { ink ->
             Text("edit", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
         if (hasMedia) {
-            KeyCap(color = colors.ink, armed = false, onClick = onOpenMedia, modifier = Modifier.weight(1f).height(44.dp), showLed = false) { ink ->
+            Op1PillKey(
+                onClick = onOpenMedia,
+                height = 48.dp,
+                pillHeight = 34.dp,
+                modifier = Modifier.weight(1f)
+            ) { ink ->
                 Text("open ↗", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
         }
         if (hasUpcoming) {
-            KeyCap(color = colors.ledGreen, armed = false, onClick = onAddToCalendar, modifier = Modifier.weight(1f).height(44.dp)) { ink ->
+            Op1PillKey(
+                onClick = onAddToCalendar,
+                dotColor = colors.ledGreen,
+                dotBright = true,
+                height = 48.dp,
+                pillHeight = 34.dp,
+                modifier = Modifier.weight(1f)
+            ) { ink ->
                 Text("+ cal", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
         }
-        KeyCap(
-            color = if (copied) colors.ledGreen else colors.ink,
-            armed = false,
+        Op1PillKey(
             onClick = onCopy,
-            modifier = Modifier.weight(1f).height(44.dp),
-            showLed = copied
+            dotColor = if (copied) colors.ledGreen else null,
+            dotBright = copied,
+            height = 48.dp,
+            pillHeight = 34.dp,
+            onHaptic = { it.confirm() },
+            modifier = Modifier.weight(1f)
         ) { ink ->
             Text(
                 text = if (copied) "copied" else "copy",
                 style = MaterialTheme.typography.labelMedium,
-                color = ink,
+                color = if (copied) colors.ledGreen else ink,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false
             )
         }
-        KeyCap(color = colors.danger, armed = false, onClick = onDelete, modifier = Modifier.weight(0.72f).height(44.dp)) {
+        Op1PillKey(
+            onClick = onDelete,
+            dotColor = colors.danger,
+            dotBright = true,
+            height = 48.dp,
+            pillHeight = 34.dp,
+            onHaptic = { it.reject() },
+            modifier = Modifier.weight(0.76f)
+        ) {
             Text("del", style = MaterialTheme.typography.labelMedium, color = colors.danger, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
     }
 }
 
 /**
- * The memory's readout: an LCD band across the sheet, like the app header, pinned above the scrolling content. Segment slot number with ghost digits, capture time
- * and date in segments on the right, then one line with the type, the weekday and the Space.
+ * Inlaid pitch-black OLED readout matching the main K·01 header glass window: 7-segment slot number with
+ * ghost digits on the left, capture time & date on the right, and type / weekday / Space telemetry below.
  */
 @Composable
-private fun InspectorHeader(record: MemoryRecord) {
+private fun InspectorHeader(record: MemoryRecord, palette: Op1Palette) {
     val colors = LocalKistColors.current
     val number = record.raw.code.substringAfterLast('·')
     val type = listOfNotNull(
@@ -654,22 +778,60 @@ private fun InspectorHeader(record: MemoryRecord) {
         record.raw.mediaExtension?.uppercase()
     ).joinToString(" · ")
     val weekday = inspectorWeekday(record.raw.capturedDate)
+    val oledShape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp, bottomStart = Op1TileCorner, bottomEnd = Op1TileCorner)
+    val colonTransition = rememberInfiniteTransition(label = "inspector-clock-colon")
+    val colonAlpha by colonTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.26f,
+        animationSpec = infiniteRepeatable(tween(1_000, easing = LinearEasing), RepeatMode.Reverse),
+        label = "inspector-colon-alpha"
+    )
+    val timeParts = record.raw.capturedTime.split(":", limit = 2)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(oledShape)
             .background(colors.display)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .op1OledGlass()
+            .border(1.dp, palette.oledRim, oledShape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(verticalAlignment = Alignment.Bottom) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom
+        ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(text = "MEM", style = MaterialTheme.typography.labelSmall, color = colors.displayMuted)
-                SegmentText(text = number.padStart(4), lit = colors.displayInk, height = 30.dp, ghost = LcdGhost)
+                Text(
+                    text = "MEM",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 1.sp),
+                    color = colors.displayMuted
+                )
+                DotMatrixText(
+                    text = number.padStart(4, '0'),
+                    lit = colors.displayInk,
+                    unlit = LcdGhost,
+                    pitch = 3.0.dp,
+                    dimLeadingZeros = true
+                )
             }
             Spacer(Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                SegmentText(text = record.raw.capturedTime, lit = colors.displayInk, height = 14.dp)
-                SegmentText(text = record.raw.capturedDate, lit = colors.displayMuted, height = 10.dp)
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                val timeStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, letterSpacing = 0.8.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (timeParts.size == 2) {
+                        Text(text = timeParts[0], style = timeStyle, color = colors.displayInk, fontWeight = FontWeight.Bold)
+                        Text(text = ":", style = timeStyle, color = colors.displayInk.copy(alpha = colonAlpha), fontWeight = FontWeight.Bold)
+                        Text(text = timeParts[1], style = timeStyle, color = colors.displayInk, fontWeight = FontWeight.Bold)
+                    } else {
+                        Text(text = record.raw.capturedTime, style = timeStyle, color = colors.displayInk, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Text(
+                    text = record.raw.capturedDate,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.6.sp),
+                    color = colors.displayMuted
+                )
             }
         }
         HorizontalDivider(thickness = 1.dp, color = colors.displayDim)
@@ -696,6 +858,12 @@ private fun InspectorHeader(record: MemoryRecord) {
                 color = colors.displayInk,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
+            )
+            Op1OledModeGlyph(
+                modeIndex = 0,
+                accentColor = colors.signal,
+                pinnedCell = (record.raw.id % 9L).toInt(),
+                size = 13.dp
             )
         }
     }
@@ -943,23 +1111,21 @@ private fun typeValue(record: MemoryRecord): String {
 private const val PICK_SPACE = "space"
 private const val PICK_TYPE = "type"
 
-/** One hairline box holding the numbered spec rows (SPACE, TYPE, DATES, DETAILS). */
+/** Flush modular spec matrix (SPACE, TYPE, DATES, DETAILS) living directly inside the OP-1 seam grid. */
 @Composable
-private fun SpecIndexCard(content: @Composable ColumnScope.() -> Unit) {
-    val colors = LocalKistColors.current
+private fun SpecIndexCard(palette: Op1Palette, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.card)
-            .border(1.dp, colors.border, RoundedCornerShape(6.dp)),
+            .background(palette.tileFlat)
+            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
         content = content
     )
 }
 
 @Composable
 private fun SpecRule() {
-    HorizontalDivider(thickness = 1.dp, color = LocalKistColors.current.border)
+    HorizontalDivider(thickness = 1.dp, color = op1Palette().seam)
 }
 
 /**
@@ -979,25 +1145,34 @@ private fun SpecIndexRow(
     content: @Composable () -> Unit
 ) {
     val colors = LocalKistColors.current
+    val palette = op1Palette()
+    val haptics = rememberKistHaptics()
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (onToggle != null) Modifier.clickable(onClick = onToggle) else Modifier)
-                .heightIn(min = 40.dp)
-                .padding(horizontal = 12.dp),
+                .then(
+                    if (onToggle != null) {
+                        Modifier.clickable {
+                            haptics.tick()
+                            onToggle()
+                        }
+                    } else Modifier
+                )
+                .heightIn(min = 42.dp)
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = number,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (open && onToggle != null) colors.signal else colors.muted
+                color = if (open && onToggle != null) colors.signal else palette.inkMuted
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.ink,
+                color = palette.ink,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.width(58.dp)
             )
@@ -1011,14 +1186,14 @@ private fun SpecIndexRow(
                     Text(
                         text = value,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colors.ink,
+                        color = palette.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                 }
                 if (note != null) {
-                    Text(text = note, style = MaterialTheme.typography.labelSmall, color = colors.muted, maxLines = 1)
+                    Text(text = note, style = MaterialTheme.typography.labelSmall, color = palette.inkMuted, maxLines = 1)
                 }
             }
             trailing?.invoke()
@@ -1026,12 +1201,17 @@ private fun SpecIndexRow(
                 Text(
                     text = if (open) "▴" else "▾",
                     style = MaterialTheme.typography.labelMedium,
-                    color = colors.muted
+                    color = palette.inkMuted
                 )
             }
         }
         if (open) {
-            Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { content() }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(palette.tileAlt)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) { content() }
         }
     }
 }
@@ -1074,18 +1254,23 @@ private fun DuplicatesCard(duplicates: List<DuplicateMatch>, onOpenMemory: (Memo
 @Composable
 private fun InspectorChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = LocalKistColors.current
+    val palette = op1Palette()
+    val haptics = rememberKistHaptics()
     Surface(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.clickable {
+            haptics.tick()
+            onClick()
+        },
         shape = RoundedCornerShape(4.dp),
-        color = if (selected) colors.signal else colors.card,
-        border = BorderStroke(1.dp, if (selected) colors.signal else colors.border)
+        color = if (selected) colors.signal else palette.tileFlat,
+        border = BorderStroke(1.dp, if (selected) colors.signal else palette.seam)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = if (selected) colors.onKey else colors.ink,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+            color = if (selected) colors.onKey else palette.ink,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
         )
     }
 }
@@ -1094,6 +1279,8 @@ private fun InspectorChip(label: String, selected: Boolean, onClick: () -> Unit)
 @Composable
 private fun SpaceChips(record: MemoryRecord, spaces: List<Space>, onAssignSpace: (Long) -> Unit) {
     val colors = LocalKistColors.current
+    val palette = op1Palette()
+    val haptics = rememberKistHaptics()
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1101,15 +1288,18 @@ private fun SpaceChips(record: MemoryRecord, spaces: List<Space>, onAssignSpace:
         spaces.forEach { space ->
             val selected = space.id == record.space.id
             Surface(
-                modifier = Modifier.clickable { onAssignSpace(space.id) },
+                modifier = Modifier.clickable {
+                    haptics.tick()
+                    onAssignSpace(space.id)
+                },
                 shape = RoundedCornerShape(4.dp),
-                color = if (selected) colors.signal else colors.card,
-                border = BorderStroke(1.dp, if (selected) colors.signal else colors.border)
+                color = if (selected) colors.signal else palette.tileFlat,
+                border = BorderStroke(1.dp, if (selected) colors.signal else palette.seam)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -1121,7 +1311,7 @@ private fun SpaceChips(record: MemoryRecord, spaces: List<Space>, onAssignSpace:
                         text = space.name,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (selected) colors.onKey else colors.ink
+                        color = if (selected) colors.onKey else palette.ink
                     )
                 }
             }
@@ -1147,6 +1337,37 @@ private fun copyTextToClipboard(context: Context, text: String) {
 
 private fun sameContent(a: String, b: String): Boolean =
     MemoryMarkdown.toPlainText(a).trim().equals(MemoryMarkdown.toPlainText(b).trim(), ignoreCase = true)
+
+/**
+ * Cleans up occasional LLM caption/summary echoes stored as `"Sentence A · Sentence B"` where the two
+ * `·`-separated clauses say essentially the same thing (≥65% word overlap). Multi-part structured facts
+ * (store · total · date) have near-zero overlap and pass through untouched.
+ */
+internal fun dedupeSummaryEcho(summary: String): String {
+    val parts = summary.split(" · ").map(String::trim).filter(String::isNotEmpty)
+    if (parts.size < 2) return summary.trim()
+    val kept = mutableListOf<String>()
+    val keptWordSets = mutableListOf<Set<String>>()
+    for (part in parts) {
+        val words = summaryWords(part)
+        val duplicateOfExisting = words.size >= 4 && keptWordSets.any { existing ->
+            val overlap = words.intersect(existing).size
+            val denom = minOf(words.size, existing.size).coerceAtLeast(1)
+            overlap.toFloat() / denom >= 0.65f
+        }
+        if (!duplicateOfExisting) {
+            kept += part
+            keptWordSets += words
+        }
+    }
+    return kept.joinToString(" · ")
+}
+
+private fun summaryWords(text: String): Set<String> =
+    text.lowercase()
+        .split(Regex("""[^\p{L}\p{N}]+"""))
+        .filter { it.length >= 3 }
+        .toSet()
 
 /** `12345` bytes -> `12,1 kB` (decimal comma). */
 private fun formatKb(bytes: Long): String {

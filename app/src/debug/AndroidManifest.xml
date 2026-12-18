@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug-only demo dataset seeder invoked by `just seed-demo` (`Kist Dev` only, never in release). -->
+        <receiver
+            android:name="io.github.tebben.kist.debug.DebugDemoReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="io.github.tebben.kist.debug.SEED_DEMO" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

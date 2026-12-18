@@ -1,6 +1,6 @@
 # Field Index Visual Spec (`:app`)
 
-> **Superseded in part by K.01 (ADR 0012):** layout, density, colours and components now follow [k01-concept.md](k01-concept.md). The brand mark and the format rules below still apply.
+> **Superseded by Unibody K·01 (ADR 0012 & ADR 0019):** layout, anodized unibody shell, matte neumorphic buttons, uniform `76 dp` slots, colours, Geist Sans / Geist Mono / Exo 2 typography, and OLED displays now follow [k01-concept.md](k01-concept.md). Only the brand mark notes below remain active here.
 
 Visual aesthetic inspired by Dieter Rams / Teenage Engineering pocket instruments paired with a physical index-card & receipt cabinet.
 

@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ import io.github.tebben.kist.ui.components.shortType
 import io.github.tebben.kist.ui.components.slotNumber
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.KistTheme
+import io.github.tebben.kist.ui.theme.isDark
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -102,7 +104,8 @@ class ShareReceiverActivity : ComponentActivity() {
         }
 
         setContent {
-            KistTheme {
+            val themeMode by container.themeMode.collectAsState()
+            KistTheme(darkTheme = themeMode.isDark()) {
                 QuickSaveSheet(
                     container = container,
                     savedIds = savedIds,
