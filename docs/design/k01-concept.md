@@ -1,70 +1,51 @@
-# K.01 — Instrument layout (ADR 0012)
+# K·01 — Unibody OP-1 Instrument Layout (ADR 0012, ADR 0019)
 
-A full-redesign concept that keeps the Teenage Engineering voice but treats the phone as **one instrument**:
-a display on top, a work surface in the middle, a keybed at the bottom.
+Kist treats the phone as **one milled hardware instrument**: a bead-blasted anodized aluminum unibody chassis enclosing a single unbroken `1,5 dp` black modular seam grid — an inlaid pitch-black OLED glass window + `ENG` hardware button on top, uniform `80 dp` unified-plate memory rack slots in the middle, and a tactile OP-1 Field matte neumorphic deck + 3-key icon keybed at the bottom, flanked by a calibrated right-hand `K·01` aluminum rail.
 
-## 1. Layout system
-- **Display strip** (`InstrumentDisplay`, 40.dp, ADR 0018): a segment LCD. The memory counter in seven-segment
-  digits (orange while anything is read or saved), a **ticker** drawn from the archive (`NEXT Dentist appointment · in 6 d`,
-  `FIND 4 hits`, `Q01 When is the dentist? → MEM·002`, `SAVED MEM·005`) and the status words `AI OCR GPS LOCK`
-  (green = ready, orange = working, white = on, ghosted = off; tap → Local Engine sheet).
-  While anything processes, the ticker swaps for the level meter (`READING`, `AI PASS`, `RECALL`).
-- **Work surface**: memory *slots* instead of index cards. Big Exo 2 Light slot number (`005`) and type on the
-  left, a hairline, then date/time, Space and text. Media slots add an 84.dp thumbnail on the right.
-- **Keybed** (`Keybed` + `KeyCap`): three keycaps replace the tab bar; capture deck keys (`cam`, `img`,
-  `file`, `save`) sit right above it on Stream; scope / field / send on Ask; filters / search on Vault.
-- Grid: 4.dp unit, 12.dp screen margins, 6.dp gaps. Corners: 3–5.dp on slots, 8.dp on keys, 10.dp on the display.
+## 1. Unibody shell & grid
+- **Anodized chassis (`Op1Deck.kt`):** One continuous flat anodized shell (`#1B1C20` Dark Graphite / `#C8C7C0` Light OP-1 Field Stone) textured with a pre-baked `128×128 px` GPU-tiled bead-blasted micro-grain (`op1MicroGrain(0.036f)`).
+- **CNC recessed cutout & modular seams:** A `1 dp` CNC recessed bevel (`op1RecessedBezel`) frames a single `1,5 dp` black seam container (`Op1SeamWidth`) running unbroken from the top OLED down to the bottom keybed. Every memory slot and day track bar closes underneath with its own `1,5 dp` `palette.seam` divider.
+- **Right-hand `K·01` rail (`Op1UnibodySideRail`):** Top drilled pinhole (dark recess at rest, softly pulses signal orange while AI/OCR works), 25 etched calibration ticks where the active ruler tick illuminates directly in the current tab’s function colour as you scroll (read in the draw phase via `() -> Float`, zero recomposition), and recessed vertical `K·01` text at the bottom right.
+- **OLED isolation:** Pitch-black `#050506` (`colors.display`) is reserved strictly for inlaid glass OLED windows (`op1OledGlass`: `1 dp` glass rim, faint top reflection, whisper-fine scanlines). Day track bars, media wells, and the empty reel tray (`op1ReelBackground`: GPU-tiled `0,65 dp` micro-dots) stay matte anodized tones so displays never bleed into dark backgrounds.
 
-## 2. Colour = function
+## 2. Colour = function & finishes
 | Colour | Token | Means |
 | --- | --- | --- |
-| Orange `#FF5B1F` | `signal` | capture / write (Stream, save, + space) and "working" |
-| Yellow `#FFC21A` | `find` | find (Vault, filters, search, rank #1) |
-| Blue `#4A8CFF` | `ask` | ask / recall (Ask, query slips, citations) |
-| Green `#36D07A` | `ledGreen` | local engine ready |
+| Orange `#FF5B1F` | `signal` | capture / write (Stream, save dot, `LIVE REEL` pip, `· AI` tag, inline event dot) and active work |
+| Yellow `#FFC21A` | `find` | find (Vault, search hits, active filters, rank score blocks) |
+| Blue `#4A8CFF` (`#2F74F0` light) | `ask` | ask / recall (Ask tab, query slips, citations) |
+| Green `#36D07A` (`#248A4D` light) | `ledGreen` | local engine ready, receipt totals (`€ 34,85`), known places |
+| Red `#FF4A5C` | `danger` | destructive actions only (delete) |
 
-Armed keys fill with their colour and switch to near-black ink (`onKey`); unarmed keys keep a 5.dp LED in it.
-Dark canvas goes deeper (`#0C0C0D`), with `#161618` slots and `#2C2C31` hairlines.
+- **Finish override (`ThemeMode`):** Users can follow Android (`SYSTEM`) or force **Light** (OP-1 Field Matte Stone) / **Dark** (Anodized Graphite) in `ENG → 01 DISPLAY → CHASSIS FINISH`; persisted in `kist_ui` prefs, included in encrypted backups, and live-synced with edge-to-edge system bar icon contrast.
+- **Calm reading ink:** Dark Mode reading copy uses warm titanium `#D2D1CB` (avoiding OLED pure-white glare), reserving crisp `#EDEBE6` strictly for inlaid OLED windows.
 
-## 3. Type
-Geist Mono for labels, keys and meta lines (400–700 via the variable axis); **Exo 2 Light** with tabular figures
-for slot numbers, totals and page headings (`titleLarge`, `headlineSmall`), the thin readout look of TE hardware;
-sans only for memory text and answers. Slot numbers at 20.sp, labels 10,5.sp with wider tracking. Both fonts are
-bundled under SIL OFL 1.1 (`third_party/fonts/`).
+## 3. Buttons, iconography & recessed metal
+- **Tactile OP-1 Field matte PBT buttons (`neumorphicCap`):** Low-contrast matte cap faces close to the surrounding tile tone (zero glossy plastic outlines or full-button colour wash), seated inside a subtle `1,2 dp` machined keyhole recess moat, lifted by broad velvety feathered top-left light blooms and diffused bottom-right shadows, a whisper-soft radial concave finger dish, faint PBT micro-grain, directional `1,5 dp` `translationY` press travel, and Pixel LRA haptics (`KistHaptics`).
+- **3-key icon-only bottom keybed (`Active Style B`):** `Stream`, `Vault`, `Ask` raised stadium pills; the active tab lights only its icon stroke and `6 dp` pinpoint dot in its function colour. Automatically hides while the IME soft keyboard is open so the expanded composer lifts flush above the keyboard.
+- **Technical line icons (`KistIcons.kt`):** `CameraGlyph`, `GalleryGlyph`, `FileGlyph` use refined `1,05 dp` hairline strokes (`1,15 dp` on `PlusGlyph`) at calm `80%` titanium ink.
+- **Recessed metal text (`Op1RecessedText`):** Used selectively on stamped aluminum surfaces — deep recess (`deep = true`) on the left memory slot numerals (`050`, `049`, `048`), crisp standard recess on day track bars (`TODAY`, `YESTERDAY`, `ARCHIVE`), `K·01` on the side rail, and `ENG` on the engine key. Dynamic slot headers and bottom nav icons stay crisp and flat.
 
-## 4. Motion
-- Activity meter: 40 bars, travelling waveform in orange whenever anything runs (reading, AI pass,
-  recall, re-index, download) with a label (`READING`, `AI PASS`, `RECALL`…); flat dim baseline when idle.
-- Slots in flight get an orange number + orange hairline and the existing 5-segment scanner.
-- Keys cross-fade their fill on arm; the working LED blinks.
+## 4. Typography
+All three fonts are bundled locally under SIL OFL 1.1 (`third_party/fonts/`):
+- **Geist Sans** (`res/font/geist_sans.ttf`): memory body copy (`14,5 sp / 21 sp`; short single-line Stream notes at `15,5 sp` Medium, multi-line notes with Medium first-line hierarchy) and grounded answers.
+- **Geist Mono** (`res/font/geist_mono.ttf`): short uppercase labels, timestamps, meta rows, keys, and OLED telemetry.
+- **Exo 2** (`res/font/exo2.ttf`, tabular figures): recessed slot numbers (`18 sp`), receipt totals, and page headings.
+- **`5×7` Dot-Matrix (`DotMatrixText`):** Unified hero OLED display numeral/title style across the main header (`0050` with dim ghost leading zeros), Memory Inspector, Local Engine (`ENGINE`), and Lock Screen (`LOCKED`).
 
-## 5. Header switch and slots
-- Header style is a user setting (`kist_ui` prefs, `header_style` = `STRIP` | `PANEL`), chosen in Local Engine
-  or by tapping the counter. The *panel* (`InstrumentPanel`) is the compact LCD display: a labelled seven-segment
-  counter with ghost segments (`MEM`, `HITS` in yellow while searching, `ASKED`), the clock, the mode words
-  `STREAM VAULT ASK` with the current one lit in its function colour, the status words, and a bottom line with
-  the ticker or the level meter. It runs edge to edge as a black band between two hairlines, starting under the
-  status bar (which keeps the app background); the strip stays boxed inside the margin.
-- Slots: `MEM` + number at one size, all-caps 9,5.sp meta line (`■ INBOX  TODAY 19:42 · RCPT`), 3 text lines max,
-  relative dates up to four weeks (`TODAY 19:42`, `YESTERDAY 09:07`, `3D AGO`, `2W AGO`) then `YYYY-MM-DD`.
-  Type codes: PHOTO, SCRN, RCPT, TCKT, COOK, DOC. Tickets get a notched stub, receipts the sawtooth edge. Recipes get two ring-binder holes in the left edge and other documents a folded top-right corner. A receipt reads its total off on the right (`€ 23,47`), store and date stay on the left.
-- Vault search mode key cycles `MIX` / `FTS` / `VEC`.
-- Vault dock: two filter keys read off the current pick (`ALL SPACES ▾`, `RECEIPTS · @HOME ▾`, yellow while a filter is set) and fold their chips out above the dock, one at a time; a `LIST` / `MAP` slide switch sits on the right of the same row.
-- On/off settings (app lock, record location, street names, map tiles) use `SlideSwitch`: a recessed track with a square knob that slides to the lit side, orange when on, with `ON` / `OFF` spelled out beside it.
-- A Vault search hit carries its rank inside the slot: five yellow score blocks under the `MEM` number (same place with or without a thumbnail) and lit or ghosted `FTS` / `VEC` / `PIX` words on the meta line. The list order is the rank, so there is no rank number.
+## 5. Header OLED, Stream composer & uniform `80 dp` slots
+- **Top OLED (`Op1UnibodyHeader`) + circular `ENG` key (`54 dp`):**
+  - Switchable between **Panel** (default) and compact **Strip** in `ENG → 01 DISPLAY` or by tapping the counter.
+  - **Panel:** `MEM` (or `HITS` / `ASKED`) + `5×7` dot-matrix counter with dim leading zeros on the left, clean pitch-black negative space in the middle, ISO date + 1 Hz breathing `HH:mm` clock above the active mode word + `AI OCR GPS LOCK` status words on the right. Bottom row carries a `2 × 9 dp` mode-coloured bar, `basicMarquee` scrolling ticker (or live `ActivityMeter` while processing/searching), and Kist’s compact `13 dp` **`3×3` OLED Memory Matrix** tucked bottom-right (steps with scroll in Stream, sweeps in Vault, shimmers in Ask).
+- **OLED terminal composers (`Op1OledTextField`):** All three bottom OLED inputs (Stream capture, Vault search, Ask question) use a hardware **blinking block cursor (`█`)** in the tab’s function colour, clear focus immediately when tapping anywhere outside the composer row (`dismissFocusOnTapOutside`), and sweep their bottom hairline meter smoothly while busy (`FIND…` in Vault, `RECALL` in Ask). Focusing the Stream composer folds `CAM`/`IMG`/`DOC` into `+` and expands the OLED to full multi-line width; attached media sits cleanly in an inline seam bay directly above the composer.
+- **Uniform `80 dp` memory slots (`FieldIndexCards.kt`):**
+  - **Unified machined plate:** The `52 dp` numeral bay and content area form one continuous anodized plate (`op1TopCatchlight`) divided internally by an inset CNC-milled vertical groove stopping `10 dp` short of top & bottom.
+  - Left numeral bay: bead-blasted anodized finish (`op1MicroGrain`) right up to the inset vertical groove, with only the deeply recessed `Exo 2` numeral dead-centered vertically (no dot — Spaces are shown by the coloured Space label on the right; `ScoreBlocks` sit at the bottom on Vault search hits).
+  - Content area: split header row (left = compact time, type, green-pinned `◎ PLACE`, `· AI` on AI-captioned photos, OR an inline compact OLED event pill `[● YYYY-MM-DD HH:mm · DAY]` for tickets/upcoming dates — zero extra row; right = Space code, subtly Space-tinted when filed and neutral grey for `INBOX`), vertically centered body (`maxLines = 2`, `14,5 sp / 20 sp`, `15,5 sp` Medium for short 1-line notes; PDF/ticket slots lead with the user’s note when present; receipts show `15 sp` Geist Sans Medium store name + green `Exo 2` total on the right + quiet `12,5 sp` Geist Sans subtitle), and on Vault cards a single flush-left bottom footer strip (`SlotTagStrip`: `#photo  #fiets  +2`).
+  - Right `80 × 80 dp` square tile (when present): flush full-bleed 1:1 photo slide with a `0,5 dp` inner glass hairline, or a stamped anodized `FileTile` (`PDF` / `MD` / `TXT` with recessed extension label and top-right dog-ear fold on documents). Processing slots never show an orange box outline around the tile.
+  - Day track bars (`Op1DayTrackBar`) group Stream into `TODAY · YYYY-MM-DD` (with a `4 dp` orange square pip + `LIVE REEL`), `YESTERDAY`, `THIS WEEK`, and `ARCHIVE · YYYY-MM`.
 
-## 6. Memory inspector
-The sheet sits apart from the app behind it: a 72 % black scrim and a plain 32.dp recessed lid band with the drag
-handle and a hairline under it. Light mode adds a 1.dp hairline outline along the rounded top edge and sides;
-dark mode has none (it looked harsh there).
-Spec-sheet layout: a full-width LCD readout heading under the handle that stays put while the sheet scrolls (segment slot number with ghost digits, capture time and date in segments, then type, weekday and Space on one line; black in both themes); hero image (`Fit` on recessed well for
-receipts, tickets and documents; `Crop` for photos) with a FULL RES tag; the memory text at 18.sp (plus distinct AI
-summary / OCR excerpt, place with MAP, and tag chips); then one hairline box of numbered spec rows that read off
-their value when closed (`01 SPACE ■ Inbox ▾`, `02 TYPE ■ Receipt` with `SET BY YOU` and `RESET`, optional `DATES`,
-and `03 DETAILS · SOURCE & INDEX` holding immutable source metadata and rebuildable index fields). Opening SPACE or
-TYPE shows the chips to pick from, one of the two at a time. The action keys (`edit` orange, `open`, `+ cal` green,
-`copy`, compact `del` red) stay pinned under the scrolling sheet.
-
-Local Engine opens as an index: one closed row per numbered section with its live value on the right
-(`02 ■ SEMANTIC SEARCH  EMBEDDINGGEMMA 2 ▾`, `08 ■ SECURITY  APP LOCK ON ▾`, `11 ■ ARCHIVE INDEX  5 MEM · V4 ▾`).
-Tapping a row opens that section and closes the one that was open (`EngineSection` / `LocalEngineIndex`).
+## 6. Memory Inspector, Local Engine & Lock Screen
+- **Memory Inspector (`MemoryInspectorSheet`):** Machined anodized sheet (`18 dp` corners, bevel sheen, detent handle) wrapping one continuous `1,5 dp` seam grid with CNC recessed bezel: flush edge-to-edge `op1OledGlass()` readout (`MEM` + `5×7` dot-matrix counter with dim leading zeros, 1 Hz breathing capture time `:`, date, type/weekday, Space, and bottom-right `3×3` matrix highlighting the memory’s compartment) → full-bleed edge-to-edge hero photo (`FULL RES ↗` OLED badge) or file row → calm primary note + place/mini-map + tight contrasting tag chips → separate recessed `● AI` insight module (`dedupeSummaryEcho` trims repeated LLM clauses) → flush animated spec rows (`01 SPACE`, `02 TYPE`, `03 DETAILS`) → pinned OP-1 neumorphic action deck (`edit`, `open ↗`, `+ cal`, `copy`, `del`).
+- **Local Engine (`LocalEngineSheet`):** Full-height Unibody OP-1 rear service panel with anodized textured chassis, `K·01` side rail, flush `ENGINE` dot-matrix OLED header + `3×3` matrix, and a circular OP-1 `×` close key sitting in the exact `54 dp` position of `ENG`, above the collapsible numbered index (`01 DISPLAY` → `11 ARCHIVE INDEX`).
+- **Lock Screen (`LockScreen`):** Full Unibody OP-1 shell + `K·01` side rail, inlaid `LOCKED` `5×7` dot-matrix OLED preserving the live `ActivityMeter` scanner + bottom-right `3×3` matrix, micro-dot empty tray with recessed biometric hint, and a wide tactile OP-1 neumorphic `unlock` key.

@@ -18,14 +18,18 @@ class PlacesTest {
     }
 
     @Test
-    fun `legacy exif label round-trips to coordinates`() {
+    fun `coordinates format in lon-lat order and parse both new and legacy formats`() {
         val label = GeoMath.formatCoordinates(-33.8688, 151.2093)
-        assertEquals("33,8688° S, 151,2093° E", label)
+        assertEquals("151,2093° E, 33,8688° S", label)
         val (lat, lon) = GeoMath.parseCoordinates(label)!!
         assertEquals(-33.8688, lat, 1e-9)
         assertEquals(151.2093, lon, 1e-9)
+        // Legacy lat-lon rows in older DBs still parse cleanly.
+        val (legacyLat, legacyLon) = GeoMath.parseCoordinates("33,8688° S, 151,2093° E")!!
+        assertEquals(-33.8688, legacyLat, 1e-9)
+        assertEquals(151.2093, legacyLon, 1e-9)
         assertNull(GeoMath.parseCoordinates("NAPOLI, IT"))
-        assertNull(GeoMath.parseCoordinates("0,0000° N, 0,0000° E"))
+        assertNull(GeoMath.parseCoordinates("0,0000° E, 0,0000° N"))
     }
 
     @Test
@@ -59,7 +63,7 @@ class PlacesTest {
         val town = record(MemoryPlace(offlineLabel = "Gent, BE"))
         assertEquals("Gent, BE", PlaceLabels.searchable(town))
         val unresolved = record(place = null)
-        assertEquals("51,0545° N, 3,7213° E", PlaceLabels.display(unresolved))
+        assertEquals("3,7213° E, 51,0545° N", PlaceLabels.display(unresolved))
         assertNull(PlaceLabels.searchable(unresolved))
     }
 

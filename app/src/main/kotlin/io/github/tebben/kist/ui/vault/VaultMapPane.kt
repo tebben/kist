@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.vault
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,24 +29,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.tebben.kist.core.model.GeoBounds
+import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.MapGeo
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.ui.components.CloseGlyph
 import io.github.tebben.kist.ui.components.Led
 import io.github.tebben.kist.ui.components.MemoryCardView
+import io.github.tebben.kist.ui.components.Op1SeamWidth
+import io.github.tebben.kist.ui.components.Op1TileCorner
+import io.github.tebben.kist.ui.components.op1Palette
+import io.github.tebben.kist.ui.components.op1TopCatchlight
+import io.github.tebben.kist.ui.components.rememberKistHaptics
 import io.github.tebben.kist.ui.map.KistMap
 import io.github.tebben.kist.ui.map.KistMapController
 import io.github.tebben.kist.ui.map.KistMapStyle
 import io.github.tebben.kist.ui.map.MapBase
 import io.github.tebben.kist.ui.map.MapContent
 import io.github.tebben.kist.ui.map.MapPin
-import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import java.io.File
 
@@ -59,16 +70,17 @@ data class VaultMapData(
 )
 
 /**
- * Vault **MAP** view (ADR 0017): the same filters and search as the list, drawn by place. Close memories group
- * into numbered keys that split as you zoom; a tap opens a tray with the memories under it. Searching shows
- * only the hits (others as dim dots) and frames them all, wherever they are.
+ * Vault **MAP** view (ADR 0017): flush full-bleed K·01 instrument map filling the available Vault deck.
+ * Opens on the phone's current location (unless opened directly from a specific memory), tracks live
+ * `lon, lat` center coordinates beneath a hairline reticle, avoids world-level zooms on wide searches,
+ * and offers a hardware recenter key whenever panned away from the phone's position.
  */
 @Composable
 fun VaultMapPane(
     data: VaultMapData,
     knownPlaces: List<KnownPlace>,
     base: MapBase,
-    /** Changes when the filters or the search change: the map then frames the new results. */
+    /** Changes when the filters or the search change: the map then frames the new results smartly. */
     fitKey: String,
     onOpenMemory: (MemoryRecord) -> Unit,
     onOpenMedia: (MemoryRecord) -> Unit,
@@ -79,12 +91,16 @@ fun VaultMapPane(
     /** Open the map on this memory (from the inspector), then call [onFocusConsumed]. */
     focusMemoryId: Long? = null,
     onFocusConsumed: () -> Unit = {},
+    /** Phone's current GPS position (`latitude to longitude`), when location permission is granted. */
+    userLocation: Pair<Double, Double>? = null,
     /** Online tiles on: offer saving the visible area for offline use. */
     canSaveArea: Boolean = false,
     saveProgress: Float? = null,
     onSaveArea: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
+    val palette = op1Palette()
+    val haptics = rememberKistHaptics()
     val located = remember(data.records) { data.records.filter { it.location != null } }
     val notOnMap = data.records.size - located.size
     val pins = remember(located) {
@@ -98,90 +114,191 @@ fun VaultMapPane(
     var selectedIds by rememberSaveable(fitKey) { mutableStateOf(emptyList<Long>()) }
     val padPx = with(LocalDensity.current) { 56.dp.roundToPx() }
 
-    fun frameAll(animate: Boolean) {
-        MapGeo.boundsOf(pins.map { it.latitude to it.longitude })?.let { controller.fitBounds(it, padPx, animate) }
+    // Initial center when opening the map normally (never stuck on an old inspected memory):
+    // phone location -> first known place -> newest located memory -> Europe fallback.
+    val defaultCenter = remember(focusMemoryId) {
+        userLocation
+            ?: knownPlaces.firstOrNull()?.let { it.latitude to it.longitude }
+            ?: pins.firstOrNull()?.let { it.latitude to it.longitude }
+            ?: (52.0907 to 5.1214)
     }
-
-    // Frame the results whenever the filters or the search change (and on first show).
-    var framedKey by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(fitKey, pins.isNotEmpty()) {
-        if (pins.isNotEmpty() && framedKey != fitKey && focusMemoryId == null) {
-            frameAll(animate = framedKey != null)
-            framedKey = fitKey
+    val defaultZoom = remember(focusMemoryId) {
+        when {
+            userLocation != null -> 13.5
+            knownPlaces.isNotEmpty() || pins.isNotEmpty() -> 12.0
+            else -> 6.5
         }
     }
+
+    var cameraCenter by remember { mutableStateOf(defaultCenter) }
+    var userHasInteracted by remember { mutableStateOf(false) }
+    var centeredOnLiveGps by remember { mutableStateOf(userLocation != null) }
+
+    fun frameSmart(animate: Boolean) {
+        val bounds = smartBoundsForPins(pins, reference = cameraCenter) ?: return
+        controller.fitBounds(bounds, padPx, animate = animate, minZoom = 6.5, maxZoom = 15.5)
+    }
+
+    fun frameAllExplicit(animate: Boolean) {
+        MapGeo.boundsOf(pins.map { it.latitude to it.longitude })?.let {
+            controller.fitBounds(it, padPx, animate = animate, maxZoom = 15.5)
+        }
+    }
+
+    // If a fresh GPS fix arrives shortly after opening normally (and no memory/search has claimed the camera),
+    // smoothly glide to the phone's position once.
+    LaunchedEffect(userLocation) {
+        val loc = userLocation ?: return@LaunchedEffect
+        if (!centeredOnLiveGps && !userHasInteracted && focusMemoryId == null && !data.isSearching) {
+            centeredOnLiveGps = true
+            cameraCenter = loc
+            controller.moveTo(loc.first, loc.second, 13.5, animate = true)
+        }
+    }
+
+    // Frame smartly only when the user actually changes search or filters (not on fresh normal open,
+    // which opens cleanly on the phone's current location).
+    var lastFitKey by remember { mutableStateOf(fitKey) }
+    LaunchedEffect(fitKey, pins) {
+        if (focusMemoryId == null && fitKey != lastFitKey) {
+            lastFitKey = fitKey
+            if (pins.isNotEmpty()) {
+                userHasInteracted = true
+                frameSmart(animate = true)
+            }
+        }
+    }
+
     LaunchedEffect(focusMemoryId, pins) {
         val id = focusMemoryId ?: return@LaunchedEffect
         val pin = pins.firstOrNull { it.memoryId == id } ?: (data.others + data.records)
             .firstOrNull { it.raw.id == id }?.location?.let { MapPin(id, it.latitude, it.longitude) }
         if (pin != null) {
+            userHasInteracted = true
+            cameraCenter = pin.latitude to pin.longitude
             controller.moveTo(pin.latitude, pin.longitude, 16.0, animate = false)
             selectedIds = listOf(id)
-            framedKey = fitKey
+            lastFitKey = fitKey
         }
         onFocusConsumed()
     }
 
+    val movedAwayFromPhone = userLocation != null &&
+        GeoMath.distanceMeters(cameraCenter.first, cameraCenter.second, userLocation.first, userLocation.second) > 120.0
+
     val byId = remember(data.records, data.others) { (data.records + data.others).associateBy { it.raw.id } }
     val trayRecords = remember(selectedIds, byId) { selectedIds.mapNotNull { byId[it] } }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier.fillMaxSize().background(palette.seam),
+        verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
+    ) {
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(start = KistSpacing.screenPad, end = KistSpacing.screenPad, top = 10.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(Op1TileCorner))
         ) {
             KistMap(
                 content = MapContent(
                     pins = pins,
                     dimPins = dimPins,
                     selectedIds = selectedIds.toSet(),
-                    zones = knownPlaces
+                    zones = knownPlaces,
+                    userLocation = userLocation
                 ),
                 base = base,
                 controller = controller,
                 modifier = Modifier.fillMaxSize(),
-                initialCenter = pins.firstOrNull()?.let { it.latitude to it.longitude } ?: knownPlaces.firstOrNull()
-                    ?.let { it.latitude to it.longitude },
-                initialZoom = if (pins.isEmpty() && knownPlaces.isEmpty()) 3.0 else 12.0,
-                onPinsTapped = { ids -> selectedIds = ids }
+                initialCenter = defaultCenter,
+                initialZoom = defaultZoom,
+                onPinsTapped = { ids -> selectedIds = ids },
+                onCameraMove = { lat, lon, _ ->
+                    if (GeoMath.distanceMeters(lat, lon, cameraCenter.first, cameraCenter.second) > 25.0) {
+                        userHasInteracted = true
+                    }
+                    cameraCenter = lat to lon
+                }
             )
+
+            // Subtle non-interactive center reticle crosshair aligned with the live lon/lat readout below.
+            MapCenterReticle(
+                color = colors.ink.copy(alpha = 0.55f),
+                shadowColor = colors.display.copy(alpha = 0.70f),
+                modifier = Modifier.align(Alignment.Center)
+            )
+
             // Top left: what is on the map.
             MapCornerLabel(
                 text = buildString {
                     append(if (data.isSearching) "${pins.size} HITS" else "${pins.size} MEM")
                     if (dimPins.isNotEmpty()) append(" · ${dimPins.size} DIM")
                 },
-                modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
             )
+
+            // Top right: tactile K·01 map controls (recenter to phone GPS, fit pins, save offline area).
             Column(
-                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
                 horizontalAlignment = Alignment.End
             ) {
-                MapKey(label = "FIT", description = "Show all on the map", onClick = { frameAll(animate = true) })
+                if (userLocation != null && movedAwayFromPhone) {
+                    MapKey(
+                        label = "◎ LOC",
+                        description = "Center on phone location",
+                        accent = colors.ledGreen,
+                        onClick = {
+                            haptics.tick()
+                            controller.moveTo(userLocation.first, userLocation.second, 14.5, animate = true)
+                        }
+                    )
+                }
+                if (pins.isNotEmpty()) {
+                    MapKey(
+                        label = "FIT",
+                        description = "Show all on the map",
+                        onClick = {
+                            haptics.tick()
+                            frameAllExplicit(animate = true)
+                        }
+                    )
+                }
                 if (canSaveArea) {
                     MapKey(
                         label = saveProgress?.let { "${(it * 100).toInt()} %" } ?: "SAVE AREA",
                         description = "Save this area for offline use",
-                        onClick = { if (saveProgress == null) onSaveArea() }
+                        onClick = {
+                            if (saveProgress == null) {
+                                haptics.keyPress()
+                                onSaveArea()
+                            }
+                        }
                     )
                 }
             }
-            if (notOnMap > 0) {
-                MapKey(
-                    label = "$notOnMap NOT ON MAP",
-                    description = "Show the list",
-                    onClick = onShowList,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
+
+            // Bottom left: live center `LON, LAT` hardware coordinate readout (plus `NOT ON MAP` chip if needed).
+            Column(
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                if (notOnMap > 0) {
+                    MapKey(
+                        label = "$notOnMap NOT ON MAP",
+                        description = "Show the list",
+                        onClick = onShowList
+                    )
+                }
+                MapCornerLabel(
+                    text = GeoMath.formatCoordinates(cameraCenter.first, cameraCenter.second)
                 )
             }
+
             Text(
                 text = if (base.useTiles) KistMapStyle.ATTRIBUTION else KistMapStyle.BUILT_IN_ATTRIBUTION,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.75f),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.72f),
                 color = colors.muted,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 6.dp)
             )
@@ -189,12 +306,12 @@ fun VaultMapPane(
                 Text(
                     text = if (data.isSearching) "No hits with a location." else "No memories with a location yet.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
+                    color = colors.displayInk,
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(colors.card)
-                        .border(1.dp, colors.border, RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(colors.display.copy(alpha = 0.88f))
+                        .border(1.dp, palette.oledRim, RoundedCornerShape(3.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
@@ -212,7 +329,58 @@ fun VaultMapPane(
     }
 }
 
-/** Memories under the tapped key: a short header and the usual Vault slots, tap to open. */
+/**
+ * Picks smart framing bounds for search results on the map so far-flung global hits don't force an
+ * unhelpful world-view zoom. When all hits lie within ~80 km, frames every hit; otherwise frames the
+ * densest local cluster (within ~40 km), breaking ties toward [reference].
+ */
+internal fun smartBoundsForPins(pins: List<MapPin>, reference: Pair<Double, Double>?): GeoBounds? {
+    if (pins.isEmpty()) return null
+    val allBounds = MapGeo.boundsOf(pins.map { it.latitude to it.longitude }) ?: return null
+    val spanMeters = GeoMath.distanceMeters(allBounds.south, allBounds.west, allBounds.north, allBounds.east)
+    if (spanMeters <= 80_000.0 || pins.size == 1) return allBounds
+
+    val clusterRadiusM = 40_000.0
+    val bestCluster = pins.map { seed ->
+        pins.filter { other ->
+            GeoMath.distanceMeters(seed.latitude, seed.longitude, other.latitude, other.longitude) <= clusterRadiusM
+        }
+    }.maxWithOrNull(
+        compareBy<List<MapPin>> { it.size }
+            .thenBy { cluster ->
+                if (reference == null) 0.0
+                else {
+                    val avgLat = cluster.map { it.latitude }.average()
+                    val avgLon = cluster.map { it.longitude }.average()
+                    -GeoMath.distanceMeters(reference.first, reference.second, avgLat, avgLon)
+                }
+            }
+    ) ?: pins
+    return MapGeo.boundsOf(bestCluster.map { it.latitude to it.longitude }) ?: allBounds
+}
+
+/** Subtle non-interactive hardware reticle crosshair marking the map center for the live `lon, lat` readout. */
+@Composable
+private fun MapCenterReticle(color: Color, shadowColor: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(18.dp)) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val gap = 3.dp.toPx()
+        val arm = size.width / 2f
+        val bgStroke = 2.dp.toPx()
+        val fgStroke = 1.dp.toPx()
+        fun drawCross(c: Color, w: Float) {
+            drawLine(c, Offset(0f, cy), Offset(cx - gap, cy), strokeWidth = w)
+            drawLine(c, Offset(cx + gap, cy), Offset(arm * 2f, cy), strokeWidth = w)
+            drawLine(c, Offset(cx, 0f), Offset(cx, cy - gap), strokeWidth = w)
+            drawLine(c, Offset(cx, cy + gap), Offset(cx, arm * 2f), strokeWidth = w)
+        }
+        drawCross(shadowColor, bgStroke)
+        drawCross(color, fgStroke)
+    }
+}
+
+/** Memories under the tapped key: flush K·01 tray header + uniform Vault slots, tap to open. */
 @Composable
 private fun MapTray(
     records: List<MemoryRecord>,
@@ -222,12 +390,22 @@ private fun MapTray(
     resolveMediaFile: (String?) -> File?
 ) {
     val colors = LocalKistColors.current
+    val palette = op1Palette()
+    val isLight = palette.tileFlat.luminance() > 0.5f
     val place = records.firstNotNullOfOrNull { r ->
         r.place?.knownPlaceName?.let { "@" + it.uppercase() } ?: r.place?.geocoderLabel ?: r.place?.offlineLabel
     }
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = KistSpacing.screenPad).padding(top = 8.dp)) {
+    Column(
+        modifier = Modifier.fillMaxWidth().background(palette.seam),
+        verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Op1TileCorner))
+                .background(palette.trackBg)
+                .op1TopCatchlight(isLight)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -239,22 +417,22 @@ private fun MapTray(
                 },
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = colors.ink,
+                color = palette.ink,
                 maxLines = 1,
                 modifier = Modifier.weight(1f)
             )
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(26.dp)
                     .semantics { contentDescription = "Close" }
                     .clickable(onClick = onClose),
                 contentAlignment = Alignment.Center
-            ) { CloseGlyph(color = colors.muted, size = 12.dp) }
+            ) { CloseGlyph(color = palette.inkMuted, size = 12.dp) }
         }
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 230.dp),
-            contentPadding = PaddingValues(bottom = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(KistSpacing.cardGap)
+            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
+            contentPadding = PaddingValues(0.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             items(records, key = { it.raw.id }) { record ->
                 MemoryCardView(
@@ -272,33 +450,47 @@ private fun MapTray(
 @Composable
 private fun MapCornerLabel(text: String, modifier: Modifier = Modifier) {
     val colors = LocalKistColors.current
+    val palette = op1Palette()
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = colors.muted,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.5.sp),
+        color = colors.displayInk.copy(alpha = 0.90f),
+        fontWeight = FontWeight.Medium,
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(colors.canvas.copy(alpha = 0.85f))
-            .border(1.dp, colors.border, RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 3.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(colors.display.copy(alpha = 0.86f))
+            .border(1.dp, palette.oledRim, RoundedCornerShape(3.dp))
+            .padding(horizontal = 7.dp, vertical = 4.dp)
     )
 }
 
-/** Small hairline key floating on the map. */
+/** Tactile K·01 hardware pill key floating on the map. */
 @Composable
-fun MapKey(label: String, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = LocalKistColors.current
+fun MapKey(
+    label: String,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color? = null
+) {
+    val palette = op1Palette()
+    val isLight = palette.tileFlat.luminance() > 0.5f
     Text(
         text = label,
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.4.sp),
         fontWeight = FontWeight.Bold,
-        color = colors.ink,
+        color = accent ?: palette.ink,
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.card)
-            .border(1.dp, colors.border, RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(3.dp))
+            .background(palette.tileFlat.copy(alpha = 0.94f))
+            .op1TopCatchlight(isLight)
+            .border(
+                1.dp,
+                accent?.copy(alpha = 0.55f) ?: palette.seam.copy(alpha = if (isLight) 0.32f else 0.85f),
+                RoundedCornerShape(3.dp)
+            )
             .semantics { contentDescription = description }
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 9.dp, vertical = 6.dp)
     )
 }

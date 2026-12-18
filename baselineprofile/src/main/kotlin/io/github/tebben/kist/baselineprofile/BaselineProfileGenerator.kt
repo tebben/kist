@@ -48,20 +48,26 @@ class BaselineProfileGenerator {
         }
     }
 
-    private fun UiDevice.waitForTab(label: String) {
-        wait(Until.hasObject(By.text(label)), TIMEOUT_MS)
-    }
+    private fun UiDevice.waitForTab(label: String): Boolean =
+        wait(Until.hasObject(By.desc(label)), TIMEOUT_MS) ||
+            wait(Until.hasObject(By.text(label)), 500L)
 
     private fun UiDevice.openTab(label: String) {
-        waitForTab(label)
-        findObject(By.text(label))?.click()
+        if (!waitForTab(label)) {
+            // If the soft keyboard is up from composing, dismiss it so the bottom keybed reappears.
+            pressBack()
+            waitForTab(label)
+        }
+        (findObject(By.desc(label)) ?: findObject(By.text(label)))?.click()
         waitForIdle()
     }
 
     private fun UiDevice.saveNote(text: String) {
         val field = wait(Until.findObject(By.clazz("android.widget.EditText")), TIMEOUT_MS) ?: return
         field.text = text
-        findObject(By.text("save"))?.click()
+        val save = wait(Until.findObject(By.desc("Save memory")), TIMEOUT_MS)
+            ?: findObject(By.text("save"))
+        save?.click()
         waitForIdle()
     }
 

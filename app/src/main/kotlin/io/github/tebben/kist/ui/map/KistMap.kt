@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -20,8 +22,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.tebben.kist.core.model.GeoBounds
+import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.MapGeo
+import kotlin.math.cos
 import io.github.tebben.kist.ui.theme.KistColorTokens
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import org.maplibre.android.MapLibre
@@ -34,10 +38,12 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.TransitionOptions
 import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
@@ -60,7 +66,9 @@ data class MapContent(
     /** Memories in the open tray: their dot, or the group holding them, turns yellow. */
     val selectedIds: Set<Long> = emptySet(),
     val zones: List<KnownPlace> = emptyList(),
-    val draft: DraftZone? = null
+    val draft: DraftZone? = null,
+    /** Phone's current GPS position (`latitude to longitude`), rendered as a K·01 hardware beacon. */
+    val userLocation: Pair<Double, Double>? = null
 )
 
 /** How the base map is drawn. */
@@ -90,17 +98,44 @@ class KistMapController {
         if (m != null) block(m) else pending = block
     }
 
-    fun fitBounds(bounds: GeoBounds, paddingPx: Int, animate: Boolean = true) = run { map ->
-        val update = CameraUpdateFactory.newLatLngBounds(
+    fun fitBounds(
+        bounds: GeoBounds,
+        paddingPx: Int,
+        animate: Boolean = true,
+        minZoom: Double? = null,
+        maxZoom: Double = 16.0
+    ) = run { map ->
+        val raw = map.getCameraForLatLngBounds(
             LatLngBounds.from(bounds.north, bounds.east, bounds.south, bounds.west),
-            paddingPx
+            intArrayOf(paddingPx, paddingPx, paddingPx, paddingPx)
         )
+        val update = if (raw != null) {
+            val clampedZoom = raw.zoom.coerceIn(minZoom ?: 0.0, maxZoom)
+            CameraUpdateFactory.newCameraPosition(
+                CameraPosition.Builder()
+                    .target(raw.target)
+                    .zoom(clampedZoom)
+                    .bearing(0.0)
+                    .tilt(0.0)
+                    .build()
+            )
+        } else {
+            CameraUpdateFactory.newLatLngBounds(
+                LatLngBounds.from(bounds.north, bounds.east, bounds.south, bounds.west),
+                paddingPx
+            )
+        }
         if (animate) map.animateCamera(update, 450) else map.moveCamera(update)
     }
 
     fun moveTo(latitude: Double, longitude: Double, zoom: Double, animate: Boolean = true) = run { map ->
         val update = CameraUpdateFactory.newCameraPosition(
-            CameraPosition.Builder().target(LatLng(latitude, longitude)).zoom(zoom).build()
+            CameraPosition.Builder()
+                .target(LatLng(latitude, longitude))
+                .zoom(zoom)
+                .bearing(0.0)
+                .tilt(0.0)
+                .build()
         )
         if (animate) map.animateCamera(update, 450) else map.moveCamera(update)
     }
@@ -152,6 +187,19 @@ fun KistMap(
     val markers = remember(colors) { MapMarkers(context, markerColors(colors)) }
     val binder = remember { MapBinder() }
 
+    // Two overlapping outward emerald sonar pulses (new wave every 1.4 s, zero shrink-back).
+    LaunchedEffect(content.userLocation != null) {
+        if (content.userLocation == null) return@LaunchedEffect
+        var step = 0
+        val totalSteps = 84 // ~2.8 s per wave at 30 fps; second wave offset by 0.5 (1.4 s)
+        while (true) {
+            val t = step.toFloat() / totalSteps
+            binder.updateUserPulse(t)
+            step = (step + 1) % totalSteps
+            delay(33L)
+        }
+    }
+
     val mapView = remember {
         MapLibre.getInstance(context.applicationContext)
         MapView(
@@ -190,16 +238,18 @@ fun KistMap(
             mapView.addOnStyleImageMissingListener { id -> binder.provideImage(id) }
             mapView.getMapAsync { map ->
                 binder.map = map
-                map.uiSettings.apply {
-                    isRotateGesturesEnabled = false
-                    isTiltGesturesEnabled = false
-                    isCompassEnabled = false
-                    isLogoEnabled = false
-                    isAttributionEnabled = false
-                    setAllGesturesEnabled(binder.interactive)
-                }
+                applyMapGestures(map, binder.interactive)
                 initialCenter?.let { (lat, lon) ->
-                    map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), initialZoom))
+                    map.moveCamera(
+                        CameraUpdateFactory.newCameraPosition(
+                            CameraPosition.Builder()
+                                .target(LatLng(lat, lon))
+                                .zoom(initialZoom)
+                                .bearing(0.0)
+                                .tilt(0.0)
+                                .build()
+                        )
+                    )
                 }
                 map.addOnMapClickListener { point ->
                     val screen = map.projection.toScreenLocation(point)
@@ -212,6 +262,9 @@ fun KistMap(
                 }
                 controller.attach(map)
                 binder.apply()
+                map.cameraPosition.target?.let { t ->
+                    currentOnMove.value?.invoke(t.latitude, t.longitude, map.cameraPosition.zoom)
+                }
             }
             mapView
         },
@@ -249,7 +302,7 @@ private class MapBinder {
     fun apply() {
         val map = map ?: return
         val json = styleJson ?: return
-        map.uiSettings.setAllGesturesEnabled(interactive)
+        applyMapGestures(map, interactive)
         base?.let { MapLibre.setConnected(it.online) }
         if (json != loadedJson) {
             loadedJson = json
@@ -277,18 +330,44 @@ private class MapBinder {
         s.addImage(id, bitmap)
     }
 
-    /** Memory ids under a screen point: a pin's own id, or every memory of a tapped group. */
+    /** Memory ids under a screen point: collects all overlapping pins or every leaf of a tapped cluster. */
     fun idsAt(x: Float, y: Float): List<Long> {
         val map = map ?: return emptyList()
         val point = android.graphics.PointF(x, y)
         val hits = map.queryRenderedFeatures(point, CLUSTERS_LAYER, POINTS_LAYER, DIM_LAYER)
-        val first = hits.firstOrNull() ?: return emptyList()
-        if (first.hasProperty("cluster") && first.getBooleanProperty("cluster") == true) {
-            val source = style?.getSourceAs<GeoJsonSource>(PINS_SOURCE) ?: return emptyList()
-            val leaves = source.getClusterLeaves(first, Long.MAX_VALUE, 0)
-            return leaves.features().orEmpty().mapNotNull { it.getNumberProperty(ID)?.toLong() }
+        if (hits.isEmpty()) return emptyList()
+        val result = LinkedHashSet<Long>()
+        val source = style?.getSourceAs<GeoJsonSource>(PINS_SOURCE)
+        hits.forEach { feature ->
+            if (feature.hasProperty("cluster") && feature.getBooleanProperty("cluster") == true) {
+                val leaves = source?.getClusterLeaves(feature, Long.MAX_VALUE, 0)
+                leaves?.features().orEmpty().mapNotNullTo(result) { it.getNumberProperty(ID)?.toLong() }
+            } else {
+                feature.getNumberProperty(ID)?.toLong()?.let(result::add)
+            }
         }
-        return listOfNotNull(first.getNumberProperty(ID)?.toLong())
+        return result.toList()
+    }
+
+    /** Drives two overlapping outward emerald pulse waves; `TransitionOptions(0, 0)` prevents shrink-back on wrap. */
+    fun updateUserPulse(phase: Float) {
+        val s = style ?: return
+        applyPulseWave(s.getLayerAs(USER_PULSE_A_LAYER), phase)
+        applyPulseWave(s.getLayerAs(USER_PULSE_B_LAYER), (phase + 0.5f) % 1f)
+    }
+
+    private fun applyPulseWave(layer: CircleLayer?, phase: Float) {
+        if (layer == null) return
+        val eased = 1f - (1f - phase) * (1f - phase)
+        val radius = 5.2f + 15.0f * eased
+        // Smooth fade-in over first 8% so the reset is invisible, then steady fade to 0%.
+        val fadeIn = (phase / 0.08f).coerceIn(0f, 1f)
+        val fadeOut = (1f - phase) * (1f - phase)
+        val opacity = 0.52f * fadeIn * fadeOut
+        layer.setProperties(
+            PropertyFactory.circleRadius(radius),
+            PropertyFactory.circleOpacity(opacity.coerceIn(0f, 0.54f))
+        )
     }
 
     private fun addOverlay(style: Style) {
@@ -299,11 +378,13 @@ private class MapBinder {
 
         style.addSource(GeoJsonSource(ZONES_SOURCE))
         style.addSource(GeoJsonSource(ZONE_TAGS_SOURCE))
+        style.addSource(GeoJsonSource(USER_SOURCE))
         style.addSource(GeoJsonSource(DIM_SOURCE))
         style.addSource(
             GeoJsonSource(
                 PINS_SOURCE,
-                GeoJsonOptions().withCluster(true).withClusterRadius(44).withClusterMaxZoom(17)
+                // Cluster up to max zoom (24) so memories sharing the exact same spot always stay a count badge.
+                GeoJsonOptions().withCluster(true).withClusterRadius(38).withClusterMaxZoom(24)
                     // Count selected members, so the group whose tray is open lights up yellow.
                     .withClusterProperty(SEL, Expression.literal("+"), Expression.get(SEL))
             )
@@ -314,6 +395,7 @@ private class MapBinder {
         val inkHex = m.inkHex
         val mutedHex = m.mutedHex
         val signalHex = m.signalHex
+        val greenHex = m.ledGreenHex
         style.addLayer(
             FillLayer("kist-zones-fill", ZONES_SOURCE).withProperties(
                 PropertyFactory.fillColor(inkHex),
@@ -327,11 +409,15 @@ private class MapBinder {
                 PropertyFactory.lineDasharray(arrayOf(3f, 2f))
             )
         )
+        // Known-place tags sit below pins/clusters with collision avoidance (`allowOverlap=false`) and
+        // dynamic cardinal anchor placement so they never cover memory dots or cluster keys.
         style.addLayer(
             SymbolLayer("kist-zone-tags", ZONE_TAGS_SOURCE).withProperties(
                 PropertyFactory.iconImage(Expression.concat(Expression.literal(TAG_PREFIX), Expression.get("label"))),
-                PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconAnchor("bottom")
+                PropertyFactory.iconAnchor(Expression.get("anchor")),
+                PropertyFactory.iconAllowOverlap(false),
+                PropertyFactory.iconOptional(true),
+                PropertyFactory.iconPadding(6f)
             )
         )
         style.addLayer(
@@ -346,10 +432,49 @@ private class MapBinder {
                 PropertyFactory.lineWidth(1.5f)
             )
         )
+        // Clean glowing emerald current-location LED: two overlapping outward pulse waves (zero shrink-back)
+        // + soft ambient glow + pure dot with subtle specular pin.
+        val instant = TransitionOptions(0L, 0L)
+        listOf(USER_PULSE_A_LAYER, USER_PULSE_B_LAYER).forEach { id ->
+            style.addLayer(
+                CircleLayer(id, USER_SOURCE).apply {
+                    setCircleRadiusTransition(instant)
+                    setCircleOpacityTransition(instant)
+                    setProperties(
+                        PropertyFactory.circleColor(greenHex),
+                        PropertyFactory.circleRadius(5.2f),
+                        PropertyFactory.circleOpacity(0f),
+                        PropertyFactory.circleBlur(0.18f)
+                    )
+                }
+            )
+        }
+        style.addLayer(
+            CircleLayer(USER_GLOW_LAYER, USER_SOURCE).withProperties(
+                PropertyFactory.circleColor(greenHex),
+                PropertyFactory.circleRadius(8.5f),
+                PropertyFactory.circleOpacity(0.24f),
+                PropertyFactory.circleBlur(0.6f)
+            )
+        )
+        style.addLayer(
+            CircleLayer(USER_CORE_LAYER, USER_SOURCE).withProperties(
+                PropertyFactory.circleColor(greenHex),
+                PropertyFactory.circleRadius(4.8f)
+            )
+        )
+        style.addLayer(
+            CircleLayer(USER_SPEC_LAYER, USER_SOURCE).withProperties(
+                PropertyFactory.circleColor("#E6FFF0"),
+                PropertyFactory.circleRadius(1.9f),
+                PropertyFactory.circleOpacity(0.75f)
+            )
+        )
         style.addLayer(
             SymbolLayer(DIM_LAYER, DIM_SOURCE).withProperties(
                 PropertyFactory.iconImage(DOT_DIM),
-                PropertyFactory.iconAllowOverlap(true)
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(false)
             )
         )
         style.addLayer(
@@ -367,7 +492,7 @@ private class MapBinder {
                         )
                     ),
                     PropertyFactory.iconAllowOverlap(true),
-                    PropertyFactory.iconIgnorePlacement(true)
+                    PropertyFactory.iconIgnorePlacement(false)
                 )
         )
         style.addLayer(
@@ -382,7 +507,7 @@ private class MapBinder {
                         )
                     ),
                     PropertyFactory.iconAllowOverlap(true),
-                    PropertyFactory.iconIgnorePlacement(true)
+                    PropertyFactory.iconIgnorePlacement(false)
                 )
         )
         style.addLayer(
@@ -405,15 +530,26 @@ private class MapBinder {
             style.getSourceAs<GeoJsonSource>(ZONES_SOURCE)?.setGeoJson(
                 FeatureCollection.fromFeatures(c.zones.map { circleFeature(it.latitude, it.longitude, it.radiusMeters.toDouble()) })
             )
+        }
+        if (last == null || last.zones != c.zones || last.pins != c.pins || last.dimPins != c.dimPins) {
+            val allPins = c.pins + c.dimPins
             style.getSourceAs<GeoJsonSource>(ZONE_TAGS_SOURCE)?.setGeoJson(
                 FeatureCollection.fromFeatures(
                     c.zones.map { zone ->
-                        // The tag sits on the north edge of the circle.
-                        val north = zone.latitude + zone.radiusMeters / 110_540.0
-                        Feature.fromGeometry(Point.fromLngLat(zone.longitude, north)).also {
-                            it.addStringProperty("label", "@" + zone.name.uppercase())
+                        val (lat, lon, anchor) = bestZoneTagPlacement(zone, allPins)
+                        Feature.fromGeometry(Point.fromLngLat(lon, lat)).also {
+                            it.addStringProperty("label", zone.name.uppercase())
+                            it.addStringProperty("anchor", anchor)
                         }
                     }
+                )
+            )
+        }
+        if (last == null || last.userLocation != c.userLocation) {
+            val u = c.userLocation
+            style.getSourceAs<GeoJsonSource>(USER_SOURCE)?.setGeoJson(
+                FeatureCollection.fromFeatures(
+                    listOfNotNull(u?.let { (lat, lon) -> Feature.fromGeometry(Point.fromLngLat(lon, lat)) })
                 )
             )
         }
@@ -464,8 +600,14 @@ private class MapBinder {
         const val DIM_SOURCE = "kist-dim"
         const val ZONES_SOURCE = "kist-zones"
         const val ZONE_TAGS_SOURCE = "kist-zone-tags"
+        const val USER_SOURCE = "kist-user"
         const val DRAFT_SOURCE = "kist-draft"
         const val DRAFT_TAG_SOURCE = "kist-draft-tag"
+        const val USER_PULSE_A_LAYER = "kist-user-pulse-a"
+        const val USER_PULSE_B_LAYER = "kist-user-pulse-b"
+        const val USER_GLOW_LAYER = "kist-user-glow"
+        const val USER_CORE_LAYER = "kist-user-core"
+        const val USER_SPEC_LAYER = "kist-user-spec"
         const val CLUSTERS_LAYER = "kist-clusters"
         const val POINTS_LAYER = "kist-points"
         const val DIM_LAYER = "kist-dim"
@@ -479,6 +621,40 @@ private class MapBinder {
     }
 }
 
+private fun applyMapGestures(map: MapLibreMap, interactive: Boolean) {
+    map.uiSettings.apply {
+        isRotateGesturesEnabled = false
+        isTiltGesturesEnabled = false
+        isCompassEnabled = false
+        isLogoEnabled = false
+        isAttributionEnabled = false
+        isScrollGesturesEnabled = interactive
+        isZoomGesturesEnabled = interactive
+        isDoubleTapGesturesEnabled = interactive
+        isQuickZoomGesturesEnabled = interactive
+    }
+}
+
+/**
+ * Picks the cardinal perimeter point (`N`, `S`, `E`, `W`, just outside the zone's dashed ring) furthest
+ * from all memory pins so a known-place label sits cleanly beside the circle without overlapping pins.
+ */
+private fun bestZoneTagPlacement(zone: KnownPlace, pins: List<MapPin>): Triple<Double, Double, String> {
+    val r = zone.radiusMeters * 1.15
+    val dLat = r / 110_540.0
+    val dLon = r / (111_320.0 * cos(Math.toRadians(zone.latitude)).coerceAtLeast(0.05))
+    val candidates = listOf(
+        Triple(zone.latitude + dLat, zone.longitude, "bottom"),
+        Triple(zone.latitude - dLat, zone.longitude, "top"),
+        Triple(zone.latitude, zone.longitude + dLon, "left"),
+        Triple(zone.latitude, zone.longitude - dLon, "right")
+    )
+    if (pins.isEmpty()) return candidates.first()
+    return candidates.maxByOrNull { (cLat, cLon, _) ->
+        pins.minOf { p -> GeoMath.distanceMeters(cLat, cLon, p.latitude, p.longitude) }
+    } ?: candidates.first()
+}
+
 private fun markerColors(colors: KistColorTokens) = MapMarkers.Colors(
     canvas = colors.canvas.toArgb(),
     card = colors.card.toArgb(),
@@ -486,12 +662,16 @@ private fun markerColors(colors: KistColorTokens) = MapMarkers.Colors(
     muted = colors.muted.toArgb(),
     find = colors.find.toArgb(),
     onKey = colors.onKey.toArgb(),
-    signal = colors.signal.toArgb()
+    signal = colors.signal.toArgb(),
+    ledGreen = colors.ledGreen.toArgb(),
+    display = colors.display.toArgb(),
+    displayInk = colors.displayInk.toArgb()
 )
 
 private val MapMarkers.inkHex: String get() = hexOf(colors.ink)
 private val MapMarkers.mutedHex: String get() = hexOf(colors.muted)
 private val MapMarkers.signalHex: String get() = hexOf(colors.signal)
+private val MapMarkers.ledGreenHex: String get() = hexOf(colors.ledGreen)
 
 @SuppressLint("DefaultLocale")
 private fun hexOf(argb: Int) = String.format("#%06X", argb and 0xFFFFFF)

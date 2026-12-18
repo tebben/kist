@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -124,7 +125,7 @@ class ConceptScreenshotTest {
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             shot("10_stream_panel_header")
-            composeRule.onNodeWithText("Vault").performClick()
+            composeRule.onNodeWithContentDescription("Vault").performClick()
             shot("02_vault")
             composeRule.onNode(hasSetTextAction()).performTextInput("boarding")
             repeat(4) {

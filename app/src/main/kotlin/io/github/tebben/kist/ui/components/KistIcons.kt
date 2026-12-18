@@ -73,7 +73,7 @@ fun AskGlyph(color: Color, size: Dp = 18.dp) {
 @Composable
 fun CameraGlyph(color: Color, size: Dp = 18.dp) {
     Canvas(modifier = Modifier.size(size)) {
-        val stroke = 1.7.dp.toPx()
+        val stroke = 1.05.dp.toPx()
         val padX = this.size.width * 0.12f
         val topY = this.size.height * 0.28f
         val w = this.size.width - padX * 2
@@ -104,7 +104,7 @@ fun CameraGlyph(color: Color, size: Dp = 18.dp) {
 @Composable
 fun GalleryGlyph(color: Color, size: Dp = 18.dp) {
     Canvas(modifier = Modifier.size(size)) {
-        val stroke = 1.7.dp.toPx()
+        val stroke = 1.05.dp.toPx()
         val pad = this.size.width * 0.14f
         val side = this.size.width - pad * 2
         drawRoundRect(
@@ -114,7 +114,7 @@ fun GalleryGlyph(color: Color, size: Dp = 18.dp) {
             cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
             style = Stroke(width = stroke)
         )
-        drawCircle(color, radius = 1.5.dp.toPx(), center = Offset(pad + side * 0.28f, pad + side * 0.30f))
+        drawCircle(color, radius = 1.15.dp.toPx(), center = Offset(pad + side * 0.28f, pad + side * 0.30f))
         val path = Path().apply {
             moveTo(pad + side * 0.12f, pad + side * 0.85f)
             lineTo(pad + side * 0.44f, pad + side * 0.52f)
@@ -150,6 +150,18 @@ fun CloseGlyph(color: Color, size: Dp = 14.dp) {
         val q = this.size.width * 0.78f
         drawLine(color, Offset(p, p), Offset(q, q), stroke, StrokeCap.Round)
         drawLine(color, Offset(q, p), Offset(p, q), stroke, StrokeCap.Round)
+    }
+}
+
+@Composable
+fun PlusGlyph(color: Color, size: Dp = 16.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 1.15.dp.toPx()
+        val c = this.size.width * 0.5f
+        val p = this.size.width * 0.22f
+        val q = this.size.width * 0.78f
+        drawLine(color, Offset(c, p), Offset(c, q), stroke, StrokeCap.Round)
+        drawLine(color, Offset(p, c), Offset(q, c), stroke, StrokeCap.Round)
     }
 }
 
@@ -226,7 +238,7 @@ fun KistMarkTile(
 @Composable
 fun FileGlyph(color: Color, size: Dp = 18.dp) {
     Canvas(modifier = Modifier.size(size)) {
-        val stroke = 1.7.dp.toPx()
+        val stroke = 1.05.dp.toPx()
         val w = this.size.width
         val h = this.size.height
         val left = w * 0.22f

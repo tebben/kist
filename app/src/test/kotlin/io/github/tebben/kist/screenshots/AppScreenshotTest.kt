@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Intent
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasSetTextAction
@@ -70,9 +71,9 @@ open class AppScreenshotTest {
         seedMemories()
         ActivityScenario.launch(MainActivity::class.java).use {
             shot("01_stream")
-            composeRule.onNodeWithText("Vault").performClick()
+            composeRule.onNodeWithContentDescription("Vault").performClick()
             shot("02_vault")
-            composeRule.onNodeWithText("Ask").performClick()
+            composeRule.onNodeWithContentDescription("Ask").performClick()
             shot("03_ask")
             composeRule.onNode(hasSetTextAction()).performTextInput("When is the dentist?")
             composeRule.onNode(hasSetTextAction()).performImeAction()

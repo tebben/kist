@@ -31,6 +31,13 @@ class DeviceLocator(context: Context) {
         ContextCompat.checkSelfPermission(appContext, it) == PackageManager.PERMISSION_GRANTED
     }
 
+    /** Instant cached platform fix (up to 24 h old) for centering the map without waiting for GPS lock. */
+    @SuppressLint("MissingPermission")
+    fun cachedLocation(): MemoryLocation? {
+        if (!hasPermission() || manager == null || !LocationManagerCompat.isLocationEnabled(manager)) return null
+        return lastKnown(maxAgeMs = 24 * 60 * 60_000L)?.toMemoryLocation()
+    }
+
     /** A fresh fix within [timeoutMs], else a recent last-known one, else `null`. */
     @SuppressLint("MissingPermission")
     suspend fun currentLocation(timeoutMs: Long = 10_000): MemoryLocation? {

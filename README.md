@@ -18,7 +18,7 @@ Drop in quick facts, dining notes, tickets, recipes, receipts, and photos. Every
 - **Instant capture (`< 100 ms`):** notes, photos, screenshots, receipts, tickets, recipes, and small PDF/Markdown/text files save immediately via Stream, the Android Share Sheet, text selection (`Save to Kist`), or the quick-capture widget; enrichment runs asynchronously in `WorkManager` with automatic media typing.
 - **Immutable raw vs. rebuildable derived layer:** original text, media, timestamps, coordinates, and user edits are never overwritten; OCR, summaries, tags, and vectors live in versioned derived tables that rebuild cleanly via **Re-index vault**.
 - **Hybrid recall:** combines SQLite FTS4 (BM25), EmbeddingGemma 2 text and photo pixel vectors (3-way RRF), deterministic `DateMath` and exact receipt spending, and grounded multi-turn Gemma 4 answers with tappable source slots.
-- **K.01 instrument UI:** 3-key keybed (**Stream · Vault · Ask**), display header with engine LED (**Local Engine**), colour = function, uniform `1.dp` hairline borders, and European/metric formats (`YYYY-MM-DD`, `HH:mm`, decimal comma).
+- **K·01 unibody instrument UI:** anodized micro-grain shell with `1,5 dp` modular seams, icon-only 3-key matte neumorphic keybed (**Stream · Vault · Ask**), inlaid `5×7` dot-matrix OLED header (`3×3` Memory Matrix + circular `ENG` key → **Local Engine** with Light/Dark/System finish override), uniform `80 dp` machined-plate memory slots, colour = function, and European/metric formats (`YYYY-MM-DD`, `HH:mm`, decimal comma).
 - **Offline places & encrypted backup:** bundled GeoNames town index and user-named Known Places, plus local encrypted `.kistbackup` export and restore.
 
 ## On-device models
@@ -48,6 +48,7 @@ Prerequisites: **JDK 21**, Android SDK (`local.properties` or `ANDROID_HOME`), a
 just test              # JVM unit tests & golden RAG recall eval
 just screenshots       # Render Roborazzi Compose screenshots locally
 just deploy            # Build "Kist Dev" (debug), install over ADB, launch
+just deploy-demo       # Build & install Kist Dev and seed 50 realistic demo memories
 just keystore          # Once: generate release signing key (~/keys/kist-release.jks)
 just deploy-release    # Build, sign, and install daily "Kist" (release)
 just logs              # Follow Kist Dev logcat (use `just logs release` for Kist)

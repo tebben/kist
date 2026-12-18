@@ -1,6 +1,7 @@
 package io.github.tebben.kist.screenshots
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -61,7 +62,7 @@ class RecipeScreenshotTest {
             shot("dark_02_inspector_recipe_note")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
-            composeRule.onNodeWithText("Vault").performClick()
+            composeRule.onNodeWithContentDescription("Vault").performClick()
             composeRule.onNodeWithText("ALL TYPES").performClick()
             composeRule.onNodeWithText("RECIPES").performScrollTo().performClick()
             repeat(6) {

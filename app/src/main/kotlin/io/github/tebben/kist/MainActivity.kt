@@ -4,7 +4,9 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.graphics.Color as AndroidColor
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -24,6 +26,7 @@ import io.github.tebben.kist.lock.DeviceAuth
 import io.github.tebben.kist.lock.LockScreen
 import io.github.tebben.kist.ui.KistApp
 import io.github.tebben.kist.ui.theme.KistTheme
+import io.github.tebben.kist.ui.theme.isDark
 import io.github.tebben.kist.widget.QuickCaptureMode
 import io.github.tebben.kist.widget.QuickCaptureRequest
 
@@ -40,9 +43,29 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) pendingQuickCapture = parseQuickCaptureIntent(intent)
 
         val container = (application as KistApplication).container
+        container.syncApplicationNightMode()
         appLock = container.appLock
+        val initialDark = when (container.themeMode.value) {
+            io.github.tebben.kist.ui.theme.ThemeMode.DARK -> true
+            io.github.tebben.kist.ui.theme.ThemeMode.LIGHT -> false
+            io.github.tebben.kist.ui.theme.ThemeMode.SYSTEM ->
+                (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                    android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+        window.decorView.setBackgroundColor(if (initialDark) 0xFF1B1C20.toInt() else 0xFFC8C7C0.toInt())
         setContent {
-            KistTheme {
+            val themeMode by container.themeMode.collectAsState()
+            val darkTheme = themeMode.isDark()
+            LaunchedEffect(darkTheme) {
+                window.decorView.setBackgroundColor(if (darkTheme) 0xFF1B1C20.toInt() else 0xFFC8C7C0.toInt())
+                val barStyle = if (darkTheme) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+            KistTheme(darkTheme = darkTheme) {
                 val lock by appLock.state.collectAsState()
                 val focusManager = LocalFocusManager.current
                 LaunchedEffect(lock.locked) {

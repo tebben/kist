@@ -5,6 +5,7 @@ import io.github.tebben.kist.core.model.KistClock
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -18,10 +19,15 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -82,15 +89,23 @@ import io.github.tebben.kist.ui.components.StatusState
 import io.github.tebben.kist.ui.components.StatusWord
 import io.github.tebben.kist.ui.components.FullScreenMediaViewer
 import io.github.tebben.kist.ui.components.HeaderStyle
-import io.github.tebben.kist.ui.components.InstrumentDisplay
-import io.github.tebben.kist.ui.components.InstrumentPanel
-import io.github.tebben.kist.ui.components.KeyCap
+import io.github.tebben.kist.ui.components.Op1NavPillKey
+import io.github.tebben.kist.ui.components.Op1SeamWidth
+import io.github.tebben.kist.ui.components.Op1TileCorner
+import io.github.tebben.kist.ui.components.Op1UnibodyHeader
+import io.github.tebben.kist.ui.components.Op1UnibodySideRail
 import io.github.tebben.kist.ui.components.TickerLine
+import io.github.tebben.kist.ui.components.op1MicroGrain
+import io.github.tebben.kist.ui.components.op1Palette
+import io.github.tebben.kist.ui.components.op1RecessedBezel
 import io.github.tebben.kist.core.model.EventDate
+import io.github.tebben.kist.ui.components.ComposerTouchZone
 import io.github.tebben.kist.ui.components.LocalAiPassState
+import io.github.tebben.kist.ui.components.LocalComposerTouchZone
 import io.github.tebben.kist.ui.components.MemoryInspectorSheet
 import io.github.tebben.kist.ui.components.StreamGlyph
 import io.github.tebben.kist.ui.components.VaultGlyph
+import io.github.tebben.kist.ui.components.dismissFocusOnTapOutside
 import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
 import io.github.tebben.kist.ui.engine.EngineSection
 import io.github.tebben.kist.ui.engine.AppLockCard
@@ -122,6 +137,7 @@ internal const val UI_PREFS = "kist_ui"
 private const val ASK_SESSION_FILE = "ask_session.json"
 internal const val KEY_REINDEX_BANNER_DISMISSED = "reindex_banner_dismissed_v4"
 internal const val KEY_HEADER_STYLE = "header_style"
+internal const val KEY_THEME_MODE = "theme_mode"
 
 enum class KistTab(val label: String) {
     STREAM("Stream"),
@@ -176,39 +192,34 @@ fun KistTab.color(): Color {
 }
 
 /**
- * K.01 keybed: three keycaps instead of a tab bar. The active key is filled with its function colour;
- * the others keep a small LED in theirs, so the colour code is learnt by just looking at the bar.
+ * Unibody OP-1 bottom keybed row sitting directly inside the continuous 1.5.dp black seam frame:
+ * 3 icon-only extruded pills (Stream, Vault, Ask) with Active Style B (coloured icon + pinpoint dot).
  */
 @Composable
 private fun Keybed(activeTab: KistTab, onSelect: (KistTab) -> Unit) {
-    val colors = LocalKistColors.current
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.canvas)
-            .navigationBarsPadding()
-            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Op1SeamWidth)
     ) {
-        KistTab.entries.forEach { tab ->
-            KeyCap(
-                color = tab.color(),
-                armed = tab == activeTab,
+        KistTab.entries.forEachIndexed { idx, tab ->
+            val shape = when (idx) {
+                0 -> RoundedCornerShape(topStart = Op1TileCorner, topEnd = Op1TileCorner, bottomStart = 4.dp, bottomEnd = Op1TileCorner)
+                KistTab.entries.lastIndex -> RoundedCornerShape(topStart = Op1TileCorner, topEnd = Op1TileCorner, bottomStart = Op1TileCorner, bottomEnd = 4.dp)
+                else -> RoundedCornerShape(Op1TileCorner)
+            }
+            Op1NavPillKey(
+                accentColor = tab.color(),
+                active = tab == activeTab,
+                description = tab.label,
                 onClick = { onSelect(tab) },
-                number = "${tab.ordinal + 1}",
-                modifier = Modifier.weight(1f).height(54.dp)
+                cornerShape = shape,
+                modifier = Modifier.weight(1f)
             ) { ink ->
                 when (tab) {
-                    KistTab.STREAM -> StreamGlyph(color = ink, size = 17.dp)
-                    KistTab.VAULT -> VaultGlyph(color = ink, size = 17.dp)
-                    KistTab.ASK -> AskGlyph(color = ink, size = 17.dp)
+                    KistTab.STREAM -> StreamGlyph(color = ink, size = 19.dp)
+                    KistTab.VAULT -> VaultGlyph(color = ink, size = 19.dp)
+                    KistTab.ASK -> AskGlyph(color = ink, size = 19.dp)
                 }
-                Text(
-                    text = tab.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ink,
-                    fontWeight = FontWeight.Bold
-                )
             }
         }
     }
@@ -225,11 +236,18 @@ fun KistApp(
     val dismissKeyboard = rememberKeyboardDismiss()
 
     var activeTab by remember { mutableStateOf(KistTab.STREAM) }
+    var tabHistory by remember { mutableStateOf<List<KistTab>>(emptyList()) }
     var spaces by remember { mutableStateOf<List<Space>>(emptyList()) }
     var streamMemories by remember { mutableStateOf<List<MemoryRecord>>(emptyList()) }
     var vaultResult by remember { mutableStateOf(VaultSearchResult(emptyList())) }
     // Hoisted so the Vault keeps its scroll position across tab switches, the inspector, and refreshes.
     val vaultListState = rememberLazyListState()
+    val streamScrollProgress = remember { mutableStateOf(0f) }
+    val vaultScrollProgress = remember { mutableStateOf(0f) }
+    val askScrollProgress = remember { mutableStateOf(0f) }
+    var streamScrollToTopSignal by remember { mutableIntStateOf(0) }
+    var vaultScrollToTopSignal by remember { mutableIntStateOf(0) }
+    var vaultSearchVersion by remember { mutableIntStateOf(0) }
     var vaultLastSearchKey by rememberSaveable { mutableStateOf<String?>(null) }
     // Stream and Vault window sizes: each grows a page at a time while scrolling (see StreamPaging).
     var streamLimit by remember { mutableIntStateOf(StreamPaging.PAGE_SIZE) }
@@ -255,6 +273,9 @@ fun KistApp(
     var vaultMapView by rememberSaveable { mutableStateOf(false) }
     var vaultMapData by remember { mutableStateOf(VaultMapData()) }
     var vaultMapFocusId by remember { mutableStateOf<Long?>(null) }
+    var vaultUserLocation by remember {
+        mutableStateOf(container.deviceLocator.cachedLocation()?.let { it.latitude to it.longitude })
+    }
     val vaultMapController = remember { KistMapController() }
     val mapSettings by container.mapSettings.state.collectAsStateWithLifecycle()
     val uiPrefs = remember { container.appContext.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
@@ -283,6 +304,7 @@ fun KistApp(
         if (fresh !== askSession) updateAskSession(fresh)
     }
     var isQuerying by remember { mutableStateOf(false) }
+    var isVaultSearching by remember { mutableStateOf(false) }
     var pendingAsk by remember { mutableStateOf<PendingAsk?>(null) }
 
     var showEngineSheet by remember { mutableStateOf(false) }
@@ -413,21 +435,42 @@ fun KistApp(
     }
 
     LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter, vaultSearchMode, vaultKnownPlaceId) {
-        // Let typing settle before embedding the query; a new keystroke cancels this effect.
-        if (vaultSearchQuery.isNotBlank()) delay(VAULT_SEARCH_DEBOUNCE_MS)
-        // New search terms start at rank 1 with a fresh window; plain refreshes (polling, edits, resume)
-        // keep the scroll position and the pages already loaded.
-        val searchKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter|$vaultSearchMode|$vaultKnownPlaceId"
-        val isNewSearch = vaultLastSearchKey != null && vaultLastSearchKey != searchKey
-        if (isNewSearch) vaultLimit = StreamPaging.PAGE_SIZE
-        loadVault()
-        if (vaultMapView) loadVaultMap()
-        if (isNewSearch) vaultListState.requestScrollToItem(0)
-        vaultLastSearchKey = searchKey
+        val hasQuery = vaultSearchQuery.isNotBlank()
+        if (hasQuery) isVaultSearching = true
+        try {
+            // Let typing settle before embedding the query; a new keystroke cancels this effect.
+            if (hasQuery) delay(VAULT_SEARCH_DEBOUNCE_MS)
+            // New search terms start at rank 1 with a fresh window; plain refreshes (polling, edits, resume)
+            // keep the scroll position and the pages already loaded.
+            val searchKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter|$vaultSearchMode|$vaultKnownPlaceId"
+            val isNewSearch = vaultLastSearchKey != null && vaultLastSearchKey != searchKey
+            if (isNewSearch) vaultLimit = StreamPaging.PAGE_SIZE
+            loadVault()
+            if (vaultMapView) loadVaultMap()
+            if (isNewSearch) vaultSearchVersion++
+            vaultLastSearchKey = searchKey
+        } finally {
+            isVaultSearching = false
+        }
+    }
+
+    // Runs right after new search results compose so Vault always starts cleanly at rank 1.
+    LaunchedEffect(vaultSearchVersion) {
+        if (vaultSearchVersion > 0 && !vaultMapView) {
+            vaultListState.scrollToItem(0)
+        }
     }
 
     LaunchedEffect(vaultMapView) {
-        if (vaultMapView) loadVaultMap()
+        if (vaultMapView) {
+            loadVaultMap()
+            container.deviceLocator.cachedLocation()?.let { vaultUserLocation = it.latitude to it.longitude }
+            container.deviceLocator.currentLocation(timeoutMs = 5_000L)?.let {
+                vaultUserLocation = it.latitude to it.longitude
+            }
+        } else {
+            vaultMapFocusId = null
+        }
     }
 
     LaunchedEffect(vaultLimit) {
@@ -471,6 +514,7 @@ fun KistApp(
     // Widget shortcut: surface the Stream composer; StreamScreen focuses it or opens the camera.
     LaunchedEffect(quickCapture?.id) {
         if (quickCapture != null) {
+            tabHistory = emptyList()
             activeTab = KistTab.STREAM
             showEngineSheet = false
             inspectedMemory = null
@@ -478,47 +522,91 @@ fun KistApp(
         }
     }
 
+    val composerTouchZone = remember { ComposerTouchZone() }
+    fun navigateToTab(tab: KistTab) {
+        if (tab == activeTab) {
+            when (tab) {
+                KistTab.STREAM -> streamScrollToTopSignal++
+                KistTab.VAULT -> if (!vaultMapView) vaultScrollToTopSignal++
+                KistTab.ASK -> Unit
+            }
+            return
+        }
+        if (composerTouchZone.isFocused) {
+            composerTouchZone.isFocused = false
+            dismissKeyboard()
+        }
+        tabHistory = if (tab == KistTab.STREAM) {
+            emptyList()
+        } else {
+            (tabHistory.filterNot { it == tab || it == activeTab } + activeTab)
+        }
+        activeTab = tab
+    }
+    BackHandler(enabled = activeTab != KistTab.STREAM) {
+        if (composerTouchZone.isFocused) {
+            composerTouchZone.isFocused = false
+            dismissKeyboard()
+        }
+        if (activeTab == KistTab.VAULT && vaultMapView) {
+            vaultMapView = false
+        } else {
+            val prev = tabHistory.lastOrNull() ?: KistTab.STREAM
+            tabHistory = if (tabHistory.isNotEmpty()) tabHistory.dropLast(1) else emptyList()
+            activeTab = prev
+        }
+    }
     CompositionLocalProvider(
         LocalAiPassState provides AiPassState(
             memoryIds = aiInFlight,
             sweepRunning = isEnrichingNow || heavyQueueState == HeavyQueueState.RUNNING
-        )
+        ),
+        LocalComposerTouchZone provides composerTouchZone
     ) {
-        Scaffold(
-            containerColor = colors.canvas,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                Keybed(
-                    activeTab = activeTab,
-                    onSelect = { tab ->
-                        if (tab != activeTab) {
-                            dismissKeyboard()
-                            activeTab = tab
-                        }
-                    }
-                )
+        val palette = op1Palette()
+        val density = LocalDensity.current
+        val imeBottom = WindowInsets.ime.getBottom(density)
+        val navBottom = WindowInsets.navigationBars.getBottom(density)
+        val keyboardVisible = imeBottom > navBottom
+
+        // Unibody OP-1 Tape Deck shell: one continuous anodized bezel and one unbroken 1.5.dp black
+        // modular seam frame from top OLED + ENG key through the scrolling reel down to the 3-key keybed.
+        val isLightChassis = palette.chassis.luminance() > 0.5f
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.chassis)
+                .op1MicroGrain(if (isLightChassis) 0.058f else 0.048f, coarse = true)
+                .dismissFocusOnTapOutside(composerTouchZone, dismissKeyboard)
+                .statusBarsPadding()
+                .then(if (keyboardVisible) Modifier.imePadding() else Modifier.navigationBarsPadding())
+        ) {
+            val busyLabel = when {
+                isQuerying -> "RECALL"
+                isVaultSearching && activeTab == KistTab.VAULT -> "SEARCH"
+                hasPendingMemories -> "READING"
+                aiInFlight.isNotEmpty() || isEnrichingNow || heavyQueueState == HeavyQueueState.RUNNING -> "AI PASS"
+                isReindexing -> "RE-INDEX"
+                isEngineDownloading -> "DOWNLOAD"
+                else -> null
             }
-        ) { innerPadding ->
-            // Reserve bottomBar height, consume it from window insets, then apply imePadding()
-            // so composers lift flush above the soft keyboard on edge-to-edge Android devices.
-            Box(
+            val busy = busyLabel != null
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .padding(bottom = innerPadding.calculateBottomPadding())
-                    .consumeWindowInsets(innerPadding)
-                    .imePadding()
+                    .padding(start = 7.dp, end = 5.dp, top = 4.dp, bottom = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-              Column(Modifier.fillMaxSize()) {
-                val busyLabel = when {
-                    isQuerying -> "RECALL"
-                    hasPendingMemories -> "READING"
-                    aiInFlight.isNotEmpty() || isEnrichingNow || heavyQueueState == HeavyQueueState.RUNNING -> "AI PASS"
-                    isReindexing -> "RE-INDEX"
-                    isEngineDownloading -> "DOWNLOAD"
-                    else -> null
-                }
-                val headerModifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .op1RecessedBezel(palette, cornerRadius = 6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(palette.seam)
+                        .padding(Op1SeamWidth),
+                    verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
+                ) {
                 val toggleHeader = {
                     headerStyle = if (headerStyle == HeaderStyle.STRIP) HeaderStyle.PANEL else HeaderStyle.STRIP
                     uiPrefs.edit().putString(KEY_HEADER_STYLE, headerStyle.name).apply()
@@ -543,7 +631,6 @@ fun KistApp(
                         )
                     } ?: TickerLine("ASK", "Scope ${askScopeSpace?.name ?: "all spaces"} · answers cite sources")
                 }
-                val busy = busyLabel != null
                 val aiInstalled = models.any {
                     it.role == ModelRole.LLM_VISION && (it.status == ModelStatus.ACTIVE || it.status == ModelStatus.DOWNLOADED)
                 }
@@ -565,51 +652,39 @@ fun KistApp(
                     StatusWord("GPS", if (headerLocation.recordCaptureLocation) StatusState.ON else StatusState.OFF),
                     StatusWord("LOCK", if (headerLock.active) StatusState.ON else StatusState.OFF)
                 )
-                // The display clock ticks on the minute; it used to change only when a tab or list changed.
                 val headerClock by produceState(initialValue = headerClockText()) {
                     while (true) {
                         delay(60_000L - KistClock.millis() % 60_000L)
                         value = headerClockText()
                     }
                 }
-                if (headerStyle == HeaderStyle.PANEL) {
-                    val searching = activeTab == KistTab.VAULT && vaultSearchQuery.isNotBlank()
-                    InstrumentPanel(
-                        modeIndex = activeTab.ordinal,
-                        modeColor = activeTab.color(),
-                        counterLabel = when {
-                            searching -> "HITS"
-                            activeTab == KistTab.ASK -> "ASKED"
-                            else -> "MEM"
-                        },
-                        counter = when {
-                            searching -> vaultResult.records.size
-                            activeTab == KistTab.ASK -> askResults.size
-                            else -> vaultStats.memoryCount
-                        },
-                        counterColor = if (searching) colors.find else colors.displayInk,
-                        clock = headerClock,
-                        ticker = ticker,
-                        statuses = statuses,
-                        busy = busy,
-                        busyLabel = busyLabel,
-                        onOpenEngine = { showEngineSheet = true },
-                        onToggleStyle = toggleHeader,
-                        modifier = Modifier.background(colors.display)
-                    )
-                } else {
-                    InstrumentDisplay(
-                        modeColor = activeTab.color(),
-                        ticker = ticker,
-                        counter = vaultStats.memoryCount,
-                        statuses = statuses,
-                        busy = busy,
-                        busyLabel = busyLabel,
-                        onOpenEngine = { showEngineSheet = true },
-                        onToggleStyle = toggleHeader,
-                        modifier = headerModifier
-                    )
-                }
+                val searching = activeTab == KistTab.VAULT && vaultSearchQuery.isNotBlank()
+                Op1UnibodyHeader(
+                    modeIndex = activeTab.ordinal,
+                    modeColor = activeTab.color(),
+                    counterLabel = when {
+                        searching -> "HITS"
+                        activeTab == KistTab.ASK -> "ASKED"
+                        else -> "MEM"
+                    },
+                    counter = when {
+                        searching -> vaultResult.records.size
+                        activeTab == KistTab.ASK -> askResults.size
+                        else -> vaultStats.memoryCount
+                    },
+                    counterColor = if (searching) colors.find else colors.displayInk,
+                    clock = headerClock,
+                    dateStamp = KistClock.today().toString(),
+                    ticker = ticker,
+                    statuses = statuses,
+                    busy = busy,
+                    busyLabel = busyLabel,
+                    engineReady = aiInstalled || ocrInstalled,
+                    compact = headerStyle == HeaderStyle.STRIP,
+                    onOpenEngine = { showEngineSheet = true },
+                    onToggleStyle = toggleHeader,
+                    scrollProgress = { if (activeTab == KistTab.STREAM) streamScrollProgress.value else 0f }
+                )
               Box(Modifier.weight(1f)) {
                 when (activeTab) {
                     KistTab.STREAM -> ReadState(draftTextState) { draftText ->
@@ -676,6 +751,9 @@ fun KistApp(
                         resolveMediaFile = container::mediaFileFor,
                         quickCapture = quickCapture,
                         onConsumeQuickCapture = onConsumeQuickCapture,
+                        memoryCount = vaultStats.memoryCount,
+                        onScrollProgressChange = { streamScrollProgress.value = it },
+                        scrollToTopSignal = streamScrollToTopSignal,
                         reindexCount = if (reindexBannerDismissed) 0 else vaultStats.undetectedMediaCount,
                         isReindexing = isReindexing && !reindexBannerDismissed,
                         onReindex = ::startReindex,
@@ -707,6 +785,7 @@ fun KistApp(
                         onSelectKnownPlace = { vaultKnownPlaceId = it },
                         searchMode = vaultSearchMode,
                         onSearchModeChange = { vaultSearchMode = it },
+                        isSearchInProgress = isVaultSearching,
                         onSelectFilter = { vaultFilter = it },
                         onCreateSpace = { name, description, colorHex ->
                             scope.launch {
@@ -731,8 +810,13 @@ fun KistApp(
                         onOpenMedia = ::openMedia,
                         onOpenEngine = { showEngineSheet = true },
                         resolveMediaFile = container::mediaFileFor,
+                        onScrollProgressChange = { vaultScrollProgress.value = it },
+                        scrollToTopSignal = vaultScrollToTopSignal,
                         isMapView = vaultMapView,
-                        onToggleMapView = { vaultMapView = !vaultMapView },
+                        onToggleMapView = {
+                            if (vaultMapView) vaultMapFocusId = null
+                            vaultMapView = !vaultMapView
+                        },
                         mapPane = { paneModifier ->
                             val offline by container.offlineAreas.state.collectAsStateWithLifecycle()
                             val paletteColors = LocalKistColors.current
@@ -752,6 +836,7 @@ fun KistApp(
                                 controller = vaultMapController,
                                 focusMemoryId = vaultMapFocusId,
                                 onFocusConsumed = { vaultMapFocusId = null },
+                                userLocation = vaultUserLocation,
                                 canSaveArea = mapSettings.onlineTiles,
                                 saveProgress = offline.progress,
                                 onSaveArea = {
@@ -837,11 +922,29 @@ fun KistApp(
                             }
                         },
                         loadSourceRecords = { ids -> container.repository.getRecordsByIds(ids) },
-                        resolveMediaFile = container::mediaFileFor
+                        resolveMediaFile = container::mediaFileFor,
+                        onScrollProgressChange = { askScrollProgress.value = it }
                     )
                 }
               }
+              if (!keyboardVisible) {
+                  Keybed(
+                      activeTab = activeTab,
+                      onSelect = ::navigateToTab
+                  )
               }
+              }
+              Op1UnibodySideRail(
+                  accentColor = activeTab.color(),
+                  scrollProgress = {
+                      when (activeTab) {
+                          KistTab.STREAM -> streamScrollProgress.value
+                          KistTab.VAULT -> vaultScrollProgress.value
+                          KistTab.ASK -> askScrollProgress.value
+                      }
+                  },
+                  busy = busy
+              )
             }
         }
     }
@@ -943,6 +1046,8 @@ fun KistApp(
                 headerStyle = style
                 uiPrefs.edit().putString(KEY_HEADER_STYLE, style.name).apply()
             },
+            themeMode = container.themeMode.collectAsState().value,
+            onSelectThemeMode = container::setThemeMode,
             onDismiss = { showEngineSheet = false },
             securitySection = {
                 val lockState by container.appLock.state.collectAsState()
@@ -1069,7 +1174,7 @@ fun KistApp(
                 vaultKnownPlaceId = null
                 vaultMapFocusId = shown.raw.id
                 vaultMapView = true
-                activeTab = KistTab.VAULT
+                navigateToTab(KistTab.VAULT)
             }
         )
     }
