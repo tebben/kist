@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.components
 
+import java.time.LocalDate
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.heightIn
 import android.content.ClipData
@@ -99,7 +100,6 @@ private fun SheetLid(line: Color) {
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(line))
-        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -185,16 +185,18 @@ fun MemoryInspectorSheet(
     ) {
         Column(Modifier.fillMaxWidth().then(if (lightTheme) Modifier.sheetEdge(edge) else Modifier)) {
             SheetLid(edge)
+            // The readout spans the sheet and stays put while the memory scrolls under it.
+            InspectorHeader(record)
+            HorizontalDivider(thickness = 1.dp, color = colors.border)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
+                    .padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                InspectorHeader(record)
                 if (mediaFile != null && record.raw.kind != MemoryKind.FILE) {
                     val fitHero = record.mediaType in FIT_HERO_TYPES
                     Box {
@@ -639,47 +641,69 @@ private fun InspectorActionBar(
     }
 }
 
-/** Big slot number, type, capture stamp and Space: the memory's "patch" header. */
+/**
+ * The memory's readout: an LCD band across the sheet, like the app header, pinned above the scrolling content. Segment slot number with ghost digits, capture time
+ * and date in segments on the right, then one line with the type, the weekday and the Space.
+ */
 @Composable
 private fun InspectorHeader(record: MemoryRecord) {
     val colors = LocalKistColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    val number = record.raw.code.substringAfterLast('·')
+    val type = listOfNotNull(
+        record.mediaType?.label ?: if (record.raw.kind == MemoryKind.FILE) "DOCUMENT" else "NOTE",
+        record.raw.mediaExtension?.uppercase()
+    ).joinToString(" · ")
+    val weekday = inspectorWeekday(record.raw.capturedDate)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.display)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column {
-            Text(text = "MEM", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-            val number = record.raw.code.substringAfterLast('·')
-            Text(
-                text = number,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = if (number.length <= 3) 40.sp else 32.sp,
-                    lineHeight = 40.sp,
-                    letterSpacing = (-1.5).sp
-                ),
-                color = colors.ink
-            )
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(text = "MEM", style = MaterialTheme.typography.labelSmall, color = colors.displayMuted)
+                SegmentText(text = number.padStart(4), lit = colors.displayInk, height = 30.dp, ghost = LcdGhost)
+            }
+            Spacer(Modifier.weight(1f))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                SegmentText(text = record.raw.capturedTime, lit = colors.displayInk, height = 14.dp)
+                SegmentText(text = record.raw.capturedDate, lit = colors.displayMuted, height = 10.dp)
+            }
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        HorizontalDivider(thickness = 1.dp, color = colors.displayDim)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = listOfNotNull(
-                    record.mediaType?.label ?: if (record.raw.kind == MemoryKind.FILE) "DOCUMENT" else "NOTE",
-                    record.raw.mediaExtension?.uppercase()
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.ink,
+                text = type,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.displayInk,
                 fontWeight = FontWeight.Bold
             )
+            if (weekday != null) {
+                Text(text = weekday, style = MaterialTheme.typography.labelSmall, color = colors.displayMuted)
+            }
+            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(Color(record.space.colorHex))
+            )
             Text(
-                text = "${record.raw.capturedDate}  ${record.raw.capturedTime}",
+                text = record.space.code,
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.muted
+                color = colors.displayInk,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
             )
         }
-        SpaceInlineMarker(record.space)
     }
 }
+
+/** `2026-11-27` -> `FRI`; `null` when the stored date does not parse. */
+internal fun inspectorWeekday(isoDate: String): String? =
+    runCatching { LocalDate.parse(isoDate).dayOfWeek.name.take(3) }.getOrNull()
 
 /**
  * Spec-sheet section: numbered mono header on a hairline (like a TE manual), contents as key/value rows.
