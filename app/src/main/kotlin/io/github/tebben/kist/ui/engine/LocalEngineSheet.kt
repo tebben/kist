@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -52,11 +53,25 @@ import io.github.tebben.kist.ui.components.FieldNote
 import io.github.tebben.kist.ui.components.ActivityMeter
 import io.github.tebben.kist.ui.components.CloseGlyph
 import io.github.tebben.kist.ui.components.DotMatrixText
+import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.ui.components.HeaderStyle
 import io.github.tebben.kist.ui.components.KeyCap
 import io.github.tebben.kist.ui.components.Led
+import androidx.compose.ui.graphics.luminance
+import io.github.tebben.kist.ui.components.op1TopCatchlight
+import io.github.tebben.kist.ui.components.Op1CircleKey
+import io.github.tebben.kist.ui.components.Op1OledModeGlyph
+import io.github.tebben.kist.ui.components.Op1SeamWidth
+import io.github.tebben.kist.ui.components.Op1TileCorner
+import io.github.tebben.kist.ui.components.Op1UnibodySideRail
+import io.github.tebben.kist.ui.components.op1MicroGrain
+import io.github.tebben.kist.ui.components.op1OledGlass
+import io.github.tebben.kist.ui.components.op1Palette
+import io.github.tebben.kist.ui.components.op1RecessedBezel
+import io.github.tebben.kist.ui.components.rememberKistHaptics
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
+import io.github.tebben.kist.ui.theme.ThemeMode
 
 /**
  * Full-height hardware & FOSS model sheet opened from the top-bar status pill.
@@ -86,6 +101,8 @@ fun LocalEngineSheet(
     onDismiss: () -> Unit,
     headerStyle: HeaderStyle = HeaderStyle.STRIP,
     onSelectHeaderStyle: (HeaderStyle) -> Unit = {},
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
     securitySection: (@Composable () -> Unit)? = null,
     /** Places (ADR 0013); like [securitySection] the caller draws its own numbered header. */
     placesSection: (@Composable () -> Unit)? = null,
@@ -130,31 +147,61 @@ fun LocalEngineSheet(
     val visionModels = models.filter { it.role == ModelRole.LLM_VISION }
     val ocrModels = models.filter { it.role == ModelRole.OCR }
 
+    val palette = op1Palette()
+    val engineBusy = models.any { it.status == ModelStatus.DOWNLOADING }
+    val engineHasRam = models.any { it.status == ModelStatus.ACTIVE }
+    val engineAccent = when {
+        engineBusy -> colors.signal
+        engineHasRam -> colors.ledGreen
+        else -> colors.signal
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
-        // Edge-to-edge so the canvas runs under the status bar instead of leaving a scrim strip at the top.
+        // Edge-to-edge so the anodized unibody runs under the status bar cleanly.
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
-            Column(
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.chassis)
+                .op1MicroGrain(0.048f, coarse = true)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
+                    .padding(start = 7.dp, end = 5.dp, top = 4.dp, bottom = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                EngineDisplay(
-                    models = models,
-                    installedModelsBytes = installedModelsBytes,
-                    onDismiss = onDismiss,
-                    modifier = Modifier.padding(horizontal = KistSpacing.screenPad, vertical = 10.dp)
-                )
-
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(start = KistSpacing.screenPad, end = KistSpacing.screenPad, top = 4.dp, bottom = 24.dp),
+                        .fillMaxSize()
+                        .op1RecessedBezel(palette, cornerRadius = 6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(palette.seam)
+                        .padding(Op1SeamWidth),
+                    verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
                 ) {
+                    EngineDisplay(
+                        models = models,
+                        installedModelsBytes = installedModelsBytes,
+                        onDismiss = onDismiss
+                    )
+
+                    val isLightTile = palette.tileFlat.luminance() > 0.5f
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Op1TileCorner))
+                            .background(palette.tileFlat)
+                            .op1TopCatchlight(isLightTile)
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 24.dp),
+                    ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -177,9 +224,12 @@ fun LocalEngineSheet(
                         number = "01",
                         title = "DISPLAY",
                         led = colors.signal,
-                        value = if (headerStyle == HeaderStyle.STRIP) "STRIP" else "BIG DISPLAY"
+                        value = "${if (headerStyle == HeaderStyle.STRIP) "STRIP" else "BIG"} · ${themeMode.label}"
                     ) {
-                        HeaderStyleSwitch(headerStyle, onSelectHeaderStyle)
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            HeaderStyleSwitch(headerStyle, onSelectHeaderStyle)
+                            ThemeModeSwitch(themeMode, onSelectThemeMode)
+                        }
                     }
 
                     ModelTaskGroup(
@@ -365,15 +415,20 @@ fun LocalEngineSheet(
                         }
                     }
                     }
+                    }
                 }
+                Op1UnibodySideRail(
+                    accentColor = engineAccent,
+                    busy = engineBusy
+                )
             }
         }
     }
 }
 
 /**
- * K.01 display bar for the engine sheet: dot-matrix ENGINE in the engine LED colour, live readouts
- * (models in RAM, installed, on disk) and a close key.
+ * Unibody OP-1 engine header: flush inlaid pitch-black OLED glass (`ENGINE` dot-matrix + status LED +
+ * live stats ticker + bottom-right 3×3 matrix) paired with a circular OP-1 `×` key in the exact `ENG` slot.
  */
 @Composable
 private fun EngineDisplay(
@@ -383,7 +438,8 @@ private fun EngineDisplay(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    val shape = RoundedCornerShape(8.dp)
+    val palette = op1Palette()
+    val oledShape = RoundedCornerShape(topStart = 4.dp, topEnd = Op1TileCorner, bottomStart = Op1TileCorner, bottomEnd = Op1TileCorner)
     val inRam = models.count { it.status == ModelStatus.ACTIVE }
     val installed = models.count { it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE }
     val busy = models.any { it.status == ModelStatus.DOWNLOADING }
@@ -394,49 +450,65 @@ private fun EngineDisplay(
     }
     Row(
         modifier = modifier.fillMaxWidth().height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(Op1SeamWidth)
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
-                .clip(shape)
+                .clip(oledShape)
                 .background(colors.display)
-                .border(1.dp, colors.border, shape)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .op1OledGlass()
+                .border(1.dp, palette.oledRim, oledShape)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 DotMatrixText(
                     text = "ENGINE",
                     lit = if (busy || inRam > 0) led else colors.displayInk,
                     unlit = colors.displayDim,
-                    pitch = 3.dp
+                    pitch = 2.6.dp
                 )
                 Spacer(Modifier.weight(1f))
                 Led(color = led, blinking = busy)
                 Text(
                     text = if (busy) "FETCHING" else if (inRam > 0) "READY" else "FALLBACK",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
                     color = colors.displayMuted,
                     fontWeight = FontWeight.SemiBold
                 )
             }
-            Text(
-                text = "RAM $inRam · INST $installed · DISK ${EuropeanFormat.formatBytes(installedModelsBytes)} · OFFLINE",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.displayInk,
-                maxLines = 1
-            )
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.displayDim))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(Modifier.width(2.dp).height(9.dp).clip(RoundedCornerShape(1.dp)).background(if (busy || inRam > 0) led else colors.signal))
+                Text(
+                    text = "RAM $inRam · INST $installed · DISK ${EuropeanFormat.formatBytes(installedModelsBytes)} · OFFLINE",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = colors.displayInk,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                Op1OledModeGlyph(
+                    modeIndex = 1,
+                    accentColor = if (busy || inRam > 0) led else colors.signal,
+                    busy = busy,
+                    size = 13.dp
+                )
+            }
         }
-        KeyCap(
-            color = colors.ink,
-            armed = false,
+        Op1CircleKey(
             onClick = onDismiss,
-            modifier = Modifier.width(52.dp).fillMaxHeight(),
-            showLed = false
+            description = "Close Local Engine",
+            diameter = 38.dp,
+            cornerShape = RoundedCornerShape(topStart = Op1TileCorner, topEnd = 4.dp, bottomStart = Op1TileCorner, bottomEnd = Op1TileCorner),
+            modifier = Modifier.width(54.dp).fillMaxHeight()
         ) { ink ->
             CloseGlyph(color = ink, size = 14.dp)
         }
@@ -471,13 +543,56 @@ private fun MetricRow(label: String, value: String, highlight: Boolean = false) 
 @Composable
 private fun HeaderStyleSwitch(style: HeaderStyle, onSelect: (HeaderStyle) -> Unit) {
     val colors = LocalKistColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val haptics = rememberKistHaptics()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "HEADER READOUT",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.muted
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(HeaderStyle.PANEL to "panel", HeaderStyle.STRIP to "strip").forEach { (value, label) ->
                 KeyCap(
                     color = colors.signal,
                     armed = style == value,
-                    onClick = { onSelect(value) },
+                    onClick = {
+                        haptics.tick()
+                        onSelect(value)
+                    },
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    showLed = false
+                ) { ink ->
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+/** Finish override: follow Android system setting, or force OP-1 Field Light / Anodized Dark. */
+@Composable
+private fun ThemeModeSwitch(mode: ThemeMode, onSelect: (ThemeMode) -> Unit) {
+    val colors = LocalKistColors.current
+    val haptics = rememberKistHaptics()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "CHASSIS FINISH",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.muted
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                ThemeMode.SYSTEM to "system",
+                ThemeMode.LIGHT to "light",
+                ThemeMode.DARK to "dark"
+            ).forEach { (value, label) ->
+                KeyCap(
+                    color = colors.signal,
+                    armed = mode == value,
+                    onClick = {
+                        haptics.tick()
+                        onSelect(value)
+                    },
                     modifier = Modifier.weight(1f).height(42.dp),
                     showLed = false
                 ) { ink ->

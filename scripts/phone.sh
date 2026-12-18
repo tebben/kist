@@ -33,7 +33,15 @@ case "$cmd" in
         [[ "$answer" =~ ^[Yy]$ ]] || die "Cancelled."
         adb uninstall "$package"
         ;;
+    seed-demo)
+        [[ "$build" == debug ]] || die "seed-demo is strictly for Kist Dev (debug) — refusing to touch release Kist."
+        adb shell am broadcast -a "$DEBUG_PACKAGE.SEED_DEMO" -n "$DEBUG_PACKAGE/$DEBUG_PACKAGE.DebugDemoReceiver" >/dev/null
+        sleep 1.2
+        adb shell am force-stop "$DEBUG_PACKAGE"
+        "$0" launch debug
+        echo "Seeded Kist Dev with the realistic demo dataset."
+        ;;
     *)
-        die "Usage: scripts/phone.sh devices | launch | logs | info | uninstall [debug|release]"
+        die "Usage: scripts/phone.sh devices | launch | logs | info | uninstall | seed-demo [debug|release]"
         ;;
 esac

@@ -209,6 +209,21 @@ class MemoryInspectorSheetTest {
         assertEquals("Sunset at the pier", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
     }
 
+    @Test
+    fun `dedupeSummaryEcho drops repeated AI summary clause while preserving distinct facts`() {
+        val echoed =
+            "Een close-up toont een onderdeel van een fietswiel met een tandwiel en een band. · " +
+                "De foto toont een close-up van een fietswiel met een tandwiel en een band."
+        assertEquals(
+            "Een close-up toont een onderdeel van een fietswiel met een tandwiel en een band.",
+            dedupeSummaryEcho(echoed)
+        )
+        assertEquals(
+            "Albert Heijn · € 23,47 · 2026-12-16",
+            dedupeSummaryEcho("Albert Heijn · € 23,47 · 2026-12-16")
+        )
+    }
+
     private fun record(
         id: Long,
         kind: MemoryKind,

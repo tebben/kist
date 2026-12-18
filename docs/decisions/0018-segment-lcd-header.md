@@ -1,7 +1,7 @@
 # ADR 0018 — Segment LCD Header
 
 - **Date:** 2026-12-17
-- **Status:** Accepted
+- **Status:** Superseded by [ADR 0019](0019-unibody-op1-instrument-deck.md) (2026-12-18) — seven-segment digits and the borderless full-bleed black band were replaced by the inlaid `5×7` dot-matrix OLED glass window, bottom-right `3×3` Memory Matrix, and circular `ENG` key inside the unibody seam grid. Status words (`AI OCR GPS LOCK`), strip/panel toggle, and ticker/meter remain.
 
 ## Context
 

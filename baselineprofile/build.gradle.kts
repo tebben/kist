@@ -33,6 +33,18 @@ baselineProfile {
     useConnectedDevices = true
 }
 
+androidComponents {
+    onVariants { v ->
+        val artifactsLoader = v.artifacts.getBuiltArtifactsLoader()
+        v.instrumentationRunnerArguments.put(
+            "targetAppId",
+            v.testedApks.map {
+                artifactsLoader.load(it)?.applicationId ?: "io.github.tebben.kist.benchmark"
+            }
+        )
+    }
+}
+
 dependencies {
     implementation(libs.androidx.test.ext.junit)
     implementation(libs.androidx.test.runner)

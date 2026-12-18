@@ -125,20 +125,27 @@ fun DotMatrixText(
     unlit: Color,
     modifier: Modifier = Modifier,
     pitch: Dp = 3.dp,
-    accentLastDot: Color? = null
+    accentLastDot: Color? = null,
+    dimLeadingZeros: Boolean = false
 ) {
-    val glyphs = text.uppercase().map { DOT_FONT[it] ?: DOT_FONT.getValue(' ') }
+    val upper = text.uppercase()
+    val glyphs = upper.map { DOT_FONT[it] ?: DOT_FONT.getValue(' ') }
+    val firstSignificant = if (dimLeadingZeros) {
+        upper.indexOfFirst { it != '0' && it != ' ' }.let { if (it < 0) upper.lastIndex else it }
+    } else 0
     val columns = (glyphs.size * 6 - 1).coerceAtLeast(1)
     Canvas(modifier = modifier.size(width = pitch * columns, height = pitch * 7)) {
         val p = pitch.toPx()
         val r = p * 0.36f
         glyphs.forEachIndexed { g, rows ->
+            val dimmed = dimLeadingZeros && g < firstSignificant
             for (y in 0 until 7) {
                 for (x in 0 until 5) {
                     val on = rows[y][x] == '#'
                     val isLast = accentLastDot != null && g == glyphs.lastIndex && y == 6 && x == 4
                     val c = when {
-                        isLast -> accentLastDot!!
+                        isLast -> accentLastDot
+                        on && dimmed -> lit.copy(alpha = 0.22f)
                         on -> lit
                         else -> unlit
                     }
@@ -394,6 +401,7 @@ fun InstrumentDisplay(
     onToggleStyle: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
+    val haptics = rememberKistHaptics()
     val shape = RoundedCornerShape(8.dp)
     Row(
         modifier = modifier
@@ -410,7 +418,10 @@ fun InstrumentDisplay(
             text = "%03d".format(counter),
             lit = if (busy) colors.signal else colors.displayInk,
             height = 18.dp,
-            modifier = Modifier.clickable(onClick = onToggleStyle)
+            modifier = Modifier.clickable {
+                haptics.tick()
+                onToggleStyle()
+            }
         )
         Box(Modifier.width(1.dp).height(18.dp).background(colors.displayDim))
         Row(
@@ -424,7 +435,10 @@ fun InstrumentDisplay(
             words = statuses,
             modifier = Modifier
                 .clip(RoundedCornerShape(5.dp))
-                .clickable(onClick = onOpenEngine)
+                .clickable {
+                    haptics.keyPress()
+                    onOpenEngine()
+                }
                 .padding(start = 4.dp, end = 7.dp, top = 10.dp, bottom = 10.dp)
         )
     }
@@ -455,6 +469,7 @@ fun InstrumentPanel(
     onToggleStyle: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
+    val haptics = rememberKistHaptics()
     // Full bleed (ADR 0018): the display is a black band from edge to edge between two hairlines.
     // It starts under the status bar, which keeps the app background so the system icons stay apart.
     Column(
@@ -470,7 +485,10 @@ fun InstrumentPanel(
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(
-                modifier = Modifier.clickable(onClick = onToggleStyle),
+                modifier = Modifier.clickable {
+                    haptics.tick()
+                    onToggleStyle()
+                },
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
@@ -492,7 +510,10 @@ fun InstrumentPanel(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .clickable(onClick = onOpenEngine),
+                        .clickable {
+                            haptics.keyPress()
+                            onOpenEngine()
+                        },
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     StatusWords(
@@ -536,6 +557,7 @@ fun KeyCap(
     content: @Composable RowScope.(ink: Color) -> Unit
 ) {
     val colors = LocalKistColors.current
+    val haptics = rememberKistHaptics()
     val shape = RoundedCornerShape(8.dp)
     val fill by animateColorAsState(if (armed) color else colors.card, label = "key-fill")
     val ink = if (armed) colors.onKey else if (enabled) colors.ink else colors.muted
@@ -544,7 +566,10 @@ fun KeyCap(
             .clip(shape)
             .background(fill)
             .border(1.dp, if (armed) color else colors.border, shape)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled) {
+                haptics.keyPress()
+                onClick()
+            }
     ) {
         if (number != null) {
             Text(
@@ -622,12 +647,16 @@ fun SlideSwitch(
     name: String? = null
 ) {
     val colors = LocalKistColors.current
+    val haptics = rememberKistHaptics()
     val enabled = on || canTurnOn
     val knobX by animateDpAsState(targetValue = if (on) 30.dp else 0.dp, label = "knob")
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
-            .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .toggleable(value = on, enabled = enabled, role = Role.Switch) { next ->
+                haptics.toggle(next)
+                onChange(next)
+            }
             .semantics { if (name != null) contentDescription = name }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

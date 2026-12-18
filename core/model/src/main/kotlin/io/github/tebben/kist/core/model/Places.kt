@@ -111,19 +111,24 @@ object GeoMath {
         latitude in -90.0..90.0 && longitude in -180.0..180.0 && !(latitude == 0.0 && longitude == 0.0) &&
             !latitude.isNaN() && !longitude.isNaN()
 
-    /** `51,0543° N, 3,7174° E`: four decimals (about 11 m), decimal comma. */
+    /** `3,7174° E, 51,0543° N`: longitude first (`lon, lat`), four decimals (~11 m), decimal comma. */
     fun formatCoordinates(latitude: Double, longitude: Double): String {
-        val latHem = if (latitude >= 0) "N" else "S"
         val lonHem = if (longitude >= 0) "E" else "W"
-        return "${fourDecimals(abs(latitude))}° $latHem, ${fourDecimals(abs(longitude))}° $lonHem"
+        val latHem = if (latitude >= 0) "N" else "S"
+        return "${fourDecimals(abs(longitude))}° $lonHem, ${fourDecimals(abs(latitude))}° $latHem"
     }
 
-    private val COORDINATE_LABEL = Regex("""^\s*(\d+(?:[.,]\d+)?)°\s*([NS])\s*,\s*(\d+(?:[.,]\d+)?)°\s*([EW])\s*$""")
+    private val LON_LAT_LABEL = Regex("""^\s*(\d+(?:[.,]\d+)?)°\s*([EW])\s*,\s*(\d+(?:[.,]\d+)?)°\s*([NS])\s*$""")
+    private val LEGACY_LAT_LON_LABEL = Regex("""^\s*(\d+(?:[.,]\d+)?)°\s*([NS])\s*,\s*(\d+(?:[.,]\d+)?)°\s*([EW])\s*$""")
 
-    /** Parses [formatCoordinates] output (the legacy `raw_memories.exif_location` text) back to numbers. */
+    /** Parses [formatCoordinates] (`lon, lat`) as well as legacy `lat, lon` strings back to `(latitude, longitude)`. */
     fun parseCoordinates(label: String?): Pair<Double, Double>? {
-        val match = COORDINATE_LABEL.matchEntire(label ?: return null) ?: return null
-        val (latText, latHem, lonText, lonHem) = match.destructured
+        val raw = label ?: return null
+        val (latText, latHem, lonText, lonHem) = LON_LAT_LABEL.matchEntire(raw)?.destructured?.let { (lo, loH, la, laH) ->
+            listOf(la, laH, lo, loH)
+        } ?: LEGACY_LAT_LON_LABEL.matchEntire(raw)?.destructured?.let { (la, laH, lo, loH) ->
+            listOf(la, laH, lo, loH)
+        } ?: return null
         val lat = latText.replace(',', '.').toDoubleOrNull() ?: return null
         val lon = lonText.replace(',', '.').toDoubleOrNull() ?: return null
         val signedLat = if (latHem == "S") -lat else lat

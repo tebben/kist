@@ -178,7 +178,7 @@ class KeyboardDismissTest {
         composeRule.onNode(hasSetTextAction()).performTextInput("Cabin wifi is otter-42")
         composeRule.onNode(hasSetTextAction()).assertIsFocused()
 
-        composeRule.onNodeWithText("save").performClick()
+        composeRule.onNodeWithContentDescription("Save memory").performClick()
         composeRule.waitForIdle()
 
         assertEquals("Cabin wifi is otter-42", submittedText)
@@ -759,19 +759,26 @@ class KeyboardDismissTest {
         composeRule.mainClock.advanceTimeBy(500)
         composeRule.waitForIdle()
 
-        // Focus Stream composer; tapping the already active Stream tab keeps focus.
+        // Focus Stream composer; tapping outside it (e.g. on the active Stream tab) clears focus once.
         composeRule.onNode(hasSetTextAction()).performClick()
         composeRule.onNode(hasSetTextAction()).assertIsFocused()
-        composeRule.onNodeWithText("Stream").performClick()
+        composeRule.onNodeWithContentDescription("Stream").performClick()
         composeRule.waitForIdle()
-        composeRule.onNode(hasSetTextAction()).assertIsFocused()
-        assertEquals(0, keyboard.hideCount)
+        composeRule.onNode(hasSetTextAction()).assertIsNotFocused()
+        assertEquals(1, keyboard.hideCount)
 
-        // Switching to Vault dismisses Stream's composer focus & keyboard.
-        composeRule.onNodeWithText("Vault").performClick()
-        composeRule.mainClock.advanceTimeBy(500)
+        // Tapping outside again while already unfocused does not spam keyboard hide().
+        composeRule.onNodeWithContentDescription("Stream").performClick()
         composeRule.waitForIdle()
         assertEquals(1, keyboard.hideCount)
+
+        // Focus Stream composer again, then switch to Vault: dismisses once without double-hiding.
+        composeRule.onNode(hasSetTextAction()).performClick()
+        composeRule.onNode(hasSetTextAction()).assertIsFocused()
+        composeRule.onNodeWithContentDescription("Vault").performClick()
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.waitForIdle()
+        assertEquals(2, keyboard.hideCount)
         composeRule.onNode(hasSetTextAction()).assertIsNotFocused()
 
         // Live typing in Vault across the 180 ms debounce keeps focus & keyboard open.
@@ -779,13 +786,13 @@ class KeyboardDismissTest {
         composeRule.mainClock.advanceTimeBy(500)
         composeRule.waitForIdle()
         composeRule.onNode(hasSetTextAction()).assertIsFocused()
-        assertEquals(1, keyboard.hideCount)
+        assertEquals(2, keyboard.hideCount)
 
-        // Switching to Ask dismisses Vault's search focus & keyboard.
-        composeRule.onNodeWithText("Ask").performClick()
+        // Switching to Ask dismisses Vault's search focus & keyboard once.
+        composeRule.onNodeWithContentDescription("Ask").performClick()
         composeRule.mainClock.advanceTimeBy(500)
         composeRule.waitForIdle()
-        assertEquals(2, keyboard.hideCount)
+        assertEquals(3, keyboard.hideCount)
         composeRule.onNode(hasSetTextAction()).assertIsNotFocused()
     }
 
@@ -808,7 +815,7 @@ class KeyboardDismissTest {
         composeRule.mainClock.advanceTimeBy(500)
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Vault").performClick()
+        composeRule.onNodeWithContentDescription("Vault").performClick()
         composeRule.mainClock.advanceTimeBy(300)
         composeRule.waitForIdle()
         val hidesBeforeQuickCapture = keyboard.hideCount

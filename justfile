@@ -39,6 +39,15 @@ build:
 deploy: build
     scripts/install.sh debug
 
+# Populate Kist Dev (debug only) with 48 realistic demo memories (tickets, receipts, PDFs, recipes, photos, places)
+[group('debug')]
+seed-demo:
+    @scripts/phone.sh seed-demo debug
+
+# Build, install Kist Dev, and seed the 48-memory demo dataset in one step
+[group('debug')]
+deploy-demo: deploy seed-demo
+
 # ── Release build ───────────────────────────────────────
 
 # Create your release signing key (once — back it up!)

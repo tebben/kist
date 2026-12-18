@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
@@ -43,13 +42,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.luminance
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -65,11 +65,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import io.github.tebben.kist.core.model.AskResult
 import io.github.tebben.kist.core.model.SourceCitation
 import io.github.tebben.kist.core.model.Space
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.ui.components.KistMarkTile
 import io.github.tebben.kist.ui.components.LocalMemoryThumbnail
+import io.github.tebben.kist.ui.components.Op1CircleKey
+import io.github.tebben.kist.ui.components.Op1OledTextField
+import io.github.tebben.kist.ui.components.Op1OledTile
+import io.github.tebben.kist.ui.components.Op1PillKey
+import io.github.tebben.kist.ui.components.Op1SeamWidth
+import io.github.tebben.kist.ui.components.Op1TileCorner
+import io.github.tebben.kist.ui.components.ScrollDetentEffect
 import io.github.tebben.kist.ui.components.SendArrowGlyph
 import io.github.tebben.kist.ui.components.SpaceInlineMarker
+import io.github.tebben.kist.ui.components.op1Palette
+import io.github.tebben.kist.ui.components.op1ReelBackground
+import io.github.tebben.kist.ui.components.op1TopCatchlight
+import io.github.tebben.kist.ui.components.registerComposerTouchZone
 import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
+import io.github.tebben.kist.ui.components.rememberKistHaptics
 import io.github.tebben.kist.ui.components.rememberScrollToDismissConnection
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
@@ -105,16 +121,33 @@ fun AskScreen(
     /** Saves answer number `index` (0-based) as a normal memory. */
     onSaveAnswer: (Int) -> Unit = {},
     /** Full memories for the sources drawer, so they render as the same slots as Stream and Vault. */
-    loadSourceRecords: suspend (List<Long>) -> List<MemoryRecord> = { emptyList() }
+    loadSourceRecords: suspend (List<Long>) -> List<MemoryRecord> = { emptyList() },
+    /** Reports 0..1 scroll progress so the right aluminum tape rail playhead tracks Ask scrolling live. */
+    onScrollProgressChange: (Float) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val listState = rememberLazyListState()
+    ScrollDetentEffect(listState)
     val dismissKeyboard = rememberKeyboardDismiss()
     var isComposerFocused by remember { mutableStateOf(false) }
     val scrollDismissConnection = rememberScrollToDismissConnection(
         isInputFocused = { isComposerFocused },
         onDismiss = dismissKeyboard
     )
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            val visibleCount = info.visibleItemsInfo.size
+            val maxFirst = (total - visibleCount).coerceAtLeast(1)
+            val firstSize = info.visibleItemsInfo.firstOrNull()?.size?.coerceAtLeast(1) ?: 1
+            val exactFirst = listState.firstVisibleItemIndex +
+                (listState.firstVisibleItemScrollOffset.toFloat() / firstSize).coerceIn(0f, 1f)
+            if (total <= visibleCount) 0f else (exactFirst / maxFirst).coerceIn(0f, 1f)
+        }
+            .distinctUntilChanged()
+            .collect(onScrollProgressChange)
+    }
     val pendingQuestion = pendingAsk?.question
     LaunchedEffect(answers.size, pendingQuestion) {
         // One item per exchange, plus the pending exchange; follow the newest one like a chat log.
@@ -122,7 +155,11 @@ fun AskScreen(
         if (lastIndex > 0) listState.animateScrollToItem(lastIndex)
     }
 
-    Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
+    val palette = op1Palette()
+    Column(
+        modifier = modifier.fillMaxSize().background(palette.seam),
+        verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
+    ) {
         if (answers.isNotEmpty() || pendingAsk != null) {
             ConversationBar(
                 turns = answers.size + (if (pendingAsk != null) 1 else 0),
@@ -136,9 +173,11 @@ fun AskScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(2.dp))
+                .op1ReelBackground(palette)
                 .nestedScroll(scrollDismissConnection),
-            contentPadding = PaddingValues(horizontal = KistSpacing.screenPad, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             if (answers.isEmpty() && pendingAsk == null) {
                 item(key = "empty") {
@@ -209,7 +248,7 @@ fun AskScreen(
     }
 }
 
-/** Scope selector key: which Space Ask searches. Lives on the composer row, next to the send key. */
+/** Scope selector pill inside the OP-1 Ask deck. */
 @Composable
 private fun ScopeKey(
     spaces: List<Space>,
@@ -217,30 +256,28 @@ private fun ScopeKey(
     onSelectScope: (Space?) -> Unit
 ) {
     val colors = LocalKistColors.current
+    val haptics = rememberKistHaptics()
     var scopeMenuExpanded by remember { mutableStateOf(false) }
     Box {
-        Row(
-            modifier = Modifier
-                .height(46.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.card)
-                .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                .clickable { scopeMenuExpanded = true }
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (selectedScopeSpace != null) {
-                SpaceInlineMarker(selectedScopeSpace)
-            } else {
-                Text(
-                    text = "ALL",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.ink,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Text(text = "▾", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+        Op1PillKey(
+            onClick = { scopeMenuExpanded = true },
+            dotColor = selectedScopeSpace?.let { Color(it.colorHex) } ?: colors.ask,
+            dotBright = selectedScopeSpace != null,
+            height = 48.dp,
+            pillHeight = 36.dp,
+            onHaptic = { it.tick() },
+            modifier = Modifier.width(74.dp)
+        ) { ink ->
+            Text(
+                text = selectedScopeSpace?.code ?: "ALL",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                color = ink,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Text(text = "▾", style = MaterialTheme.typography.labelSmall, color = ink)
         }
         DropdownMenu(
             expanded = scopeMenuExpanded,
@@ -249,6 +286,7 @@ private fun ScopeKey(
             DropdownMenuItem(
                 text = { Text("ALL SPACES", style = MaterialTheme.typography.labelSmall) },
                 onClick = {
+                    haptics.tick()
                     scopeMenuExpanded = false
                     onSelectScope(null)
                 }
@@ -257,6 +295,7 @@ private fun ScopeKey(
                 DropdownMenuItem(
                     text = { Text("${space.code} · ${space.name}", style = MaterialTheme.typography.labelSmall) },
                     onClick = {
+                        haptics.tick()
                         scopeMenuExpanded = false
                         onSelectScope(space)
                     }
@@ -310,14 +349,17 @@ private fun Exchange(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            val palette = op1Palette()
+            val isLight = palette.tileFlat.luminance() > 0.5f
             // A finished reply names its model in the footer; only a reply in progress gets a label.
-            if (working) TurnLabel(text = "KIST · $replyLabel", led = colors.signal, blinking = true)
+            if (working) TurnLabel(text = "KIST · $replyLabel", led = colors.ask, blinking = true)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.card)
-                    .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(Op1TileCorner))
+                    .background(palette.tileFlat)
+                    .op1TopCatchlight(isLight)
+                    .border(1.dp, palette.seam.copy(alpha = if (isLight) 0.25f else 0.85f), RoundedCornerShape(Op1TileCorner))
             ) {
                 reply()
             }
@@ -669,12 +711,15 @@ private fun EvidenceRow(
 @Composable
 private fun EmptyTranscript(onPickSuggestion: (String) -> Unit) {
     val colors = LocalKistColors.current
+    val palette = op1Palette()
+    val isLight = palette.tileFlat.luminance() > 0.5f
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.card)
-            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(Op1TileCorner))
+            .background(palette.tileFlat)
+            .op1TopCatchlight(isLight)
+            .border(1.dp, palette.seam.copy(alpha = if (isLight) 0.25f else 0.85f), RoundedCornerShape(Op1TileCorner))
     ) {
         Column(
             modifier = Modifier.padding(horizontal = KistSpacing.cardPadH, vertical = 14.dp),
@@ -721,7 +766,7 @@ private fun EmptyTranscript(onPickSuggestion: (String) -> Unit) {
     }
 }
 
-/** Bottom input bar: `›` prompt glyph, multi-line field, square orange send key. No microphone. */
+/** OP-1 Field Neumorphic Ask composer: scope pill, flush OLED question window, circular send key. No microphone. */
 @Composable
 private fun Composer(
     spaces: List<Space>,
@@ -736,9 +781,11 @@ private fun Composer(
     onDismissKeyboard: () -> Unit
 ) {
     val colors = LocalKistColors.current
+    val haptics = rememberKistHaptics()
     val canQuery = queryText.isNotBlank() && !isQuerying
     fun submitQuery() {
         if (!canQuery) return
+        haptics.confirm()
         val question = queryText
         onDismissKeyboard()
         onSubmitQuery(question)
@@ -746,71 +793,74 @@ private fun Composer(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.canvas)
-            .padding(horizontal = KistSpacing.screenPad, vertical = 8.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            .height(IntrinsicSize.Min)
+            .registerComposerTouchZone(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Op1SeamWidth)
     ) {
         ScopeKey(spaces, selectedScopeSpace, onSelectScope)
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 46.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.recessed)
-                .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Op1OledTile(
+            accentColor = colors.ask,
+            busy = isQuerying,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
         ) {
-            Text(
-                text = "›",
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isQuerying) colors.muted else colors.ask,
-                fontWeight = FontWeight.Bold
-            )
-            Box(modifier = Modifier.weight(1f)) {
-                if (queryText.isEmpty()) {
-                    Text(
-                        text = when {
-                            isQuerying -> "Kist is working on your question…"
-                            hasConversation -> "Ask a follow-up"
-                            else -> "Ask your archive"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.muted
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(
+                    text = "›",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isQuerying) colors.displayMuted else colors.ask,
+                    fontWeight = FontWeight.Bold
+                )
+                Box(modifier = Modifier.weight(1f)) {
+                    if (queryText.isEmpty()) {
+                        Text(
+                            text = when {
+                                isQuerying -> "Kist is working on your question…"
+                                hasConversation -> "Ask a follow-up"
+                                else -> "Ask your archive"
+                            },
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                            color = colors.displayMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Op1OledTextField(
+                        value = queryText,
+                        onValueChange = onQueryTextChange,
+                        cursorColor = colors.ask,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = colors.displayInk,
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp
+                        ),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Send
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onSend = { submitQuery() }
+                        ),
+                        maxLines = 4,
+                        onFocusChanged = onFocusChanged,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                BasicTextField(
-                    value = queryText,
-                    onValueChange = onQueryTextChange,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
-                    cursorBrush = SolidColor(colors.ask),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Send
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onSend = { submitQuery() }
-                    ),
-                    maxLines = 4,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { onFocusChanged(it.isFocused) }
-                )
             }
         }
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (canQuery) colors.ask else colors.card)
-                .border(1.dp, if (canQuery) colors.ask else colors.border, RoundedCornerShape(8.dp))
-                .semantics { contentDescription = "Send question" }
-                .clickable(enabled = canQuery, onClick = ::submitQuery),
-            contentAlignment = Alignment.Center
-        ) {
-            SendArrowGlyph(color = if (canQuery) colors.onKey else colors.muted, size = 16.dp)
+        Op1CircleKey(
+            onClick = ::submitQuery,
+            description = "Send question",
+            enabled = canQuery,
+            diameter = 34.dp,
+            onHaptic = { /* confirm haptic runs inside submitQuery */ },
+            modifier = Modifier.width(46.dp).fillMaxHeight().heightIn(min = 48.dp)
+        ) { ink ->
+            SendArrowGlyph(color = if (canQuery) colors.ask else ink, size = 15.dp)
         }
     }
 }

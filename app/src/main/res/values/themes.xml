@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="Theme.Kist" parent="android:Theme.Material.Light.NoActionBar" />
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.Kist" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- Matches Op1LightPalette.chassis (#C8C7C0) so cold starts never flash pure white. -->
+        <item name="android:windowBackground">#FFC8C7C0</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="s">#FFC8C7C0</item>
+    </style>
 
     <!-- Share Sheet quick save: transparent window; Compose draws its own scrim and bottom sheet. -->
     <style name="Theme.Kist.QuickSave" parent="android:Theme.Material.Light.NoActionBar">

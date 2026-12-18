@@ -4,7 +4,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.tebben.kist.ui.components.LocalSearchRank
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,7 +32,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -45,9 +48,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -61,17 +63,35 @@ import io.github.tebben.kist.core.model.SearchRank
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.StreamPaging
 import io.github.tebben.kist.core.model.VaultFilter
+import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.KnownPlace
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.ui.components.AskGlyph
 import io.github.tebben.kist.ui.components.CloseGlyph
 import io.github.tebben.kist.ui.components.MemoryCardView
+import io.github.tebben.kist.ui.components.Op1DayTrackBar
+import io.github.tebben.kist.ui.components.Op1OledTextField
+import io.github.tebben.kist.ui.components.Op1OledTile
+import io.github.tebben.kist.ui.components.Op1PillKey
+import io.github.tebben.kist.ui.components.Op1SeamWidth
+import io.github.tebben.kist.ui.components.Op1TileCorner
+import io.github.tebben.kist.ui.components.ScrollDetentEffect
+import io.github.tebben.kist.ui.components.op1Palette
+import io.github.tebben.kist.ui.components.op1ReelBackground
+import io.github.tebben.kist.ui.components.op1TopCatchlight
+import io.github.tebben.kist.ui.components.registerComposerTouchZone
 import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
+import io.github.tebben.kist.ui.components.rememberKistHaptics
 import io.github.tebben.kist.ui.components.rememberScrollToDismissConnection
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import java.io.File
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VaultScreen(
     memories: List<MemoryRecord>,
@@ -109,9 +129,17 @@ fun VaultScreen(
     /** LIST or MAP (ADR 0017): the map shows the same filters and search by place. */
     isMapView: Boolean = false,
     onToggleMapView: (() -> Unit)? = null,
-    mapPane: (@Composable (Modifier) -> Unit)? = null
+    mapPane: (@Composable (Modifier) -> Unit)? = null,
+    /** Reports 0..1 scroll progress so the right aluminum tape rail playhead tracks Vault scrolling live. */
+    onScrollProgressChange: (Float) -> Unit = {},
+    /** True while debounce + hybrid FTS/Vector/Photo search is actively running. */
+    isSearchInProgress: Boolean = false,
+    /** Incremented when tapping the already-active Vault tab to smoothly glide back to top. */
+    scrollToTopSignal: Int = 0
 ) {
     val colors = LocalKistColors.current
+    val haptics = rememberKistHaptics()
+    ScrollDetentEffect(listState, haptics)
     var showCreateSpaceDialog by remember { mutableStateOf(false) }
     var editingSpace by remember { mutableStateOf<Space?>(null) }
     // The dock shows two filter keys; the chips of one of them fold out above the keys while it is open.
@@ -124,7 +152,11 @@ fun VaultScreen(
         onDismiss = dismissKeyboard
     )
 
-    Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
+    val palette = op1Palette()
+    Column(
+        modifier = modifier.fillMaxSize().background(palette.seam),
+        verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
+    ) {
 
         val isSearching = searchQuery.isNotBlank()
         val leadingItems = if (memories.isNotEmpty() && searchRanks.isNotEmpty()) 1 else 0
@@ -132,27 +164,47 @@ fun VaultScreen(
         val currentLimit by rememberUpdatedState(loadedLimit)
         val currentOnLoadMore by rememberUpdatedState(onLoadMore)
         LaunchedEffect(listState, leadingItems) {
-            snapshotFlow { (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) - leadingItems }
+            snapshotFlow {
+                val info = listState.layoutInfo
+                val lastCard = (info.visibleItemsInfo.lastOrNull()?.index ?: -1) - leadingItems
+                val total = info.totalItemsCount
+                val visibleCount = info.visibleItemsInfo.size
+                val maxFirst = (total - visibleCount).coerceAtLeast(1)
+                val firstSize = info.visibleItemsInfo.firstOrNull()?.size?.coerceAtLeast(1) ?: 1
+                val exactFirst = listState.firstVisibleItemIndex +
+                    (listState.firstVisibleItemScrollOffset.toFloat() / firstSize).coerceIn(0f, 1f)
+                val progress = if (total <= visibleCount) 0f else (exactFirst / maxFirst).coerceIn(0f, 1f)
+                lastCard to progress
+            }
                 .distinctUntilChanged()
-                .collect { lastCard ->
+                .collect { (lastCard, progress) ->
+                    onScrollProgressChange(progress)
                     if (StreamPaging.shouldLoadMore(lastCard, currentMemoryCount, currentLimit)) currentOnLoadMore()
                 }
         }
+        LaunchedEffect(scrollToTopSignal) {
+            if (scrollToTopSignal > 0 && !isMapView &&
+                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+            ) {
+                listState.animateScrollToItem(0)
+            }
+        }
+        val today = KistClock.today()
+        val vaultSections = remember(memories, searchRanks.isEmpty(), today) {
+            if (searchRanks.isEmpty()) buildVaultSections(memories, today) else emptyList()
+        }
         if (isMapView && mapPane != null) {
-            mapPane(Modifier.weight(1f).fillMaxWidth())
+            mapPane(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(Op1TileCorner)))
         } else LazyColumn(
             state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(Op1TileCorner))
+                .op1ReelBackground(palette)
                 .nestedScroll(scrollDismissConnection),
-            contentPadding = PaddingValues(
-                start = KistSpacing.screenPad,
-                end = KistSpacing.screenPad,
-                top = 12.dp,
-                bottom = 14.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(KistSpacing.cardGap)
+            contentPadding = PaddingValues(0.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             // The empty state lives inside the list so the LazyColumn (and its scroll state) is never torn down.
             if (memories.isEmpty()) {
@@ -166,93 +218,114 @@ fun VaultScreen(
                     )
                 }
             } else if (searchRanks.isNotEmpty()) {
-                item(key = "ranking_header") {
+                stickyHeader(key = "ranking_header", contentType = "header") {
                     RankingHeader(hitCount = memories.size)
                 }
-            }
-            items(memories, key = { it.raw.id }, contentType = { it.raw.kind }) { record ->
-                val rank = searchRanks[record.raw.id]
-                CompositionLocalProvider(LocalSearchRank provides rank) {
-                    MemoryCardView(
-                        record = record,
-                        mediaFile = resolveMediaFile(record.raw.mediaRelPath),
-                        showTags = true,
-                        onClick = { onSelectMemory(record) },
-                        onOpenMedia = { onOpenMedia(record) }
-                    )
+                items(memories, key = { it.raw.id }, contentType = { it.raw.kind }) { record ->
+                    val rank = searchRanks[record.raw.id]
+                    CompositionLocalProvider(LocalSearchRank provides rank) {
+                        MemoryCardView(
+                            record = record,
+                            mediaFile = resolveMediaFile(record.raw.mediaRelPath),
+                            showTags = true,
+                            onClick = {
+                                haptics.tick()
+                                onSelectMemory(record)
+                            },
+                            onOpenMedia = {
+                                haptics.tick()
+                                onOpenMedia(record)
+                            }
+                        )
+                    }
+                }
+            } else {
+                vaultSections.forEach { section ->
+                    stickyHeader(key = "vhdr-${section.key}", contentType = "header") {
+                        Op1DayTrackBar(
+                            title = section.title,
+                            trailing = section.trailing,
+                            accentTrailing = section.live,
+                            accentColor = colors.find
+                        )
+                    }
+                    items(section.records, key = { it.raw.id }, contentType = { it.raw.kind }) { record ->
+                        MemoryCardView(
+                            record = record,
+                            mediaFile = resolveMediaFile(record.raw.mediaRelPath),
+                            showTags = true,
+                            onClick = {
+                                haptics.tick()
+                                onSelectMemory(record)
+                            },
+                            onOpenMedia = {
+                                haptics.tick()
+                                onOpenMedia(record)
+                            }
+                        )
+                    }
                 }
             }
         }
 
-        // Search dock: filters and the search field sit at the bottom, within thumb reach,
-        // and ride up with the keyboard (the parent applies imePadding).
+        // Unibody Vault dock: filter chip tray folds out smoothly directly above the modular 1.5.dp seam tiles.
+        val isLightTile = palette.tileFlat.luminance() > 0.5f
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.canvas)
-                .padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+            verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
         ) {
-            // Dynamic Space Filter Chips + "+ SPACE" button
             if (openFilter == DockFilter.SPACES) Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(Op1TileCorner))
+                    .background(palette.tileFlat)
+                    .op1TopCatchlight(isLightTile)
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = KistSpacing.screenPad),
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 SpaceFilterChip(
                     label = "ALL",
                     dotColor = null,
                     selected = selectedSpaceId == null,
-                    onClick = { onSelectSpace(null); openFilter = null }
+                    onClick = { haptics.tick(); onSelectSpace(null); openFilter = null }
                 )
                 spaces.forEach { space ->
                     SpaceFilterChip(
                         label = space.code,
                         dotColor = Color(space.colorHex),
                         selected = selectedSpaceId == space.id,
-                        onClick = { onSelectSpace(space.id); openFilter = null }
+                        onClick = { haptics.tick(); onSelectSpace(space.id); openFilter = null }
                     )
                 }
                 if (selectedSpace != null) {
-                    Surface(
-                        modifier = Modifier.clickable { editingSpace = selectedSpace },
-                        shape = RoundedCornerShape(4.dp),
-                        color = colors.card,
-                        border = BorderStroke(1.dp, colors.border)
-                    ) {
-                        Text(
-                            text = "EDIT ${selectedSpace.code}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.ink,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-                Surface(
-                    modifier = Modifier.clickable { showCreateSpaceDialog = true },
-                    shape = RoundedCornerShape(4.dp),
-                    color = colors.card,
-                    border = BorderStroke(1.dp, colors.signal)
-                ) {
-                    Text(
-                        text = "+ SPACE",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.signal,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    SpaceFilterChip(
+                        label = "EDIT ${selectedSpace.code}",
+                        dotColor = null,
+                        selected = false,
+                        accentInk = palette.ink,
+                        onClick = { haptics.keyPress(); editingSpace = selectedSpace }
                     )
                 }
+                SpaceFilterChip(
+                    label = "+ SPACE",
+                    dotColor = null,
+                    selected = false,
+                    accentInk = colors.signal,
+                    onClick = { haptics.keyPress(); showCreateSpaceDialog = true }
+                )
             }
 
-            // Type / Upcoming filter: tapping the active chip clears it.
             if (openFilter == DockFilter.TYPES) Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(Op1TileCorner))
+                    .background(palette.tileFlat)
+                    .op1TopCatchlight(isLightTile)
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = KistSpacing.screenPad),
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 VaultFilter.entries.forEach { filter ->
@@ -261,6 +334,7 @@ fun VaultScreen(
                         dotColor = null,
                         selected = selectedFilter == filter,
                         onClick = {
+                            haptics.tick()
                             onSelectFilter(if (selectedFilter == filter) null else filter)
                             openFilter = null
                         }
@@ -272,6 +346,7 @@ fun VaultScreen(
                         dotColor = null,
                         selected = selectedKnownPlaceId == place.id,
                         onClick = {
+                            haptics.tick()
                             onSelectKnownPlace(if (selectedKnownPlaceId == place.id) null else place.id)
                             openFilter = null
                         }
@@ -282,44 +357,54 @@ fun VaultScreen(
             val selectedPlace = knownPlaces.firstOrNull { it.id == selectedKnownPlaceId }
             val typeLabel = listOfNotNull(selectedFilter?.label, selectedPlace?.let { "@" + it.name.uppercase() })
                 .joinToString(" · ").ifEmpty { "ALL TYPES" }
+
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = KistSpacing.screenPad),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Op1SeamWidth),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterKey(
-                        label = selectedSpace?.code ?: "ALL SPACES",
-                        dotColor = selectedSpace?.let { Color(it.colorHex) },
-                        active = selectedSpace != null,
-                        open = openFilter == DockFilter.SPACES,
-                        onClick = { openFilter = if (openFilter == DockFilter.SPACES) null else DockFilter.SPACES },
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    FilterKey(
-                        label = typeLabel,
-                        dotColor = null,
-                        active = selectedFilter != null || selectedPlace != null,
-                        open = openFilter == DockFilter.TYPES,
-                        onClick = { openFilter = if (openFilter == DockFilter.TYPES) null else DockFilter.TYPES },
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
+                FilterKey(
+                    label = selectedSpace?.code ?: "ALL SPACES",
+                    dotColor = selectedSpace?.let { Color(it.colorHex) },
+                    active = selectedSpace != null,
+                    open = openFilter == DockFilter.SPACES,
+                    onClick = { openFilter = if (openFilter == DockFilter.SPACES) null else DockFilter.SPACES },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterKey(
+                    label = typeLabel,
+                    dotColor = null,
+                    active = selectedFilter != null || selectedPlace != null,
+                    open = openFilter == DockFilter.TYPES,
+                    onClick = { openFilter = if (openFilter == DockFilter.TYPES) null else DockFilter.TYPES },
+                    modifier = Modifier.weight(1f)
+                )
+                if (onToggleMapView != null) {
+                    ListMapSwitch(isMapView = isMapView, onToggle = onToggleMapView)
                 }
-                if (onToggleMapView != null) ListMapSwitch(isMapView = isMapView, onToggle = onToggleMapView)
             }
 
             Row(
-                modifier = Modifier.padding(horizontal = KistSpacing.screenPad),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .registerComposerTouchZone(),
+                horizontalArrangement = Arrangement.spacedBy(Op1SeamWidth),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 VaultSearchField(
                     query = searchQuery,
+                    searchMode = searchMode,
+                    isSearchInProgress = isSearchInProgress,
                     onQueryChange = onSearchQueryChange,
                     onFocusChanged = { isSearchFocused = it },
                     onSearchSubmit = dismissKeyboard,
                     modifier = Modifier.weight(1f)
                 )
-                SearchModeKey(mode = searchMode, onClick = { onSearchModeChange(searchMode.next()) })
+                SearchModeKey(
+                    mode = searchMode,
+                    onClick = { onSearchModeChange(searchMode.next()) }
+                )
             }
         }
     }
@@ -361,127 +446,159 @@ private fun SpaceFilterChip(
     label: String,
     dotColor: Color?,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    accentInk: Color? = null
 ) {
     val colors = LocalKistColors.current
-    Surface(
-        modifier = Modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(4.dp),
-        color = if (selected) colors.find else colors.card,
-        border = BorderStroke(1.dp, if (selected) colors.find else colors.border)
+    val palette = op1Palette()
+    val isLight = palette.tileFlat.luminance() > 0.5f
+    val shape = RoundedCornerShape(3.dp)
+    val bg = when {
+        selected -> colors.find
+        else -> palette.mediaWell
+    }
+    val borderColor = when {
+        selected -> colors.find
+        accentInk != null -> accentInk.copy(alpha = 0.55f)
+        else -> palette.seam.copy(alpha = if (isLight) 0.24f else 0.72f)
+    }
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, borderColor, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (dotColor != null) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(RoundedCornerShape(1.5.dp))
-                        .background(dotColor)
-                )
-                Spacer(Modifier.width(5.dp))
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (selected) colors.onKey else colors.muted
+        if (dotColor != null) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(if (selected) colors.onKey else dotColor)
             )
+            Spacer(Modifier.width(5.dp))
         }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = when {
+                selected -> colors.onKey
+                accentInk != null -> accentInk
+                else -> palette.inkMuted
+            }
+        )
     }
 }
 
-/** Hybrid FTS + vector search box, docked at the bottom of the Vault. */
+/** Hybrid FTS + vector OLED search window inside the OP-1 Vault deck. */
 @Composable
 private fun VaultSearchField(
     query: String,
+    searchMode: SearchMode,
+    isSearchInProgress: Boolean,
     onQueryChange: (String) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     onSearchSubmit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.recessed)
-            .border(1.dp, if (query.isNotEmpty()) colors.find else colors.border, RoundedCornerShape(8.dp))
-            .heightIn(min = 46.dp)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    val haptics = rememberKistHaptics()
+    Op1OledTile(
+        accentColor = colors.find,
+        busy = isSearchInProgress,
+        modifier = modifier.heightIn(min = 48.dp)
     ) {
-        AskGlyph(color = colors.find, size = 16.dp)
-        Box(modifier = Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                Text(
-                    text = "Search archive...",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AskGlyph(color = colors.find, size = 15.dp)
+            Box(modifier = Modifier.weight(1f)) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Search archive (${searchMode.label})...",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                        color = colors.displayMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Op1OledTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    cursorColor = colors.find,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.displayInk, fontSize = 13.5.sp),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
+                    onFocusChanged = onFocusChanged,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
-                cursorBrush = SolidColor(colors.find),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { onFocusChanged(it.isFocused) }
-            )
-        }
-        if (query.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .semantics { contentDescription = "Clear search" }
-                    .clickable { onQueryChange("") },
-                contentAlignment = Alignment.Center
-            ) {
-                CloseGlyph(color = colors.muted, size = 12.dp)
+            if (isSearchInProgress) {
+                Text(
+                    text = "FIND…",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, letterSpacing = 0.6.sp),
+                    color = colors.find,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+            if (query.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .semantics { contentDescription = "Clear search" }
+                        .clickable {
+                            haptics.tick()
+                            onQueryChange("")
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    CloseGlyph(color = colors.displayMuted, size = 12.dp)
+                }
             }
         }
     }
 }
 
 /**
- * One key that cycles the search index like a mode button on a sampler: MIX (words + meaning fused),
- * FTS (exact words) and VEC (meaning only). Three LEDs show the position; yellow because it is a find control.
+ * One neumorphic key cycling MIX / FTS / VEC with three pinpoint LEDs and a mechanical detent haptic.
  */
 @Composable
 private fun SearchModeKey(mode: SearchMode, onClick: () -> Unit) {
     val colors = LocalKistColors.current
-    Column(
-        modifier = Modifier
-            .width(64.dp)
-            .height(46.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.card)
-            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
-    ) {
-        Text(
-            text = mode.label,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.ink,
-            fontWeight = FontWeight.Bold
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SearchMode.entries.forEach { m ->
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(if (m == mode) colors.find else colors.border)
-                )
+    Op1PillKey(
+        onClick = onClick,
+        height = 48.dp,
+        pillHeight = 36.dp,
+        onHaptic = { it.navSwitch() },
+        modifier = Modifier.width(72.dp)
+    ) { ink ->
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = mode.label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = ink,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                SearchMode.entries.forEach { m ->
+                    Box(
+                        modifier = Modifier
+                            .size(4.5.dp)
+                            .clip(RoundedCornerShape(1.5.dp))
+                            .background(if (m == mode) colors.find else ink.copy(alpha = 0.24f))
+                    )
+                }
             }
         }
     }
@@ -490,8 +607,7 @@ private fun SearchModeKey(mode: SearchMode, onClick: () -> Unit) {
 private enum class DockFilter { SPACES, TYPES }
 
 /**
- * Filter key in the Vault dock: reads off the current pick (`ALL SPACES`, `■ TRIPS`, `RECEIPTS · @HOME`) and
- * folds its chips out above the dock. Yellow while a filter is set, because it narrows what you find.
+ * Filter pill in the OP-1 Vault deck: folds its chips out above the aluminum bezel.
  */
 @Composable
 private fun FilterKey(
@@ -503,26 +619,20 @@ private fun FilterKey(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
-    val ink = if (active) colors.onKey else colors.ink
-    Row(
+    Op1PillKey(
+        onClick = onClick,
+        dotColor = dotColor ?: if (active || open) colors.find else null,
+        dotBright = active || open,
+        height = 40.dp,
+        pillHeight = 30.dp,
+        onHaptic = { it.tick() },
         modifier = modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) colors.find else colors.card)
-            .border(1.dp, if (active || open) colors.find else colors.border, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        if (dotColor != null) {
-            Box(Modifier.size(6.dp).clip(RoundedCornerShape(1.5.dp)).background(dotColor))
-        }
+    ) { ink ->
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
             fontWeight = FontWeight.Bold,
-            color = ink,
+            color = if (active) colors.find else ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false)
@@ -531,76 +641,104 @@ private fun FilterKey(
     }
 }
 
-/** LIST / MAP slide switch: the lit half is the view that is showing; one tap flips it. */
+/** LIST / MAP neumorphic toggle tile inside the Vault deck. */
 @Composable
 private fun ListMapSwitch(isMapView: Boolean, onToggle: () -> Unit) {
     val colors = LocalKistColors.current
-    Row(
-        modifier = Modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.card)
-            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-            .semantics { contentDescription = if (isMapView) "Show list" else "Show map" }
-            .clickable(onClick = onToggle)
-    ) {
-        listOf("LIST" to !isMapView, "MAP" to isMapView).forEach { (label, lit) ->
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(52.dp)
-                    .background(if (lit) colors.find else Color.Transparent),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (lit) colors.onKey else colors.muted
-                )
-            }
-        }
+    Op1PillKey(
+        onClick = onToggle,
+        dotColor = colors.find,
+        dotBright = isMapView,
+        height = 40.dp,
+        pillHeight = 30.dp,
+        contentDescriptionText = if (isMapView) "Show list" else "Show map",
+        onHaptic = { it.toggle(!isMapView) },
+        modifier = Modifier.width(72.dp)
+    ) { ink ->
+        Text(
+            text = if (isMapView) "MAP" else "LIST",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            fontWeight = FontWeight.Bold,
+            color = if (isMapView) colors.find else ink,
+            maxLines = 1
+        )
     }
 }
 
 @Composable
 private fun RankingHeader(hitCount: Int) {
     val colors = LocalKistColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "$hitCount ${if (hitCount == 1) "HIT" else "HITS"}",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = colors.ink
-        )
-        Text(
-            text = "RANKED BY RELEVANCE",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.muted
-        )
-    }
+    Op1DayTrackBar(
+        title = "$hitCount ${if (hitCount == 1) "HIT" else "HITS"}",
+        trailing = "RANKED",
+        accentTrailing = true,
+        accentColor = colors.find
+    )
 }
 
 @Composable
 private fun VaultEmptyState(text: String) {
-    val colors = LocalKistColors.current
+    val palette = op1Palette()
+    val isLight = palette.tileFlat.luminance() > 0.5f
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.card)
-            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-            .padding(16.dp),
-        contentAlignment = Alignment.Center
+            .background(palette.seam)
+            .padding(bottom = Op1SeamWidth)
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Op1TileCorner))
+                .background(palette.tileAlt)
+                .op1TopCatchlight(isLight)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.inkMuted
+            )
+        }
+    }
+}
+
+private data class VaultReelSection(
+    val key: String,
+    val title: String,
+    val trailing: String,
+    val live: Boolean,
+    val records: List<MemoryRecord>
+)
+
+private fun buildVaultSections(memories: List<MemoryRecord>, today: LocalDate): List<VaultReelSection> {
+    if (memories.isEmpty()) return emptyList()
+    data class Bucket(val key: String, val title: String, val live: Boolean, val records: MutableList<MemoryRecord> = mutableListOf())
+    val buckets = linkedMapOf<String, Bucket>()
+    memories.forEach { rec ->
+        val day = runCatching { LocalDate.parse(rec.raw.capturedDate) }.getOrNull()
+        val days = if (day != null) ChronoUnit.DAYS.between(day, today) else 999L
+        val (k, title, live) = when {
+            days == 0L -> Triple("today", "TODAY · ${rec.raw.capturedDate}", true)
+            days == 1L -> Triple("yesterday", "YESTERDAY · ${rec.raw.capturedDate}", false)
+            days in 2L..6L -> Triple("week", "THIS WEEK", false)
+            day != null -> {
+                val ym = rec.raw.capturedDate.take(7)
+                Triple("ym-$ym", "ARCHIVE · $ym", false)
+            }
+            else -> Triple("other", "ARCHIVE", false)
+        }
+        buckets.getOrPut(k) { Bucket(k, title, live) }.records.add(rec)
+    }
+    return buckets.values.map { bucket ->
+        val trailing = "${bucket.records.size} ${if (bucket.records.size == 1) "SLOT" else "SLOTS"}"
+        VaultReelSection(
+            key = bucket.key,
+            title = bucket.title,
+            trailing = trailing,
+            live = bucket.live,
+            records = bucket.records
         )
     }
 }
