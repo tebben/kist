@@ -56,7 +56,7 @@ bundled under SIL OFL 1.1 (`third_party/fonts/`).
 The sheet sits apart from the app behind it: a 72 % black scrim and a plain 32.dp recessed lid band with the drag
 handle and a hairline under it. Light mode adds a 1.dp hairline outline along the rounded top edge and sides;
 dark mode has none (it looked harsh there).
-Spec-sheet layout: an LCD readout heading like the app header (segment slot number with ghost digits, capture time and date in segments, then type, weekday and Space on one line; black in both themes); hero image (`Fit` on recessed well for
+Spec-sheet layout: a full-width LCD readout heading under the handle that stays put while the sheet scrolls (segment slot number with ghost digits, capture time and date in segments, then type, weekday and Space on one line; black in both themes); hero image (`Fit` on recessed well for
 receipts, tickets and documents; `Crop` for photos) with a FULL RES tag; the memory text at 18.sp (plus distinct AI
 summary / OCR excerpt, place with MAP, and tag chips); then one hairline box of numbered spec rows that read off
 their value when closed (`01 SPACE ■ Inbox ▾`, `02 TYPE ■ Receipt` with `SET BY YOU` and `RESET`, optional `DATES`,

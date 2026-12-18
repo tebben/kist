@@ -100,7 +100,6 @@ private fun SheetLid(line: Color) {
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(line))
-        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -186,16 +185,18 @@ fun MemoryInspectorSheet(
     ) {
         Column(Modifier.fillMaxWidth().then(if (lightTheme) Modifier.sheetEdge(edge) else Modifier)) {
             SheetLid(edge)
+            // The readout spans the sheet and stays put while the memory scrolls under it.
+            InspectorHeader(record)
+            HorizontalDivider(thickness = 1.dp, color = colors.border)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
+                    .padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                InspectorHeader(record)
                 if (mediaFile != null && record.raw.kind != MemoryKind.FILE) {
                     val fitHero = record.mediaType in FIT_HERO_TYPES
                     Box {
@@ -641,7 +642,7 @@ private fun InspectorActionBar(
 }
 
 /**
- * The memory's readout: a small LCD like the app header. Segment slot number with ghost digits, capture time
+ * The memory's readout: an LCD band across the sheet, like the app header, pinned above the scrolling content. Segment slot number with ghost digits, capture time
  * and date in segments on the right, then one line with the type, the weekday and the Space.
  */
 @Composable
@@ -656,10 +657,8 @@ private fun InspectorHeader(record: MemoryRecord) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
             .background(colors.display)
-            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
