@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui
 
+import androidx.compose.runtime.produceState
 import io.github.tebben.kist.core.model.KistClock
 import android.content.Context
 import android.net.Uri
@@ -564,6 +565,13 @@ fun KistApp(
                     StatusWord("GPS", if (headerLocation.recordCaptureLocation) StatusState.ON else StatusState.OFF),
                     StatusWord("LOCK", if (headerLock.active) StatusState.ON else StatusState.OFF)
                 )
+                // The display clock ticks on the minute; it used to change only when a tab or list changed.
+                val headerClock by produceState(initialValue = headerClockText()) {
+                    while (true) {
+                        delay(60_000L - KistClock.millis() % 60_000L)
+                        value = headerClockText()
+                    }
+                }
                 if (headerStyle == HeaderStyle.PANEL) {
                     val searching = activeTab == KistTab.VAULT && vaultSearchQuery.isNotBlank()
                     InstrumentPanel(
@@ -580,9 +588,7 @@ fun KistApp(
                             else -> vaultStats.memoryCount
                         },
                         counterColor = if (searching) colors.find else colors.displayInk,
-                        clock = remember(activeTab, askResults.size, streamMemories.size) {
-                            KistClock.time().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-                        },
+                        clock = headerClock,
                         ticker = ticker,
                         statuses = statuses,
                         busy = busy,
@@ -1081,3 +1087,6 @@ fun KistApp(
         }
     }
 }
+
+private fun headerClockText(): String =
+    KistClock.time().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
