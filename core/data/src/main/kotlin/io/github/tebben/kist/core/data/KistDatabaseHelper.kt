@@ -451,7 +451,7 @@ class KistDatabaseHelper(context: Context) :
         const val DATABASE_VERSION = 10
         const val FTS_TABLE = "memory_fts"
         const val VECTOR_TABLE = "memory_vectors"
-        const val PIPELINE_VERSION = 4
+        const val PIPELINE_VERSION = 5
 
         /** Version of the place-label rules in `memory_places`; bump to re-resolve every memory. */
         const val PLACE_PIPELINE_VERSION = 1

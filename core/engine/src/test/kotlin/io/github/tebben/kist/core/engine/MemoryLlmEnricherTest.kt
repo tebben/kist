@@ -197,4 +197,19 @@ class MemoryLlmEnricherTest {
         assertFalse(LlmEnrichmentParser.restatesNote("Spaghetti alle vongole at Da Michele.", "Dinner in Napoli"))
         assertFalse(LlmEnrichmentParser.restatesNote("Dinner in Napoli", null))
     }
+
+    @Test
+    fun `summary that rewords the caption is dropped and the prompt says the caption is saved`() = runBlocking {
+        val llm = ScriptedLlm(
+            caption = "A plate of spaghetti alle vongole on a terrace.",
+            reply = "SUMMARY: The photo shows spaghetti alle vongole on a plate on a terrace.\nTAGS: pasta\nSPACE: TRAVEL"
+        )
+        val enricher = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true })
+
+        val result = enricher.enrich(input(MemoryKind.PHOTO, imagePath = "/vault/media/p.jpg"))!!
+
+        assertNull(result.summary)
+        assertEquals("A plate of spaghetti alle vongole on a terrace.", result.caption)
+        assertTrue(llm.prompts.first().contains(LlmEnrichmentPrompts.CAPTION_SAVED_RULE.format("Photo")))
+    }
 }

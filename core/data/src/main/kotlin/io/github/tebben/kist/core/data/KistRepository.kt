@@ -6,6 +6,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import io.github.tebben.kist.core.engine.AiSummaryText
 import io.github.tebben.kist.core.engine.EmbeddingDocument
 import io.github.tebben.kist.core.model.MemoryMarkdown
 import io.github.tebben.kist.core.engine.EmbeddingEngine
@@ -1528,18 +1529,19 @@ class KistRepository(
             )
         }
         val tags = parseTagsJson(c.getString(13))
+        val status = runCatching { EnrichmentStatus.valueOf(c.getString(16)) }.getOrDefault(EnrichmentStatus.PENDING)
         val derived = DerivedEnrichment(
             memoryId = id,
             spaceId = c.getLong(8),
             isSpaceUserLocked = c.getInt(9) != 0,
             ocrText = c.getString(10),
-            summary = c.getString(11),
+            // Rows written before the caption-paraphrase check can hold a reworded copy of the caption.
+            summary = c.getString(11)?.let { if (status == EnrichmentStatus.LLM_INDEXED) AiSummaryText.collapse(it) else it },
             structuredFacts = c.getString(12),
             tags = tags,
             pipelineVersion = c.getInt(14),
             modelId = c.getString(15),
-            status = runCatching { EnrichmentStatus.valueOf(c.getString(16)) }
-                .getOrDefault(EnrichmentStatus.PENDING),
+            status = status,
             mediaType = MediaType.fromName(c.getString(24)),
             mediaSha256 = c.getString(26),
             eventDates = parseTagsJson(c.getString(27)).mapNotNull { EventDate.parse(it) }
@@ -1595,11 +1597,7 @@ class KistRepository(
         listOfNotNull(MemoryMarkdown.toPlainText(raw.text), raw.mediaName).joinToString(" ")
 
     /** Photo captions lead; the LLM summary follows when it adds information beyond the caption. */
-    private fun aiSummary(llm: MemoryLlmEnrichment): String? =
-        listOfNotNull(llm.caption, llm.summary)
-            .distinctBy { it.lowercase() }
-            .joinToString(" · ")
-            .ifBlank { null }
+    private fun aiSummary(llm: MemoryLlmEnrichment): String? = AiSummaryText.join(llm.caption, llm.summary)
 
     /** Keeps the OCR model ID from an earlier pass when a later LLM-only pass rewrites `model_id`. */
     private fun previousOcrModelId(modelId: String): String? =
