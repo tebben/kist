@@ -47,7 +47,7 @@ Enrichment runs in two passes (ADR 0007). PaddleOCR (warm tier) and the selected
    - `AskConversation.isFollowUp` checks short or referential follow-ups (EN/NL heuristics) and appends the previous question for retrieval (`AskConversation.retrievalQuery`) while carrying forward previously cited memory IDs (`AskConversation.carriedMemoryIds`).
 2. **3-Way Retrieval (scoped by optional `spaceId`):**
    - **Lexical (`FTS4`):** Sanitized prefix-token query (`term*`) against `memory_fts` (`MATCH`), scored with `FtsRanker` (BM25-style via `matchinfo(memory_fts, 'pcnx')`), capturing exact serials like `SN65ZX49CE` or specific names like `vongole` / `Da Michele`.
-   - **Semantic text (`TEXT` vectors):** Embed query with `EmbeddingEngine.embedQuery(query)` and score `TEXT` rows in `memory_vectors` via exact cosine similarity (`HybridRanker.cosineSimilarity`).
+   - **Semantic text (`TEXT` vectors):** Embed query with `EmbeddingEngine.embedQuery(query)` and score `TEXT` rows in `memory_vectors` from the flat contiguous int8 cache (`FlatInt8VectorSet.scoreTopK`, ADR 0020; cosine error `< 0,002` vs exact float32 `HybridRanker.cosineSimilarity`).
    - **Semantic photo (`IMAGE` vectors, ADR 0016):** Score photo pixel vectors against `queryVector` and filter via `PhotoHitFilter` (`MIN_SCORE = 0,66`, `MARGIN = 0,06`, max 8 hits) so unrelated queries are dropped.
 3. **Reciprocal Rank Fusion (`RRF`, `k = 60`):**
    - Fuse lexical, text-vector, and photo-vector ranks deterministically (`HybridRanker.fuseReciprocalRank`): `score = sum(1.0 / (k + rank_1_based))`.

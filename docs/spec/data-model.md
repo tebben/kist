@@ -1,4 +1,4 @@
-# Data Model & SQLite Schema (`kist.db` · v10)
+# Data Model & SQLite Schema (`kist.db` · v11)
 
 Implemented in `core/data/.../KistDatabaseHelper.kt`.
 
@@ -95,7 +95,7 @@ CREATE TABLE memory_vectors (
     model_id TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'TEXT', -- TEXT (the memory's words) or IMAGE (the photo's pixels)
     dimensions INTEGER NOT NULL,    -- 768 for EmbeddingGemma 2, 256 for the keyword-hash fallback
-    vector_blob BLOB NOT NULL,      -- little-endian IEEE 754 float32 array
+    vector_blob BLOB NOT NULL,      -- v11 (ADR 0020): compact symmetric int8 ('K','Q',1 + float32 scale + d bytes; legacy float32 readable)
     PRIMARY KEY (memory_id, model_id, kind)
 );
 CREATE INDEX idx_vectors_model_kind ON memory_vectors(model_id, kind);
@@ -143,3 +143,4 @@ CREATE TABLE chat_space_scopes (
 11. `memory_fts.memory_id` holds an integer in a column without type affinity, so deletes must bind it as a number (`deleteFtsRows`); a text-bound delete never matched.
 12. **Vectors per model** (ADR 0016, v8): search only reads the selected model's vectors; another model's rows stay until the memory is deleted. **Update search vectors** (`KistRepository.updateSearchVectors`) embeds what the selected model is missing from stored text and media without OCR or the LLM. A model that reads images (EmbeddingGemma 2) adds an `IMAGE` row per photo, fused into search as its own ranked list.
 13. **Facts are receipt-only** (v9): `structured_facts` holds what `ReceiptFactExtractor` parsed from a receipt's OCR (store, total, date, serials). Other memories leave it `NULL` (the v9 upgrade cleared the old note/OCR excerpts there and in `memory_fts`); Ask names those sources by their own text, summary or OCR.
+14. **Compact int8 search vectors** (v11, ADR 0020): `memory_vectors.vector_blob` stores a 7-byte header (`'K'`, `'Q'`, `0x01`, little-endian float32 per-vector `scale`) plus `dimensions` signed int8 bytes (`775 B` for 768 dims, `~4×` smaller on disk and in `.kistbackup`). Upgrade from v10 compacts legacy float32 rows (`dimensions * 4` bytes) in-place in 256-row batches without re-embedding or touching `raw_memories`, and `VectorCodec` continues to read legacy float32 BLOBs transparently. In RAM, `KistRepository` caches each `(model_id, kind, dimensions)` slice in a flat contiguous `FlatInt8VectorSet` (`~780 B` per 768-dim vector).

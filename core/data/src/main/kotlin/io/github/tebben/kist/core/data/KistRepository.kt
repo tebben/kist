@@ -42,7 +42,7 @@ import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.PlaceStats
 import io.github.tebben.kist.core.model.PlaceSuggester
 import io.github.tebben.kist.core.model.PlaceSuggestion
-import io.github.tebben.kist.core.model.HybridRanker
+import io.github.tebben.kist.core.model.FlatInt8VectorSet
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
@@ -747,44 +747,61 @@ class KistRepository(
         spaceId: Long?,
         limit: Int
     ): List<RankedHit> = withContext(ioDispatcher) {
-        val vectors = cachedVectors(modelId, kind)
+        if (limit <= 0 || queryVector.isEmpty()) return@withContext emptyList()
+        val bucket = cachedVectors(modelId, kind).forDimensions(queryVector.size)
+            ?: return@withContext emptyList()
         val inSpace = spaceId?.let(::memoryIdsInSpace)
-        val hits = mutableListOf<RankedHit>()
-        for (i in vectors.ids.indices) {
-            val id = vectors.ids[i]
-            if (inSpace != null && id !in inSpace) continue
-            val sim = HybridRanker.cosineSimilarity(queryVector, vectors.vectors[i])
-            if (sim > MIN_VECTOR_SIMILARITY) hits += RankedHit(memoryId = id, score = sim.toDouble())
-        }
-        hits.sortedByDescending { it.score }.take(limit)
+        bucket.scoreTopK(
+            queryVector = queryVector,
+            minSimilarity = MIN_VECTOR_SIMILARITY,
+            limit = limit,
+            allowedIds = inSpace
+        )
     }
 
-    /** Every [kind] vector of [modelId], decoded once and kept until the next write ([changes] moved on). */
-    private class VectorSet(val stamp: Long, val ids: LongArray, val vectors: Array<FloatArray>)
+    /**
+     * Every [kind] vector of [modelId], kept in flat contiguous int8 arrays (ADR 0020) until the next write
+     * ([changes] moved on). Grouped by dimension so stray widths never mix and drop out cleanly.
+     */
+    private class VectorSet(val stamp: Long, private val buckets: List<FlatInt8VectorSet>) {
+        fun forDimensions(dimensions: Int): FlatInt8VectorSet? =
+            buckets.firstOrNull { it.dimensions == dimensions }
+    }
 
     private val vectorCache = HashMap<String, VectorSet>()
 
     /**
-     * Search used to read and decode every vector BLOB (3 KB each) on each query, twice with photo search and
-     * again for the map. The decoded set is now reused until any write bumps [changes]; the stamp is read before
-     * the query, so a write that lands mid-read only causes one extra reload.
+     * Search used to read and decode every vector BLOB on each query, twice with photo search and again for
+     * the map. The compact int8 set is now loaded once directly into flat contiguous memory (~780 B per
+     * 768-dim vector, ~4× smaller than `Array<FloatArray>`) and reused until any write bumps [changes];
+     * the stamp is read before the query, so a write that lands mid-read only causes one extra reload.
      */
     private fun cachedVectors(modelId: String, kind: VectorKind): VectorSet {
         val key = "$modelId|${kind.name}"
         val stamp = _changes.value
         synchronized(vectorCache) { vectorCache[key] }?.let { if (it.stamp == stamp) return it }
-        val ids = ArrayList<Long>()
-        val vectors = ArrayList<FloatArray>()
+        val builders = LinkedHashMap<Int, FlatInt8VectorSet.Builder>()
         dbHelper.readableDatabase.rawQuery(
-            "SELECT memory_id, vector_blob FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE model_id = ? AND kind = ?",
+            "SELECT memory_id, dimensions, vector_blob FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE model_id = ? AND kind = ?",
             arrayOf(modelId, kind.name)
         ).use { c ->
+            val expectedCount = c.count.coerceAtLeast(0)
             while (c.moveToNext()) {
-                ids += c.getLong(0)
-                vectors += VectorCodec.fromBytes(c.getBlob(1))
+                val id = c.getLong(0)
+                val declaredDims = c.getInt(1).takeIf { it > 0 } ?: -1
+                val blob = c.getBlob(2)
+                val dims = VectorCodec.dimensionsOf(blob, declaredDims)
+                if (dims <= 0) continue
+                val builder = builders.getOrPut(dims) {
+                    val initialCapacity = if (builders.isEmpty()) expectedCount.coerceAtLeast(16) else 16
+                    FlatInt8VectorSet.Builder(dims, initialCapacity = initialCapacity)
+                }
+                builder.add(id) { dest, offset ->
+                    VectorCodec.readQuantizedInto(blob, dims, dest, offset)
+                }
             }
         }
-        val set = VectorSet(stamp, ids.toLongArray(), vectors.toTypedArray())
+        val set = VectorSet(stamp, builders.values.map { it.build() })
         synchronized(vectorCache) { vectorCache[key] = set }
         return set
     }
