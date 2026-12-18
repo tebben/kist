@@ -20,6 +20,11 @@ Both header styles become a segment LCD, and both stay switchable (Local Engine,
    shows `STREAM VAULT ASK` with the current mode lit in its function colour.
 3. **The ticker and the level meter stay** and now show in the panel too (its bottom line).
 4. The panel is compact: about the height of the old panel, never taller.
+5. **Amendment 2026-12-18, the panel is full bleed.** The panel is no longer a rounded, bordered box inside
+   the screen margin. It is a black band from edge to edge that continues behind the status bar and is closed
+   by one hairline, the same rule as the pinned LCD heading of the inspector. Because the display is near-black
+   in both themes, the status bar icons are forced light while the panel shows. The strip stays a boxed
+   `8.dp` readout inside the margin.
 
 Colour still means function (ADR 0012); no new colours.
 

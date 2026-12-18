@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -454,14 +455,16 @@ fun InstrumentPanel(
     onToggleStyle: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
-    val shape = RoundedCornerShape(10.dp)
+    // Full bleed (ADR 0018): the display is a black band from edge to edge, closed by one hairline.
+    // The caller extends the band behind the status bar through [modifier].
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(colors.display)
-            .border(1.dp, colors.border, shape)
-            .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 8.dp)
+            .drawBehind {
+                val y = size.height - 0.5.dp.toPx()
+                drawLine(colors.border, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+            }
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(
