@@ -36,7 +36,7 @@ Candid review of `main` after PR 61, ranked. Size: S (hours), M (a day or two), 
 6. **Measure model memory and unload when idle (S).** Gemma 4 (GPU) and EmbeddingGemma 2 stay loaded on memory pressure; this is the top suspect for the freezes but has not been measured (`dumpsys meminfo`).
 7. **Split `KistRepository` and `KistApp` (L).** 1 649 and 1 083 lines; UI state lives in composable `remember` calls with no state holders. Split into focused stores (memories, search, places, facts) and per-screen state holders.
 8. **Local diagnostics log (S).** About 150 catch sites mostly drop the error. Keep a small on-device ring buffer log, exportable from Local Engine, so bugs can be reported from the phone without adb.
-9. **Smaller search vectors (S–M).** 768 floats per memory are now kept in RAM: fine at 1 000 memories, heavy at 20 000. int8 quantisation or 256-dim MRL cuts that about 4×; measure the recall cost with item 2.
+9. ~~**Smaller search vectors (S–M).**~~ *(Done — ADR 0020: symmetric int8 quantisation in flat contiguous RAM + compact SQLite BLOBs with v11 in-place migration cuts 768-dim vectors ~4× in RAM and on disk at `< 0,001` cosine error; 256-dim MRL remains an optional future step once item 2's on-device eval exists.)*
 10. **Decide on PaddleOCR vs Gemma vision OCR (M).** Two text-reading stacks are maintained (DBNet + CTC, about 800 lines, next to the VLM). Benchmark both on real receipts and keep one, or keep both with a clear job each.
 
 ## Review 2026-12-17: top 10 backlog features

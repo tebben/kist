@@ -7,9 +7,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.KistRepository
+import io.github.tebben.kist.core.data.VectorCodec
 import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
 import io.github.tebben.kist.core.engine.StubOcrEngine
+import io.github.tebben.kist.core.model.HybridRanker
 import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.core.model.VectorKind
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
@@ -226,13 +228,84 @@ class KistRepositoryPerfTest {
             .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
         assertTrue(indexes.toString(), "idx_raw_memories_captured" in indexes && "idx_derived_status" in indexes)
         // v8 (ADR 0016): the old vector is kept as a TEXT vector, and a second model can sit beside it.
-        val vectors = db.rawQuery("SELECT memory_id, model_id, kind, dimensions FROM memory_vectors", null).use { c ->
-            buildList { while (c.moveToNext()) add(listOf(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3))) }
+        // v11 (ADR 0020): the legacy float32 BLOB was compacted in-place to symmetric int8.
+        val vectors = db.rawQuery("SELECT memory_id, model_id, kind, dimensions, vector_blob FROM memory_vectors", null).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val blob = c.getBlob(4)
+                    assertTrue(VectorCodec.isQuantizedInt8(blob, c.getInt(3)))
+                    val decoded = VectorCodec.fromBytes(blob, c.getInt(3))
+                    assertEquals(1f, decoded[0], 0.01f)
+                    assertEquals(0f, decoded[1], 0.01f)
+                    add(listOf(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3)))
+                }
+            }
         }
         assertEquals(listOf(listOf(10L, "old-model", "TEXT", 2)), vectors)
         db.execSQL("INSERT INTO memory_vectors (memory_id, model_id, kind, dimensions, vector_blob) VALUES (10, 'new-model', 'IMAGE', 2, x'00')")
         assertTrue(indexes.toString(), "idx_vectors_model_kind" in indexes)
         helper.close()
+    }
+
+    @Test
+    fun `upgrade from v10 compacts 768-dim float32 vectors in-place without touching raw memories`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val name = "upgrade-v10-vectors.db"
+        context.deleteDatabase(name)
+        val rng = java.util.Random(99L)
+        val original = FloatArray(768) { rng.nextGaussian().toFloat() }
+        val legacyBlob = VectorCodec.toFloat32Bytes(original)
+        val alreadyCompact = VectorCodec.toBytes(original)
+        assertEquals(3_072, legacyBlob.size)
+        assertEquals(775, alreadyCompact.size)
+
+        // Seed a v10 database by letting KistDatabaseHelper create the schema, then downgrading user_version to 10.
+        val seedHelper = object : android.database.sqlite.SQLiteOpenHelper(context, name, null, 10) {
+            private val real = KistDatabaseHelper(context)
+            override fun onCreate(db: SQLiteDatabase) = real.onCreate(db)
+            override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+        seedHelper.writableDatabase.use { db ->
+            db.execSQL(
+                "INSERT INTO raw_memories (id, kind, raw_text, captured_at_iso, captured_date, captured_time) " +
+                    "VALUES (1, 'FACT', 'keep raw text intact', '2026-12-18T10:00:00', '2026-12-18', '10:00')"
+            )
+            db.execSQL(
+                "INSERT INTO memory_vectors (memory_id, model_id, kind, dimensions, vector_blob) VALUES (1, 'eg2', 'TEXT', 768, ?)",
+                arrayOf(legacyBlob)
+            )
+            db.execSQL(
+                "INSERT INTO memory_vectors (memory_id, model_id, kind, dimensions, vector_blob) VALUES (1, 'eg2', 'IMAGE', 768, ?)",
+                arrayOf(alreadyCompact)
+            )
+        }
+        seedHelper.close()
+
+        val upgradeHelper = object : android.database.sqlite.SQLiteOpenHelper(context, name, null, KistDatabaseHelper.DATABASE_VERSION) {
+            private val real = KistDatabaseHelper(context)
+            override fun onCreate(db: SQLiteDatabase) = real.onCreate(db)
+            override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
+                real.onUpgrade(db, oldVersion, newVersion)
+        }
+        val db = upgradeHelper.readableDatabase
+        val rawText = db.rawQuery("SELECT raw_text FROM raw_memories WHERE id = 1", null).use { c ->
+            c.moveToFirst(); c.getString(0)
+        }
+        assertEquals("keep raw text intact", rawText)
+
+        db.rawQuery("SELECT kind, vector_blob FROM memory_vectors WHERE memory_id = 1 ORDER BY kind", null).use { c ->
+            var rows = 0
+            while (c.moveToNext()) {
+                rows++
+                val blob = c.getBlob(1)
+                assertEquals(775, blob.size)
+                assertTrue(VectorCodec.isQuantizedInt8(blob, 768))
+                val restored = VectorCodec.fromBytes(blob, 768)
+                assertEquals(1f, HybridRanker.cosineSimilarity(original, restored), 0.002f)
+            }
+            assertEquals(2, rows)
+        }
+        upgradeHelper.close()
     }
 
     private class CountingEmbeddingEngine : EmbeddingEngine {
