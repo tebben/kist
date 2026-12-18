@@ -21,3 +21,35 @@ Any item promoted to active implementation must preserve Kist's FOSS/offline inv
 ### First-Run Placeholders & Onboarding Cards
 - Show lightweight Field Index placeholder cards when Kist opens for the first time (empty vault) illustrating Fact, Photo, and Receipt silhouettes, quick-capture tips, and sample **Ask** prompts.
 - Dismiss automatically once the user dismisses them or captures their first real memory (never polluting `raw_memories` or search/RAG indexes).
+
+---
+
+## Review 2026-12-17: top 10 changes to the current app
+
+Candid review of `main` after PR 61, ranked. Size: S (hours), M (a day or two), L (several days). Nothing here is scheduled yet.
+
+1. **Phone shakedown (M).** PRs 40–61 merged without real-device testing. Spend a week going screen by screen on the phone, keep a bug list, and only fix during that week.
+2. **Real-model retrieval and answer eval (M–L).** `CanonicalRecallEvalTest` runs on stub engines with hand-made vectors, so EmbeddingGemma 2 thresholds and Gemma answers are never regression-tested. Build about 50 mixed Dutch/English questions over a fixture vault and run them on the phone before any model, prompt or threshold change.
+3. **Make enrichment failures visible (S).** `EnrichmentStatus.FAILED` exists but nothing ever writes it, and both workers swallow exceptions, so a broken item retries or waits in the backlog silently. Mark the memory failed, list it under "needs attention" in Local Engine, and add a retry key.
+4. **Plain export as an exit hatch (S–M).** The only way out is the encrypted `.kistbackup`, readable only by Kist. Add a Markdown + media folder export before relying on Kist for real data.
+5. **Scheduled automatic backup (M).** Write a backup on a schedule to a user-picked SAF folder, keep the last N, and show the age of the last backup on the LCD.
+6. **Measure model memory and unload when idle (S).** Gemma 4 (GPU) and EmbeddingGemma 2 stay loaded on memory pressure; this is the top suspect for the freezes but has not been measured (`dumpsys meminfo`).
+7. **Split `KistRepository` and `KistApp` (L).** 1 649 and 1 083 lines; UI state lives in composable `remember` calls with no state holders. Split into focused stores (memories, search, places, facts) and per-screen state holders.
+8. **Local diagnostics log (S).** About 150 catch sites mostly drop the error. Keep a small on-device ring buffer log, exportable from Local Engine, so bugs can be reported from the phone without adb.
+9. **Smaller search vectors (S–M).** 768 floats per memory are now kept in RAM: fine at 1 000 memories, heavy at 20 000. int8 quantisation or 256-dim MRL cuts that about 4×; measure the recall cost with item 2.
+10. **Decide on PaddleOCR vs Gemma vision OCR (M).** Two text-reading stacks are maintained (DBNet + CTC, about 800 lines, next to the VLM). Benchmark both on real receipts and keep one, or keep both with a clear job each.
+
+## Review 2026-12-17: top 10 backlog features
+
+Ranked. All must stay offline and FOSS-only.
+
+1. **On this day / resurfacing.** Old memories on the LCD strip and quick-capture widget, plus a weekly digest generated on device.
+2. **Reminders from notes.** Phrases like "over 3 dagen bellen", ticket and appointment dates become local notifications (WorkManager, no cloud).
+3. **Related memories.** Vector neighbours plus manual links, shown in the inspector.
+4. **Import.** Google Keep Takeout, Markdown/Obsidian folders and plain files, to start with real data quickly.
+5. **Opt-in screenshot folder watch.** New screenshots are offered for one-tap import.
+6. **Locked space.** A space behind biometrics, hidden from Stream, Vault and Ask until unlocked.
+7. **Saved searches.** Smart filters such as "receipts over €50 this year" as Vault keys.
+8. **People index.** Names pulled from notes and captions; filter and Ask by person (builds on the name spelling guard).
+9. **Receipts ledger.** Monthly totals per shop or category in segment-display style.
+10. **Read-only desktop viewer.** Opens a `.kistbackup` on a laptop; cheap because `core/model` and `core/engine` are pure JVM.
