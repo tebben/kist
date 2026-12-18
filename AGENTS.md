@@ -37,9 +37,9 @@ just seed-demo
 
 ## Module Map
 
-- `core/model` — Pure Kotlin/JVM domain models, `DateMath`, `HybridRanker` (RRF + cosine), `EuropeanFormat`. **Zero Android SDK imports.**
+- `core/model` — Pure Kotlin/JVM domain models, `DateMath`, `HybridRanker` (RRF + cosine), `VectorQuantizer` / `FlatInt8VectorSet` (ADR 0020), `EuropeanFormat`. **Zero Android SDK imports.**
 - `core/engine` — Pure Kotlin/JVM inference contracts (`LlmEngine`, `EmbeddingEngine`, `OcrEngine`, `ModelLifecycleManager`), `GroundedPromptBuilder`, `CitationParser`, `HybridRecallPipeline`, and deterministic test/fallback stubs. **Zero Android SDK imports.**
-- `core/data` — Android SQLite (`KistDatabaseHelper` + FTS4 + little-endian float BLOB vectors), `ExifContextReader`, `MediaStoreManager`, `KistRepository`, `EnrichmentWorker` / `HeavyEnrichmentWorker` + `EnrichmentQueue`, `MediaBitmapDecoder`.
+- `core/data` — Android SQLite (`KistDatabaseHelper` + FTS4 + compact int8 BLOB vectors, ADR 0020), `ExifContextReader`, `MediaStoreManager`, `KistRepository`, `EnrichmentWorker` / `HeavyEnrichmentWorker` + `EnrichmentQueue`, `MediaBitmapDecoder`.
 - `app` — Jetpack Compose **Field Index** UI, `KistContainer` manual DI, `MainActivity` (quick-capture widget deep links), `share/ShareReceiverActivity` (Share Sheet quick save, `ACTION_SEND` / `ACTION_SEND_MULTIPLE` / `ACTION_PROCESS_TEXT`), `widget/QuickCaptureWidgetProvider`.
 - `baselineprofile` — test-only Macrobenchmark module that records the release baseline profile on the phone (`just baseline-profile`); ships nothing.
 
@@ -82,6 +82,7 @@ just seed-demo
   - [docs/decisions/0017-map-view-maplibre-openfreemap.md](docs/decisions/0017-map-view-maplibre-openfreemap.md)
   - [docs/decisions/0018-segment-lcd-header.md](docs/decisions/0018-segment-lcd-header.md)
   - [docs/decisions/0019-unibody-op1-instrument-deck.md](docs/decisions/0019-unibody-op1-instrument-deck.md)
+  - [docs/decisions/0020-int8-vector-quantization-and-flat-index.md](docs/decisions/0020-int8-vector-quantization-and-flat-index.md)
 - **Specs & Design:**
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)

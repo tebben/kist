@@ -168,7 +168,7 @@ class LiteRtEmbeddingGemma2Engine(
         private const val BACKEND_LABEL_CPU = "CPU"
         internal const val CPU_THREADS = 4
 
-        /** Full Matryoshka width; 768 floats are 3 KB per vector, about 30 MB at 10 000 memories. */
+        /** Full Matryoshka width; stored as symmetric int8 (ADR 0020: ~780 B in RAM, ~775 B on disk, ~15,6 MB at 20 000 memories). */
         const val DIMENSIONS = 768
 
         /**

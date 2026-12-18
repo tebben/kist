@@ -209,6 +209,10 @@ class KistDatabaseHelper(context: Context) :
                 // v10: indexes only (duplicate check by file hash, Vault "at Home/Work" filter); no data changes.
                 createIndexes(db)
             }
+            if (oldVersion < 11) {
+                // v11 (ADR 0020): compact legacy float32 vector BLOBs in-place to symmetric int8 (~4× smaller).
+                compactFloat32Vectors(db)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -351,6 +355,51 @@ class KistDatabaseHelper(context: Context) :
         db.execSQL("UPDATE derived_enrichments SET structured_facts = NULL WHERE $nonReceipt")
     }
 
+    /**
+     * v11 (ADR 0020): converts legacy float32 vector BLOBs (`dimensions * 4` bytes) in-place to symmetric int8
+     * (`7 + dimensions` bytes), cutting `memory_vectors` roughly 4× on disk and in backups without re-embedding.
+     * Paginated by `rowid` so large vaults upgrade in < 1 MB of heap.
+     */
+    private fun compactFloat32Vectors(db: SQLiteDatabase) {
+        val update = db.compileStatement("UPDATE $VECTOR_TABLE SET vector_blob = ? WHERE rowid = ?")
+        try {
+            var lastRowId = 0L
+            val batch = ArrayList<Pair<Long, ByteArray>>(VECTOR_COMPACT_BATCH)
+            while (true) {
+                batch.clear()
+                var fetched = 0
+                db.rawQuery(
+                    """
+                    SELECT rowid, dimensions, vector_blob FROM $VECTOR_TABLE
+                    WHERE rowid > ? AND dimensions > 0 AND length(vector_blob) = dimensions * ${Float.SIZE_BYTES}
+                    ORDER BY rowid LIMIT $VECTOR_COMPACT_BATCH
+                    """.trimIndent(),
+                    arrayOf(lastRowId.toString())
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        fetched++
+                        val rowId = c.getLong(0)
+                        val dims = c.getInt(1)
+                        val blob = c.getBlob(2)
+                        lastRowId = rowId
+                        VectorCodec.compactLegacyBlob(blob, dims)?.let { compacted ->
+                            batch += rowId to compacted
+                        }
+                    }
+                }
+                if (fetched == 0) break
+                for ((rowId, compacted) in batch) {
+                    update.clearBindings()
+                    update.bindBlob(1, compacted)
+                    update.bindLong(2, rowId)
+                    update.executeUpdateDelete()
+                }
+            }
+        } finally {
+            update.close()
+        }
+    }
+
     /** v8: moves the one-vector-per-memory rows into the per-model table as `TEXT` vectors. */
     private fun rebuildVectorsPerModel(db: SQLiteDatabase) {
         val staging = "${VECTOR_TABLE}_v8"
@@ -448,7 +497,8 @@ class KistDatabaseHelper(context: Context) :
 
         /** A restore swap is renames plus one open; anything waiting longer gives up with an exception. */
         private const val SWAP_WAIT_SECONDS = 60L
-        const val DATABASE_VERSION = 10
+        private const val VECTOR_COMPACT_BATCH = 256
+        const val DATABASE_VERSION = 11
         const val FTS_TABLE = "memory_fts"
         const val VECTOR_TABLE = "memory_vectors"
         const val PIPELINE_VERSION = 5
