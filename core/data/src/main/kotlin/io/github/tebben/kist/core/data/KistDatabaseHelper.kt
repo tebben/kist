@@ -113,13 +113,15 @@ class KistDatabaseHelper(context: Context) :
                 captured_date TEXT NOT NULL,
                 captured_time TEXT NOT NULL,
                 exif_location TEXT,
-                media_name TEXT
+                media_name TEXT,
+                media_modified_iso TEXT
             )
             """.trimIndent()
         )
 
         createUserEditsTable(db)
         createUserTypesTable(db)
+        createUserDatesTable(db)
         createLocationTables(db)
 
         db.execSQL(
@@ -213,6 +215,12 @@ class KistDatabaseHelper(context: Context) :
                 // v11 (ADR 0020): compact legacy float32 vector BLOBs in-place to symmetric int8 (~4× smaller).
                 compactFloat32Vectors(db)
             }
+            if (oldVersion < 12) {
+                // v12 (ADR 0022): the user may move a memory to another day; the shared file's own date is kept
+                // at capture (like media_name) to suggest one. Older memories have no file date.
+                addColumnIfMissing(db, "raw_memories", "media_modified_iso", "TEXT")
+                createUserDatesTable(db)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -245,6 +253,31 @@ class KistDatabaseHelper(context: Context) :
             CREATE TABLE IF NOT EXISTS memory_user_types (
                 memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
                 media_type TEXT NOT NULL,
+                set_at_iso TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun addColumnIfMissing(db: SQLiteDatabase, table: String, column: String, type: String) {
+        val exists = db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+            generateSequence { if (c.moveToNext()) c.getString(1) else null }.any { it == column }
+        }
+        if (!exists) db.execSQL("ALTER TABLE $table ADD COLUMN $column $type")
+    }
+
+    /**
+     * User-picked day (and time) for a memory (ADR 0022), e.g. an old receipt saved today. Like `memory_user_edits`
+     * it is written only by an explicit user action and survives **Re-index vault**; `raw_memories.captured_date`
+     * keeps the day it was saved.
+     */
+    private fun createUserDatesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS memory_user_dates (
+                memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+                captured_date TEXT NOT NULL,
+                captured_time TEXT NOT NULL,
                 set_at_iso TEXT NOT NULL
             )
             """.trimIndent()
@@ -498,7 +531,7 @@ class KistDatabaseHelper(context: Context) :
         /** A restore swap is renames plus one open; anything waiting longer gives up with an exception. */
         private const val SWAP_WAIT_SECONDS = 60L
         private const val VECTOR_COMPACT_BATCH = 256
-        const val DATABASE_VERSION = 11
+        const val DATABASE_VERSION = 12
         const val FTS_TABLE = "memory_fts"
         const val VECTOR_TABLE = "memory_vectors"
         const val PIPELINE_VERSION = 5

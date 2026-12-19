@@ -100,7 +100,7 @@ object ReceiptFactExtractor {
     private val dmyNamedMonthPattern = Regex("""\b(\d{1,2})\s+([A-Za-zÀ-ÿ]+)\.?\s+(19\d{2}|20\d{2})\b""")
     private val mdyNamedMonthPattern = Regex("""\b([A-Za-zÀ-ÿ]+)\.?\s+(\d{1,2}),?\s+(19\d{2}|20\d{2})\b""")
 
-    private val monthMap = mapOf(
+    internal val monthMap = mapOf(
         "jan" to 1, "january" to 1, "januari" to 1, "januar" to 1, "janvier" to 1, "gennaio" to 1, "gen" to 1,
         "feb" to 2, "february" to 2, "februari" to 2, "februar" to 2, "fevrier" to 2, "février" to 2, "febbraio" to 2,
         "mar" to 3, "march" to 3, "mrt" to 3, "maart" to 3, "marz" to 3, "märz" to 3, "mär" to 3, "mars" to 3, "marzo" to 3,
