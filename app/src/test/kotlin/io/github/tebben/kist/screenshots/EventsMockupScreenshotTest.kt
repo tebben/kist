@@ -15,6 +15,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.tebben.kist.KistApplication
+import io.github.tebben.kist.core.model.DateSource
+import io.github.tebben.kist.core.model.DateSuggestion
 import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.Space
@@ -93,19 +95,19 @@ class EventsMockupScreenshotTest {
         val dentist = rec("Dentist check-up")
         val concert = rec("Concert Michael Prins")
         return listOf(
-            DateRow(extra(concert, 901, "Concert Racoon, Ziggo Dome", "TRAVEL", keepPlace = false), LocalDate.of(2026, 10, 10), LocalTime.of(20, 30)),
-            DateRow(extra(dentist, 902, "Tandarts controle", "HOME"), LocalDate.of(2026, 11, 12), LocalTime.of(10, 0)),
+            DateRow(extra(concert, 901, "Concert Racoon, Ziggo Dome", "TRAVEL", keepPlace = false), LocalDate.of(2026, 10, 10), LocalTime.of(20, 30), venue = "ZIGGO DOME · AMSTERDAM"),
+            DateRow(extra(dentist, 902, "Tandarts controle", "HOME"), LocalDate.of(2026, 11, 12), LocalTime.of(10, 0), venue = "STATIONSSTRAAT 12"),
             DateRow(extra(rec("Order M3"), 903, "Verjaardag oma", "HOME"), today),
-            DateRow(dentist, today.plusDays(1), LocalTime.of(9, 30)),
+            DateRow(dentist, today.plusDays(1), LocalTime.of(9, 30), venue = "STATIONSSTRAAT 12"),
             DateRow(rec("Call Marleen"), today.plusDays(1)),
-            DateRow(concert, today.plusDays(2), LocalTime.of(20, 0)),
-            DateRow(rec("NS Intercity"), today.plusDays(3), LocalTime.of(16, 10)),
-            DateRow(rec("Verkadefabriek"), today.plusDays(9), LocalTime.of(20, 30)),
+            DateRow(concert, today.plusDays(2), LocalTime.of(20, 0), venue = "W2 · DEN BOSCH", copies = 2),
+            DateRow(rec("NS Intercity"), today.plusDays(3), LocalTime.of(16, 10), venue = "DEN BOSCH → AMSTERDAM"),
+            DateRow(rec("Verkadefabriek"), today.plusDays(9), LocalTime.of(20, 30), venue = "VERKADEFABRIEK · DEN BOSCH"),
             DateRow(
                 rec("Siemens dishwasher"), LocalDate.of(2026, 12, 31), due = true,
                 title = "Coolblue B.V.", amount = "€ 649,00", amountNote = "Siemens dishwasher"
             ),
-            DateRow(rec("KLM KL1125"), today.plusDays(21), LocalTime.of(8, 40)),
+            DateRow(rec("KLM KL1125"), today.plusDays(21), LocalTime.of(8, 40), venue = "AMSTERDAM → COPENHAGEN"),
             DateRow(
                 extra(concert, 904, "Festival weekend — 3-day pass + camping", "TRAVEL", keepPlace = false),
                 LocalDate.of(2027, 1, 15), endDate = LocalDate.of(2027, 1, 17)
@@ -232,12 +234,12 @@ class EventsMockupScreenshotTest {
         DatesScreen()
         EventDatePickerSheet(
             PickerState(
-                selected = LocalDate.of(2027, 3, 2),
+                current = LocalDate.of(2027, 3, 2),
                 time = "08:30",
                 found = listOf(
-                    LocalDate.of(2027, 3, 2) to 0,
-                    LocalDate.of(2027, 2, 3) to 0,
-                    LocalDate.of(2027, 1, 15) to 1
+                    // "02-03 08:30": read day-first, the month-first reading one tap away.
+                    DateSuggestion(LocalDate.of(2027, 3, 2), DateSource.TEXT, "IN TEXT · 02-03", alternate = LocalDate.of(2027, 2, 3)),
+                    DateSuggestion(LocalDate.of(2027, 1, 15), DateSource.TEXT, "IN TEXT")
                 )
             )
         )

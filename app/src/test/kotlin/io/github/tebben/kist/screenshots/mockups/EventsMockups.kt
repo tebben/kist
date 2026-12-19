@@ -45,9 +45,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.tebben.kist.core.model.DateSuggestion
 import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.MemoryRecord
-import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.SearchMode
 import io.github.tebben.kist.ui.KistTab
 import io.github.tebben.kist.ui.Keybed
@@ -56,6 +56,7 @@ import io.github.tebben.kist.ui.components.DataBlock
 import io.github.tebben.kist.ui.components.DataLabel
 import io.github.tebben.kist.ui.components.FieldTextAction
 import io.github.tebben.kist.ui.components.InspectorChip
+import io.github.tebben.kist.ui.components.MemoryDatePicker
 import io.github.tebben.kist.ui.components.MemorySlot
 import io.github.tebben.kist.ui.components.MetaStyle
 import io.github.tebben.kist.ui.components.Op1DayTrackBar
@@ -108,7 +109,11 @@ data class DateRow(
     val title: String = record.raw.text,
     /** Second line, e.g. the invoice amount; the amount part renders in receipt green. */
     val amount: String? = null,
-    val amountNote: String? = null
+    val amountNote: String? = null,
+    /** Where the event happens, read from the text (`W2 · DEN BOSCH`); never the place the memory was saved. */
+    val venue: String? = null,
+    /** Memories folded into this one row (ticket PDF + screenshot of the same concert). */
+    val copies: Int = 1
 ) {
     val lastDay: LocalDate get() = endDate ?: date
 }
@@ -252,7 +257,16 @@ fun DatesVault(
                 .op1ReelBackground(palette),
             contentPadding = PaddingValues(0.dp)
         ) {
+            val searching = query.isNotBlank()
+            var nowShown = false
             sections.forEach { section ->
+                val pastSection = section.key.startsWith("p-")
+                // Searching: no empty TODAY bar; a NOW hairline splits past hits from those ahead.
+                if (searching && !pastSection && !nowShown) {
+                    nowShown = true
+                    item(key = "now") { NowLine(today) }
+                }
+                if (searching && section.isToday && section.rows.isEmpty()) return@forEach
                 stickyHeader(key = "h-${section.key}") {
                     Op1DayTrackBar(
                         title = section.title,
@@ -270,6 +284,27 @@ fun DatesVault(
             }
         }
         VaultDock(query = query, viewKeyOpen = viewKeyOpen, view = VaultView.DATES)
+    }
+}
+
+/** `● NOW · SAT 19 DEC ────`: where today falls among search hits; Vault yellow, nothing else. */
+@Composable
+fun NowLine(today: LocalDate) {
+    val colors = LocalKistColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(Modifier.size(5.dp).clip(RoundedCornerShape(50)).background(colors.find))
+        Text(
+            text = "NOW · ${weekday(today)} ${today.dayOfMonth} ${month(today)}",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.8.sp),
+            color = colors.find,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Box(Modifier.weight(1f).height(1.dp).background(colors.find.copy(alpha = 0.4f)))
     }
 }
 
@@ -410,13 +445,13 @@ fun androidx.compose.foundation.layout.BoxScope.DateTile(row: DateRow, today: Lo
     }
 }
 
-/** `IN 3D  ◎ HOME` left, Space right; past rows keep only place and Space. */
+/** `IN 3D  ◎ W2 · DEN BOSCH` left, `×2` and Space right; past rows keep only venue and Space. */
 @Composable
 fun DateHeaderRow(row: DateRow, countdown: String?) {
     val colors = LocalKistColors.current
     val palette = op1Palette()
     val isLight = palette.tileFlat.luminance() > 0.5f
-    val place = PlaceLabels.display(row.record)
+    val place = row.venue
     val pinTint = colors.ledGreen.copy(alpha = if (isLight) 0.85f else 0.78f)
     Row(
         modifier = Modifier.fillMaxWidth().height(12.dp),
@@ -440,6 +475,9 @@ fun DateHeaderRow(row: DateRow, countdown: String?) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
+        if (row.copies > 1) {
+            Text(text = "×${row.copies}", style = MetaStyle(), color = palette.inkMuted, maxLines = 1)
+        }
         SpaceMark(row.record.space, palette)
     }
 }
@@ -546,13 +584,17 @@ private fun PanelAction(label: String, color: Color) {
 // ── EVENT DATE picker ────────────────────────────────────────────────────────────────────────────────────
 
 data class PickerState(
-    val selected: LocalDate,
+    /** The date Kist read (or the one set before); the picker opens on it and marks it. */
+    val current: LocalDate,
     val time: String?,
-    /** Dates read from the text; pairs of an ambiguous `02-03` share a group and show `OR` between them. */
-    val found: List<Pair<LocalDate, Int>>
+    /** Dates read from the text; an ambiguous `02-03` carries its other reading as [DateSuggestion.alternate]. */
+    val found: List<DateSuggestion>
 )
 
-/** K·01 bottom sheet: OLED readout, found dates first, then year, month, Monday-first days, time, NO EVENT / DONE. */
+/**
+ * K·01 bottom sheet around the Inspector's own DATE picker (PR 72, [MemoryDatePicker]) with days ahead allowed:
+ * OLED readout, found dates as one-tap keys, year / month / day keys, a TIME field above SET, and NO EVENT.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EventDatePickerSheet(state: PickerState) {
@@ -590,59 +632,19 @@ fun EventDatePickerSheet(state: PickerState) {
             ) {
                 PickerReadout(state)
                 PickerTile {
-                    TileLabel("FOUND IN TEXT")
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.found.forEachIndexed { i, (date, group) ->
-                            if (i > 0) {
-                                if (state.found[i - 1].second == group) {
-                                    Text("OR", style = MaterialTheme.typography.labelSmall, color = palette.inkMuted)
-                                } else {
-                                    Spacer(Modifier.width(8.dp))
-                                }
-                            }
-                            InspectorChip(
-                                label = "${date.dayOfMonth} ${month(date)}",
-                                selected = date == state.selected,
-                                onClick = {}
-                            )
-                        }
-                    }
+                    MemoryDatePicker(
+                        current = state.current,
+                        saved = state.current,
+                        suggestions = state.found,
+                        today = KistClock.today(),
+                        onPick = {},
+                        allowFuture = true,
+                        savedLabel = "DETECTED",
+                        beforeSet = { TimeRow(state.time) }
+                    )
                 }
-                PickerTile {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TileLabel("YEAR", Modifier.weight(1f))
-                        StepKey("◀")
-                        Text(
-                            text = state.selected.year.toString(),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.ink,
-                            modifier = Modifier.padding(horizontal = 14.dp)
-                        )
-                        StepKey("▶")
-                    }
-                    MonthGrid(state.selected)
-                }
-                PickerTile { DayGrid(state.selected) }
-                PickerTile {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TileLabel("TIME", Modifier.weight(1f))
-                        TimeField(state.time)
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Op1SeamWidth)) {
-                    Op1PillKey(onClick = {}, height = 48.dp, pillHeight = 34.dp, modifier = Modifier.weight(1f)) { ink ->
-                        Text("no event", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
-                    }
-                    Op1PillKey(
-                        onClick = {},
-                        dotColor = colors.signal,
-                        dotBright = true,
-                        height = 48.dp,
-                        pillHeight = 34.dp,
-                        modifier = Modifier.weight(1f)
-                    ) { ink ->
-                        Text("done", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
-                    }
+                Op1PillKey(onClick = {}, height = 48.dp, pillHeight = 34.dp, modifier = Modifier.fillMaxWidth()) { ink ->
+                    Text("no event", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -672,8 +674,8 @@ private fun PickerReadout(state: PickerState) {
         )
         Text(
             text = buildAnnotatedString {
-                withStyle(SpanStyle(color = colors.displayMuted)) { append(weekday(state.selected) + "  ") }
-                append(state.selected.toString())
+                withStyle(SpanStyle(color = colors.displayMuted)) { append(weekday(state.current) + "  ") }
+                append(state.current.toString())
                 if (state.time != null) append("  " + state.time)
             },
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
@@ -693,126 +695,24 @@ private fun PickerTile(content: @Composable ColumnScope.() -> Unit) {
             .clip(RoundedCornerShape(Op1TileCorner))
             .background(palette.tileFlat)
             .op1TopCatchlight(isLight)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         content = content
     )
 }
 
+/** `TIME  [08:30▮]  ALL DAY`: the only part the memory DATE picker does not have. */
 @Composable
-private fun TileLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = op1Palette().inkMuted,
-        fontWeight = FontWeight.Bold,
-        modifier = modifier
-    )
-}
-
-@Composable
-private fun StepKey(glyph: String) {
+private fun TimeRow(time: String?) {
     val palette = op1Palette()
-    Box(
-        modifier = Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(palette.mediaWell)
-            .border(1.dp, palette.seam, RoundedCornerShape(4.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(glyph, style = MaterialTheme.typography.labelSmall, color = palette.ink)
-    }
-}
-
-@Composable
-private fun MonthGrid(selected: LocalDate) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        (1..12).chunked(6).forEach { months ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                months.forEach { m ->
-                    val label = java.time.Month.of(m).getDisplayName(DateTextStyle.SHORT, Locale.ENGLISH).uppercase()
-                    GridCell(label, selected = m == selected.monthValue, modifier = Modifier.weight(1f), height = 30.dp)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DayGrid(selected: LocalDate) {
-    val palette = op1Palette()
-    val first = selected.withDayOfMonth(1)
-    val lead = first.dayOfWeek.value - 1
-    val days = YearMonth.from(selected).lengthOfMonth()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row {
-            listOf("MO", "TU", "WE", "TH", "FR", "SA", "SU").forEach {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = palette.inkMuted,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        val cells = List(lead) { null } + (1..days).toList()
-        cells.chunked(7).forEach { week ->
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                (0 until 7).forEach { i ->
-                    val d = week.getOrNull(i)
-                    if (d == null) {
-                        Spacer(Modifier.weight(1f).height(34.dp))
-                    } else {
-                        DayCell(d, selected = d == selected.dayOfMonth, modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GridCell(label: String, selected: Boolean, modifier: Modifier, height: androidx.compose.ui.unit.Dp) {
-    val colors = LocalKistColors.current
-    val palette = op1Palette()
-    val shape = RoundedCornerShape(4.dp)
-    Box(
-        modifier = modifier
-            .height(height)
-            .clip(shape)
-            .background(if (selected) colors.signal else palette.mediaWell)
-            .border(1.dp, if (selected) colors.signal else palette.seam.copy(alpha = 0.5f), shape),
-        contentAlignment = Alignment.Center
-    ) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (selected) colors.onKey else palette.ink,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+            text = "TIME",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 1.sp),
+            color = palette.inkMuted,
+            modifier = Modifier.weight(1f)
         )
-    }
-}
-
-/** Days are plain figures on the plate; only the chosen one is a lit orange key. */
-@Composable
-private fun DayCell(day: Int, selected: Boolean, modifier: Modifier) {
-    val colors = LocalKistColors.current
-    val palette = op1Palette()
-    Box(
-        modifier = modifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (selected) colors.signal else Color.Transparent),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = day.toString(),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (selected) colors.onKey else palette.ink,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-        )
+        TimeField(time)
+        InspectorChip(label = "ALL DAY", selected = time == null, onClick = {})
     }
 }
 
@@ -822,21 +722,21 @@ private fun TimeField(time: String?) {
     val palette = op1Palette()
     Row(
         modifier = Modifier
-            .width(112.dp)
+            .width(104.dp)
             .clip(RoundedCornerShape(Op1TileCorner))
             .background(colors.display)
             .op1OledGlass()
             .border(1.dp, palette.oledRim, RoundedCornerShape(Op1TileCorner))
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = time ?: "--:--",
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 15.sp),
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp),
             color = if (time != null) colors.displayInk else colors.displayMuted,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f)
         )
-        Box(Modifier.size(width = 8.dp, height = 15.dp).background(colors.signal))
+        Box(Modifier.size(width = 7.dp, height = 14.dp).background(colors.signal))
     }
 }
