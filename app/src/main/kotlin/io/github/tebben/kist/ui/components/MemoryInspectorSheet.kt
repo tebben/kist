@@ -193,7 +193,13 @@ fun MemoryInspectorSheet(
     /** Drops the user's event fix, so Kist decides from the text again (undo of NOT AN EVENT, RESET of a date). */
     onResetEvent: () -> Unit = {},
     /** Dates offered in the EVENT DATE picker. */
-    eventSuggestions: List<DateSuggestion> = emptyList()
+    eventSuggestions: List<DateSuggestion> = emptyList(),
+    /**
+     * Reminders for this memory's event: `true` reminds, `false` silenced, `null` hides the REMIND line (reminders
+     * are off in Local Engine).
+     */
+    remind: Boolean? = null,
+    onSetRemind: (Boolean) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val context = LocalContext.current
@@ -453,7 +459,9 @@ fun MemoryInspectorSheet(
                                 onResetEvent = {
                                     openPicker = null
                                     onResetEvent()
-                                }
+                                },
+                                remind = remind,
+                                onSetRemind = onSetRemind
                             )
                         } else if (upcoming.size > 1) {
                             SpecRule()
@@ -1533,11 +1541,15 @@ private fun EventSpecRow(
     open: Boolean,
     onToggle: () -> Unit,
     onSetEvent: (EventDate?) -> Unit,
-    onResetEvent: () -> Unit
+    onResetEvent: () -> Unit,
+    remind: Boolean? = null,
+    onSetRemind: (Boolean) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val today = KistClock.today()
     val notEvent = record.raw.userEvent?.isNotEvent == true
+    // The REMIND line only matters for an event that is still ahead.
+    val remindable = remind != null && event != null && event.isUpcoming(today)
     val setByUser = event?.isSetByUser == true
     val detected = remember(record) { EventResolver.detect(record, today) }
     SpecIndexRow(
@@ -1561,51 +1573,69 @@ private fun EventSpecRow(
             else -> null
         }
     ) {
-        var timeText by remember(record.raw.id, event) { mutableStateOf(event?.start?.time?.toString().orEmpty()) }
-        val current = event?.start?.date ?: today
-        MemoryDatePicker(
-            current = current,
-            saved = detected?.start?.date ?: current,
-            suggestions = suggestions,
-            today = today,
-            allowFuture = true,
-            savedLabel = if (detected != null) "DETECTED" else "TODAY",
-            alwaysSettable = true,
-            beforeSet = {
+        Column {
+            if (remindable) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "TIME",
+                        text = "REMIND",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.muted,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)
                     )
-                    Op1OledTextField(
-                        value = timeText,
-                        onValueChange = { typed -> timeText = typed.filter { it.isDigit() || it == ':' || it == '.' }.take(5) },
-                        cursorColor = colors.signal,
-                        textStyle = MaterialTheme.typography.titleMedium.copy(color = colors.displayInk),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.width(96.dp)
-                    )
-                    FieldTextAction(label = "ALL DAY", color = if (timeText.isBlank()) colors.signal else colors.muted, onClick = { timeText = "" })
+                    SlideSwitch(on = remind == true, onChange = onSetRemind, name = "Remind")
                 }
-            },
-            onPick = { day ->
-                val time = EVENT_TIME.find(timeText.trim())?.let { m ->
-                    java.time.LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
-                }
-                onSetEvent(EventDate(day, time))
             }
-        )
-        if (setByUser) {
-            Box(Modifier.padding(top = 10.dp)) {
-                FieldTextAction(label = "NOT AN EVENT", color = colors.muted, onClick = { onSetEvent(null) })
+            var timeText by remember(record.raw.id, event) { mutableStateOf(event?.start?.time?.toString().orEmpty()) }
+            val current = event?.start?.date ?: today
+            MemoryDatePicker(
+                current = current,
+                saved = detected?.start?.date ?: current,
+                suggestions = suggestions,
+                today = today,
+                allowFuture = true,
+                savedLabel = if (detected != null) "DETECTED" else "TODAY",
+                alwaysSettable = true,
+                beforeSet = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "TIME",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Op1OledTextField(
+                            value = timeText,
+                            onValueChange = { typed -> timeText = typed.filter { it.isDigit() || it == ':' || it == '.' }.take(5) },
+                            cursorColor = colors.signal,
+                            textStyle = MaterialTheme.typography.titleMedium.copy(color = colors.displayInk),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.width(96.dp)
+                        )
+                        FieldTextAction(label = "ALL DAY", color = if (timeText.isBlank()) colors.signal else colors.muted, onClick = { timeText = "" })
+                    }
+                },
+                onPick = { day ->
+                    val time = EVENT_TIME.find(timeText.trim())?.let { m ->
+                        java.time.LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
+                    }
+                    onSetEvent(EventDate(day, time))
+                }
+            )
+            if (setByUser) {
+                Box(Modifier.padding(top = 10.dp)) {
+                    FieldTextAction(label = "NOT AN EVENT", color = colors.muted, onClick = { onSetEvent(null) })
+                }
             }
         }
     }
