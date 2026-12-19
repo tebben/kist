@@ -63,6 +63,7 @@ import io.github.tebben.kist.BuildConfig
 import io.github.tebben.kist.KistContainer
 import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
 import io.github.tebben.kist.core.engine.HeavyQueueState
+import io.github.tebben.kist.core.model.DateSuggestion
 import io.github.tebben.kist.core.model.DuplicateMatch
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.KnownPlace
@@ -286,6 +287,7 @@ fun KistApp(
     }
     var reindexBannerDismissed by remember { mutableStateOf(uiPrefs.getBoolean(KEY_REINDEX_BANNER_DISMISSED, false)) }
     var inspectedDuplicates by remember { mutableStateOf<List<DuplicateMatch>>(emptyList()) }
+    var inspectedDateSuggestions by remember { mutableStateOf<List<DateSuggestion>>(emptyList()) }
     // Memories whose inline AI pass is running right now, for the cards' progress line.
     var aiInFlight by remember { mutableStateOf(setOf<Long>()) }
 
@@ -504,6 +506,11 @@ fun KistApp(
     LaunchedEffect(inspectedMemory?.raw?.id, inspectedMemory?.derived?.status) {
         val id = inspectedMemory?.raw?.id
         inspectedDuplicates = if (id == null) emptyList() else container.repository.findDuplicates(id)
+    }
+
+    // Dates found in the text, file name or file (ADR 0022); OCR may still be running when the Inspector opens.
+    LaunchedEffect(inspectedMemory?.raw?.id, inspectedMemory?.derived?.status, inspectedMemory?.raw?.capturedDate) {
+        inspectedDateSuggestions = inspectedMemory?.let { container.repository.dateSuggestions(it) } ?: emptyList()
     }
 
     // Manual or background AI passes finished: pick up new captions, summaries, tags, and Spaces.
@@ -1153,6 +1160,16 @@ fun KistApp(
                 }
             },
             onOpenMemory = { inspectedMemory = it },
+            dateSuggestions = inspectedDateSuggestions,
+            onSetDate = { date ->
+                scope.launch {
+                    val memoryId = record.raw.id
+                    container.repository.setUserDate(memoryId, date)?.let { updated ->
+                        if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
+                    }
+                    refreshVaultData()
+                }
+            },
             onAddToCalendar = { date -> CalendarHandoff.addEvent(context, record, date) },
             onDeleteMemory = {
                 inspectedMemory = null

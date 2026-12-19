@@ -68,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.core.model.CapturePlaceholders
+import io.github.tebben.kist.core.model.DateSuggestion
 import io.github.tebben.kist.core.model.DuplicateMatch
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.EventDate
@@ -164,6 +165,12 @@ fun MemoryInspectorSheet(
     knownPlaces: List<KnownPlace> = emptyList(),
     /** Opens the Vault map on this memory. */
     onShowOnMap: (MemoryRecord) -> Unit = {},
+    /** Dates found for this memory (ADR 0022), offered as keys in the DATE picker. */
+    dateSuggestions: List<DateSuggestion> = emptyList(),
+    /** Moves the memory to a day; `null` returns it to the day it was saved. */
+    onSetDate: (LocalDate?) -> Unit = {},
+    /** Opens with the DATE picker unfolded (screenshots). */
+    initiallyOpenPicker: String? = null,
     /** Spec row for the memory's event, given its row number; replaces the `N UPCOMING` dates fold. */
     eventRow: (@Composable (number: String) -> Unit)? = null
 ) {
@@ -173,7 +180,7 @@ fun MemoryInspectorSheet(
     var confirmDelete by remember(record.raw.id) { mutableStateOf(false) }
     var detailsOpen by remember(record.raw.id) { mutableStateOf(false) }
     // SPACE and TYPE are one-line spec rows; at most one of them is open to pick from.
-    var openPicker by remember(record.raw.id) { mutableStateOf<String?>(null) }
+    var openPicker by remember(record.raw.id) { mutableStateOf(initiallyOpenPicker) }
     var copied by remember(record.raw.id) { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
@@ -225,7 +232,7 @@ fun MemoryInspectorSheet(
                     .padding(Op1SeamWidth),
                 verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
             ) {
-                InspectorHeader(record, palette)
+                InspectorHeader(record, palette, onDateClick = { openPicker = PICK_DATE })
 
                 Column(
                     modifier = Modifier
@@ -339,8 +346,8 @@ fun MemoryInspectorSheet(
 
                     val hasType = MediaType.choicesFor(record.raw.kind).isNotEmpty()
                     // Numbers are fixed up front: a counter bumped while composing would drift on recomposition.
-                    val typeNumber = 2
-                    val datesNumber = if (hasType) 3 else 2
+                    val typeNumber = 3
+                    val datesNumber = if (hasType) 4 else 3
                     val detailsNumber = datesNumber + if (eventRow != null || upcoming.size > 1) 1 else 0
                     val typeUserSet = record.raw.userMediaType != null || record.raw.userKeepsNote
 
@@ -357,6 +364,36 @@ fun MemoryInspectorSheet(
                                 openPicker = null
                                 onAssignSpace(id)
                             }
+                        }
+                        SpecRule()
+                        val today = KistClock.today()
+                        val shownDate = runCatching { LocalDate.parse(record.raw.capturedDate) }.getOrDefault(today)
+                        SpecIndexRow(
+                            number = "02",
+                            label = "DATE",
+                            led = if (record.raw.isRedated) colors.signal else colors.muted,
+                            value = record.raw.capturedDate + (inspectorWeekday(record.raw.capturedDate)?.let { " · $it" } ?: ""),
+                            note = when {
+                                record.raw.isRedated -> "SET BY YOU"
+                                dateSuggestions.isNotEmpty() -> "${dateSuggestions.size} FOUND"
+                                else -> null
+                            },
+                            open = openPicker == PICK_DATE,
+                            onToggle = { openPicker = if (openPicker == PICK_DATE) null else PICK_DATE },
+                            trailing = if (record.raw.isRedated) {
+                                { FieldTextAction(label = "RESET", color = colors.signal, onClick = { onSetDate(null) }) }
+                            } else null
+                        ) {
+                            MemoryDatePicker(
+                                current = shownDate,
+                                saved = runCatching { LocalDate.parse(record.raw.savedDate) }.getOrDefault(shownDate),
+                                suggestions = dateSuggestions,
+                                today = today,
+                                onPick = { day ->
+                                    openPicker = null
+                                    onSetDate(day)
+                                }
+                            )
                         }
                         if (hasType) {
                             SpecRule()
@@ -775,7 +812,7 @@ private fun InspectorActionBar(
  * ghost digits on the left, capture time & date on the right, and type / weekday / Space telemetry below.
  */
 @Composable
-private fun InspectorHeader(record: MemoryRecord, palette: Op1Palette) {
+private fun InspectorHeader(record: MemoryRecord, palette: Op1Palette, onDateClick: () -> Unit = {}) {
     val colors = LocalKistColors.current
     val number = record.raw.code.substringAfterLast('·')
     val type = listOfNotNull(
@@ -821,7 +858,11 @@ private fun InspectorHeader(record: MemoryRecord, palette: Op1Palette) {
                 )
             }
             Spacer(Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.clickable(onClick = onDateClick)
+            ) {
                 val timeStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, letterSpacing = 0.8.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (timeParts.size == 2) {
@@ -1019,6 +1060,9 @@ private fun DetailsContent(record: MemoryRecord) {
             SpecRow("ORIGINAL", record.raw.rawText, valueMono = false, valueColor = colors.muted)
         }
         SpecRow("CAPTURED", "${record.raw.capturedDate} ${record.raw.capturedTime}")
+        if (record.raw.isRedated) {
+            SpecRow("SAVED", "${record.raw.originalDate} ${record.raw.originalTime}", valueColor = colors.muted)
+        }
         record.raw.mediaName?.let { SpecRow("FILE", it) }
         record.location?.let { location ->
             val source = when (location.source) {
@@ -1115,6 +1159,7 @@ private fun typeValue(record: MemoryRecord): String {
 
 private const val PICK_SPACE = "space"
 private const val PICK_TYPE = "type"
+private const val PICK_DATE = "date"
 
 /** Flush modular spec matrix (SPACE, TYPE, DATES, DETAILS) living directly inside the OP-1 seam grid. */
 @Composable

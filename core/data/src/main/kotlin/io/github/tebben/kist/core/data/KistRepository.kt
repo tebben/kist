@@ -10,7 +10,9 @@ import io.github.tebben.kist.core.engine.AiSummaryText
 import io.github.tebben.kist.core.engine.EmbeddingDocument
 import io.github.tebben.kist.core.model.MemoryMarkdown
 import io.github.tebben.kist.core.engine.EmbeddingEngine
+import io.github.tebben.kist.core.engine.DateSuggester
 import io.github.tebben.kist.core.engine.EventDateExtractor
+import io.github.tebben.kist.core.engine.PdfDates
 import io.github.tebben.kist.core.engine.MediaTypeDetector
 import io.github.tebben.kist.core.engine.InboxDefaultSpaceClassifier
 import io.github.tebben.kist.core.engine.LlmEnrichmentInput
@@ -26,6 +28,7 @@ import io.github.tebben.kist.core.engine.Sha256Verifier
 import io.github.tebben.kist.core.engine.SpaceClassifier
 import io.github.tebben.kist.core.engine.SpaceTagging
 import io.github.tebben.kist.core.model.CapturePlaceholders
+import io.github.tebben.kist.core.model.DateSuggestion
 import io.github.tebben.kist.core.model.DefaultSpaces
 import io.github.tebben.kist.core.model.DerivedEnrichment
 import io.github.tebben.kist.core.model.DuplicateMatch
@@ -71,6 +74,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.io.File
+import java.io.RandomAccessFile
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -145,6 +150,7 @@ class KistRepository(
         val kind = stored?.first?.kind ?: MemoryKind.FACT
         if (kind == MemoryKind.FACT && rawText.isBlank()) return@withContext null
         val mediaName = stored?.first?.displayName
+        val mediaModifiedIso = stored?.first?.modifiedIso
         val exif = relPath?.takeIf { kind == MemoryKind.IMAGE }
             ?.let { mediaManager.resolveMediaFile(it) }
             ?.let { ExifContextReader.read(it) }
@@ -174,6 +180,7 @@ class KistRepository(
                 put("captured_time", capturedTime)
                 put("exif_location", exif?.locationLabel)
                 put("media_name", mediaName)
+                put("media_modified_iso", mediaModifiedIso)
             }
             val insertedId = db.insertOrThrow("raw_memories", null, rawValues)
             val exifLat = exif?.latitude
@@ -955,6 +962,113 @@ class KistRepository(
     }
 
     /**
+     * Moves [memoryId] to [date] (ADR 0022), keeping its time of day: stored in the `memory_user_dates` overlay, never
+     * in `raw_memories`. `null`, or the day it was saved, removes the overlay. Stream, Vault and Ask follow the new
+     * day. A receipt whose facts fell back to the saved day gets them rebuilt; an AI caption is kept.
+     */
+    suspend fun setUserDate(memoryId: Long, date: LocalDate?): MemoryRecord? = withContext(ioDispatcher) {
+        enrichmentMutex.withLock {
+            val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
+            val raw = current.raw
+            val savedDate = raw.savedDate
+            val savedTime = raw.originalTime ?: raw.capturedTime
+            val db = dbHelper.writableDatabase
+            val idArg = arrayOf(memoryId.toString())
+            if (date == null || date.toString() == savedDate) {
+                db.delete("memory_user_dates", "memory_id = ?", idArg)
+            } else {
+                db.replaceOrThrow("memory_user_dates", null, ContentValues().apply {
+                    put("memory_id", memoryId)
+                    put("captured_date", date.toString())
+                    put("captured_time", savedTime)
+                    put("set_at_iso", KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
+                })
+            }
+            val moved = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
+            refreshReceiptFactDate(moved)
+            notifyChanged()
+            getRecordsByIds(listOf(memoryId)).firstOrNull()
+        }
+    }
+
+    /**
+     * Receipt facts name the memory's own day when the OCR shows none. After a move they must name the new day:
+     * without an AI caption the deterministic rows are rebuilt; with one only the facts change, so the caption stays.
+     */
+    private suspend fun refreshReceiptFactDate(record: MemoryRecord) {
+        if (record.mediaType != MediaType.RECEIPT) return
+        val ocrText = record.derived.ocrText?.takeIf { it.isNotBlank() } ?: return
+        val facts = ReceiptFactExtractor.buildReceiptStructuredFacts(ocrText, record.raw.capturedDate)
+        if (facts == record.derived.structuredFacts) return
+        if (record.derived.status != EnrichmentStatus.LLM_INDEXED) {
+            enrichMemoryLocked(record.raw.id, runOcr = false, runLlm = false)
+            return
+        }
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            db.update(
+                "derived_enrichments",
+                ContentValues().apply { put("structured_facts", facts) },
+                "memory_id = ?",
+                arrayOf(record.raw.id.toString())
+            )
+            upsertFtsRow(
+                db = db,
+                memoryId = record.raw.id,
+                rawText = ftsRawText(record.raw),
+                ocrText = ocrText,
+                summary = record.derived.summary.orEmpty(),
+                structuredFacts = facts,
+                tags = record.derived.tags.joinToString(" "),
+                exifLocation = PlaceLabels.searchable(record).orEmpty()
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
+     * Dates [record] could be moved to (ADR 0022): dates in its note and text, its file name, a PDF's own creation
+     * date and the shared file's date, best first. See [DateSuggester].
+     */
+    suspend fun dateSuggestions(record: MemoryRecord, today: LocalDate = KistClock.today()): List<DateSuggestion> =
+        withContext(ioDispatcher) {
+            val saved = runCatching { LocalDate.parse(record.raw.savedDate) }.getOrNull() ?: today
+            val current = runCatching { LocalDate.parse(record.raw.capturedDate) }.getOrNull() ?: saved
+            val pdfCreated = mediaManager.resolveMediaFile(record.raw.mediaRelPath)
+                ?.takeIf { record.raw.mediaExtension == "pdf" }
+                ?.let { readPdfCreationDate(it) }
+            val fileModified = record.raw.mediaModifiedIso
+                ?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+            DateSuggester.suggest(
+                text = listOfNotNull(record.raw.text, record.derived.ocrText).joinToString("\n"),
+                fileName = record.raw.mediaName,
+                pdfCreated = pdfCreated,
+                fileModified = fileModified,
+                savedDate = saved,
+                currentDate = current,
+                today = today
+            )
+        }
+
+    /** Scans the head and tail of a vault PDF for its `CreationDate`; see [PdfDates]. */
+    private fun readPdfCreationDate(file: File): LocalDate? = runCatching {
+        RandomAccessFile(file, "r").use { f ->
+            val length = f.length()
+            val windows = if (length <= 2L * PdfDates.SCAN_BYTES) listOf(0L to length) else
+                listOf(0L to PdfDates.SCAN_BYTES.toLong(), (length - PdfDates.SCAN_BYTES) to PdfDates.SCAN_BYTES.toLong())
+            windows.firstNotNullOfOrNull { (start, size) ->
+                val bytes = ByteArray(size.toInt())
+                f.seek(start)
+                f.readFully(bytes)
+                PdfDates.creationDate(String(bytes, Charsets.ISO_8859_1))
+            }
+        }
+    }.getOrNull()
+
+    /**
      * Other memories that look like the same thing as [memoryId]: a byte-identical media file, or (for
      * receipts) the same purchase per [ReceiptIdentity], such as the paper receipt and the emailed PDF.
      */
@@ -1213,15 +1327,17 @@ class KistRepository(
     suspend fun streamPositionOf(id: Long): Int? = withContext(ioDispatcher) {
         val db = dbHelper.readableDatabase
         val (date, time) = db.rawQuery(
-            "SELECT r.captured_date, r.captured_time FROM raw_memories r " +
-                "JOIN derived_enrichments d ON d.memory_id = r.id JOIN spaces s ON s.id = d.space_id WHERE r.id = ?",
+            "SELECT $EFFECTIVE_DATE, $EFFECTIVE_TIME FROM raw_memories r " +
+                "JOIN derived_enrichments d ON d.memory_id = r.id JOIN spaces s ON s.id = d.space_id " +
+                "LEFT JOIN memory_user_dates ud ON ud.memory_id = r.id WHERE r.id = ?",
             arrayOf(id.toString())
         ).use { c -> if (c.moveToFirst()) c.getString(0) to c.getString(1) else return@withContext null }
         db.rawQuery(
             "SELECT COUNT(*) FROM raw_memories r " +
                 "JOIN derived_enrichments d ON d.memory_id = r.id JOIN spaces s ON s.id = d.space_id " +
-                "WHERE r.captured_date > ?1 OR (r.captured_date = ?1 AND r.captured_time > ?2) " +
-                "OR (r.captured_date = ?1 AND r.captured_time = ?2 AND r.id > ?3)",
+                "LEFT JOIN memory_user_dates ud ON ud.memory_id = r.id " +
+                "WHERE $EFFECTIVE_DATE > ?1 OR ($EFFECTIVE_DATE = ?1 AND $EFFECTIVE_TIME > ?2) " +
+                "OR ($EFFECTIVE_DATE = ?1 AND $EFFECTIVE_TIME = ?2 AND r.id > ?3)",
             arrayOf(date, time, id.toString())
         ).use { c -> c.moveToFirst(); c.getInt(0) }
     }
@@ -1468,11 +1584,17 @@ class KistRepository(
             args += knownPlaceId.toString()
         }
         if (locatedOnly) where += "loc.latitude IS NOT NULL"
+        val whereSql = if (where.isNotEmpty()) " WHERE ${where.joinToString(" AND ")} " else ""
         val sql = buildString {
             append(BASE_RECORD_SELECT)
-            if (where.isNotEmpty()) append(" WHERE ${where.joinToString(" AND ")} ")
-            append(" ORDER BY r.captured_date DESC, r.captured_time DESC, r.id DESC")
-            if (limit != null) append(" LIMIT $limit")
+            if (limit == null) {
+                append(whereSql)
+            } else {
+                // A day the user picked sorts by an expression the index cannot serve; picking the window's ids first
+                // keeps SQLite from reading every row's OCR text into the sorter just to keep the newest [limit].
+                append(" WHERE r.id IN (SELECT r.id FROM raw_memories r $ORDER_JOINS $whereSql $STREAM_ORDER LIMIT $limit)")
+            }
+            append(" $STREAM_ORDER")
         }
         val list = mutableListOf<MemoryRecord>()
         dbHelper.readableDatabase.rawQuery(sql, args.toTypedArray().ifEmpty { null }).use { c ->
@@ -1509,6 +1631,8 @@ class KistRepository(
     private fun readRecord(c: Cursor): MemoryRecord {
         val id = c.getLong(0)
         val kind = runCatching { MemoryKind.valueOf(c.getString(1)) }.getOrDefault(MemoryKind.FACT)
+        // ADR 0022: a day the user picked replaces the saved day everywhere; the saved one stays in originalDate.
+        val redated = !c.isNull(38)
         val raw = RawMemory(
             id = id,
             code = EuropeanFormat.formatMemoryCode(id),
@@ -1516,8 +1640,11 @@ class KistRepository(
             rawText = c.getString(2),
             mediaRelPath = c.getString(3),
             capturedAtIso = c.getString(4),
-            capturedDate = c.getString(5),
-            capturedTime = c.getString(6),
+            capturedDate = if (redated) c.getString(38) else c.getString(5),
+            capturedTime = if (redated) c.getString(39) else c.getString(6),
+            originalDate = if (redated) c.getString(5) else null,
+            originalTime = if (redated) c.getString(6) else null,
+            mediaModifiedIso = c.getString(40),
             exifLocation = c.getString(7),
             editedText = c.getString(22),
             editedAtIso = c.getString(23),
@@ -1639,6 +1766,23 @@ class KistRepository(
          * structured_facts, tags, exif_location. What the user wrote counts most; long OCR text least.
          */
         private val FTS_COLUMN_WEIGHTS = doubleArrayOf(0.0, 2.0, 0.8, 1.0, 1.0, 1.5, 1.0)
+        /** The day a memory shows: the user's pick (ADR 0022), otherwise the day it was saved. */
+        private const val EFFECTIVE_DATE = "COALESCE(ud.captured_date, r.captured_date)"
+        private const val EFFECTIVE_TIME = "COALESCE(ud.captured_time, r.captured_time)"
+
+        /** Stream / Vault order; [streamPositionOf] counts with the same order. */
+        private const val STREAM_ORDER = "ORDER BY $EFFECTIVE_DATE DESC, $EFFECTIVE_TIME DESC, r.id DESC"
+
+        /** Every table a [queryOrderedRecords] filter or the order may name, without the wide columns. */
+        private val ORDER_JOINS = """
+            JOIN derived_enrichments d ON d.memory_id = r.id
+            JOIN spaces s ON s.id = d.space_id
+            LEFT JOIN memory_locations loc ON loc.memory_id = r.id
+            LEFT JOIN memory_places p ON p.memory_id = r.id
+            LEFT JOIN memory_user_types ut ON ut.memory_id = r.id
+            LEFT JOIN memory_user_dates ud ON ud.memory_id = r.id
+        """.trimIndent().replace('\n', ' ')
+
         private val BASE_RECORD_SELECT = """
             SELECT
                 r.id, r.kind, r.raw_text, r.media_rel_path,
@@ -1650,7 +1794,8 @@ class KistRepository(
                 d.media_type, r.media_name,
                 d.media_sha256, d.event_dates, ut.media_type,
                 loc.latitude, loc.longitude, loc.accuracy_m, loc.source,
-                p.memory_id, p.offline_label, p.geocoder_label, p.known_place_id, kp.name
+                p.memory_id, p.offline_label, p.geocoder_label, p.known_place_id, kp.name,
+                ud.captured_date, ud.captured_time, r.media_modified_iso
             FROM raw_memories r
             JOIN derived_enrichments d ON d.memory_id = r.id
             JOIN spaces s ON s.id = d.space_id
@@ -1659,6 +1804,7 @@ class KistRepository(
             LEFT JOIN memory_locations loc ON loc.memory_id = r.id
             LEFT JOIN memory_places p ON p.memory_id = r.id
             LEFT JOIN known_places kp ON kp.id = p.known_place_id
+            LEFT JOIN memory_user_dates ud ON ud.memory_id = r.id
         """.trimIndent()
     }
 }

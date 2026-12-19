@@ -147,7 +147,16 @@ data class RawMemory(
      * The user marked this note as a plain note in the Inspector (`memory_user_types.media_type = 'NOTE'`), so a
      * detected [MediaType.RECIPE] is ignored.
      */
-    val userKeepsNote: Boolean = false
+    val userKeepsNote: Boolean = false,
+    /**
+     * The day the memory was saved, when the user moved it to another day in the Inspector
+     * (`memory_user_dates` overlay, ADR 0022). [capturedDate] / [capturedTime] then hold the user's pick, which
+     * Stream order, Vault, Ask and the header all read; `raw_memories` keeps the original. `null` when not moved.
+     */
+    val originalDate: String? = null,
+    val originalTime: String? = null,
+    /** Last-modified time the sharing app reported for the attached file (`YYYY-MM-DDTHH:mm:ss`), when known. */
+    val mediaModifiedIso: String? = null
 ) {
     /** Current user-facing content: the latest user edit, otherwise the original capture. */
     val text: String get() = editedText ?: rawText
@@ -156,6 +165,12 @@ data class RawMemory(
     val mediaExtension: String? get() = mediaRelPath?.substringAfterLast('.', "")?.lowercase()?.ifEmpty { null }
 
     val isEdited: Boolean get() = editedText != null
+
+    /** True when the user moved this memory to another day (see [originalDate]). */
+    val isRedated: Boolean get() = originalDate != null
+
+    /** The day the memory was saved on, whether or not it was moved since. */
+    val savedDate: String get() = originalDate ?: capturedDate
 }
 
 /** Re-indexable AI/OCR metadata derived from a [RawMemory]. */
