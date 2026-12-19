@@ -1,4 +1,4 @@
-# Data Model & SQLite Schema (`kist.db` · v12)
+# Data Model & SQLite Schema (`kist.db` · v13)
 
 Implemented in `core/data/.../KistDatabaseHelper.kt`.
 
@@ -98,6 +98,14 @@ CREATE TABLE derived_enrichments (
     event_dates TEXT                -- v4: JSON array of dates found in the text, e.g. '["2027-01-09T10:30","2027-01-01"]'
 );
 
+-- v13: last failed enrichment step per memory; derived, deleted when that step succeeds
+CREATE TABLE enrichment_failures (
+    memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+    stage TEXT NOT NULL,            -- 'INDEX' (OCR / file text, type, facts, dates, vectors) | 'AI' (local LLM pass)
+    reason TEXT NOT NULL,           -- short, e.g. 'IOException: cannot decode image' or 'AI gave no usable text'
+    failed_at_iso TEXT NOT NULL
+);
+
 -- v8 (ADR 0016): one row per memory, embedding model and kind, so models never overwrite each other
 CREATE TABLE memory_vectors (
     memory_id INTEGER NOT NULL REFERENCES raw_memories(id) ON DELETE CASCADE,
@@ -154,3 +162,4 @@ CREATE TABLE chat_space_scopes (
 13. **Facts are receipt-only** (v9): `structured_facts` holds what `ReceiptFactExtractor` parsed from a receipt's OCR (store, total, date, serials). Other memories leave it `NULL` (the v9 upgrade cleared the old note/OCR excerpts there and in `memory_fts`); Ask names those sources by their own text, summary or OCR.
 14. **Compact int8 search vectors** (v11, ADR 0020): `memory_vectors.vector_blob` stores a 7-byte header (`'K'`, `'Q'`, `0x01`, little-endian float32 per-vector `scale`) plus `dimensions` signed int8 bytes (`775 B` for 768 dims, `~4×` smaller on disk and in `.kistbackup`). Upgrade from v10 compacts legacy float32 rows (`dimensions * 4` bytes) in-place in 256-row batches without re-embedding or touching `raw_memories`, and `VectorCodec` continues to read legacy float32 BLOBs transparently. In RAM, `KistRepository` caches each `(model_id, kind, dimensions)` slice in a flat contiguous `FlatInt8VectorSet` (`~780 B` per 768-dim vector).
 15. **Moved dates** (ADR 0022, v12) live in `memory_user_dates`. Records read the picked day as `captured_date` (original in `RawMemory.originalDate`); Stream / Vault order and `streamPositionOf` use `COALESCE(ud.captured_date, r.captured_date)`. RESET, or picking the saved day, deletes the row.
+16. **Failures are recorded, not swallowed** (v13). An exception during a memory's read, or an AI pass that fails or returns nothing usable, writes one `enrichment_failures` row (an `INDEX` failure outranks a later `AI` one) and the batch moves on to the next memory. A memory whose very first read fails goes from `PENDING` to `FAILED`, so it no longer shows READING… or keeps the worker retrying; an already indexed memory keeps what it had. The row is deleted when that step next succeeds: the Inspector's **RE-INDEX** key (`KistRepository.reindexMemory`, one memory, AI pass inline), Local Engine's **retry failed** (`retryFailedMemories`) or **Re-index vault**. Automatic passes do not retry `FAILED` reads; the AI backlog still retries `AI` failures as before.

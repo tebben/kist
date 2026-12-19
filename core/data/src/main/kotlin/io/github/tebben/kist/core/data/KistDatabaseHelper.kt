@@ -122,6 +122,7 @@ class KistDatabaseHelper(context: Context) :
         createUserEditsTable(db)
         createUserTypesTable(db)
         createUserDatesTable(db)
+        createEnrichmentFailuresTable(db)
         createLocationTables(db)
 
         db.execSQL(
@@ -221,6 +222,10 @@ class KistDatabaseHelper(context: Context) :
                 addColumnIfMissing(db, "raw_memories", "media_modified_iso", "TEXT")
                 createUserDatesTable(db)
             }
+            if (oldVersion < 13) {
+                // v13: failed reads / AI passes are recorded instead of swallowed; nothing to backfill.
+                createEnrichmentFailuresTable(db)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -279,6 +284,23 @@ class KistDatabaseHelper(context: Context) :
                 captured_date TEXT NOT NULL,
                 captured_time TEXT NOT NULL,
                 set_at_iso TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    /**
+     * Last failed enrichment step per memory (`INDEX` = OCR / text / vectors, `AI` = local LLM pass). Derived and
+     * rebuildable like `derived_enrichments`: a successful pass deletes the row, **Re-index vault** retries every one.
+     */
+    private fun createEnrichmentFailuresTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS enrichment_failures (
+                memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+                stage TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                failed_at_iso TEXT NOT NULL
             )
             """.trimIndent()
         )
@@ -531,7 +553,7 @@ class KistDatabaseHelper(context: Context) :
         /** A restore swap is renames plus one open; anything waiting longer gives up with an exception. */
         private const val SWAP_WAIT_SECONDS = 60L
         private const val VECTOR_COMPACT_BATCH = 256
-        const val DATABASE_VERSION = 12
+        const val DATABASE_VERSION = 13
         const val FTS_TABLE = "memory_fts"
         const val VECTOR_TABLE = "memory_vectors"
         const val PIPELINE_VERSION = 5

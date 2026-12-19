@@ -105,8 +105,31 @@ enum class EnrichmentStatus {
     OCR_INDEXED,
     /** Enriched by the local LLM/VLM (caption, summary, tags) on top of OCR/embedding indexing. */
     LLM_INDEXED,
+    /** The first read (OCR / file text, type, search vectors) failed; see [EnrichmentFailure]. */
     FAILED
 }
+
+/** Which enrichment step failed: the read that makes a memory searchable, or the local AI pass on top of it. */
+enum class EnrichmentStage {
+    /** OCR or file text, type detection, facts, dates and search vectors. */
+    INDEX,
+    /** Local LLM/VLM caption, summary and tags. */
+    AI;
+
+    companion object {
+        fun fromName(name: String?): EnrichmentStage? = entries.firstOrNull { it.name == name }
+    }
+}
+
+/**
+ * Last failed enrichment step of one memory, kept in the rebuildable `enrichment_failures` table until that step
+ * succeeds (the next pass, the memory's RE-INDEX key, or **Re-index vault**). [reason] is short and for humans.
+ */
+data class EnrichmentFailure(
+    val stage: EnrichmentStage,
+    val reason: String,
+    val failedAtIso: String
+)
 
 /** Logical archive bucket used to organize memories and future chat scopes. */
 data class Space(
@@ -190,7 +213,9 @@ data class DerivedEnrichment(
     /** SHA-256 of the vault media file, for exact-duplicate checks. */
     val mediaSha256: String? = null,
     /** Dates (and times) mentioned in the memory's text, oldest first as found. */
-    val eventDates: List<EventDate> = emptyList()
+    val eventDates: List<EventDate> = emptyList(),
+    /** Last enrichment step that failed and has not succeeded since, or `null`. */
+    val failure: EnrichmentFailure? = null
 )
 
 /** Joined view combining immutable raw truth, derived index metadata, and assigned [Space]. */
@@ -239,7 +264,9 @@ data class VaultStats(
     val pendingImageOcrCount: Int = 0,
     /** Image / file memories never typed by media-type detection (captured before it existed). */
     val undetectedMediaCount: Int = 0,
-    val pendingLlmEnrichmentCount: Int = 0
+    val pendingLlmEnrichmentCount: Int = 0,
+    /** Memories whose last read or AI pass failed (see [EnrichmentFailure]). */
+    val failedCount: Int = 0
 )
 
 /** Location counts for Local Engine's Places card. */

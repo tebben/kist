@@ -80,6 +80,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.graphics.lerp
 import io.github.tebben.kist.core.model.CapturePlaceholders
+import io.github.tebben.kist.core.model.EnrichmentStage
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.MediaType
@@ -427,6 +428,16 @@ private fun SlotHeaderRow(record: MemoryRecord, palette: Op1Palette, isLight: Bo
                 color = palette.inkMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+        // A memory that could not be read is not searchable; say so quietly. The DETAILS fold has the why and RE-INDEX.
+        if (record.derived.failure?.stage == EnrichmentStage.INDEX) {
+            Text(
+                text = "READ FAILED",
+                style = MetaStyle(),
+                color = colors.signal,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
             )
         }
         SpaceMark(record.space, palette)

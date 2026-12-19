@@ -415,6 +415,33 @@ fun KistApp(
         }
     }
 
+    /** Local Engine's retry key: reads every memory with a recorded failure again. */
+    fun startRetryFailed() {
+        if (isReindexing) return
+        isReindexing = true
+        scope.launch {
+            container.repository.retryFailedMemories()
+            refreshVaultData()
+            isReindexing = false
+        }
+    }
+
+    /** The Inspector's RE-INDEX key; the card shows the AI veil while it runs. */
+    fun reindexMemory(memoryId: Long) {
+        if (memoryId in aiInFlight) return
+        aiInFlight = aiInFlight + memoryId
+        scope.launch {
+            try {
+                container.repository.reindexMemory(memoryId)?.let { updated ->
+                    if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
+                }
+                refreshVaultData()
+            } finally {
+                aiInFlight = aiInFlight - memoryId
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         refreshVaultData()
     }
@@ -1046,6 +1073,7 @@ fun KistApp(
             onSaveHfToken = { token -> container.modelManager.saveHfToken(token) },
             onClearHfToken = { container.modelManager.clearHfToken() },
             onReindexVault = ::startReindex,
+            onRetryFailed = ::startRetryFailed,
             vectorUpdateProgress = vectorUpdate,
             onUpdateSearchVectors = container::updateSearchVectors,
             headerStyle = headerStyle,
@@ -1160,6 +1188,8 @@ fun KistApp(
                 }
             },
             onOpenMemory = { inspectedMemory = it },
+            onReindex = { reindexMemory(record.raw.id) },
+            reindexing = record.raw.id in aiInFlight,
             dateSuggestions = inspectedDateSuggestions,
             onSetDate = { date ->
                 scope.launch {
