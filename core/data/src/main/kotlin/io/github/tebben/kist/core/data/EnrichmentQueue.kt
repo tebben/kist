@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -41,6 +42,22 @@ class EnrichmentQueue(
         WorkManager.getInstance(appContext)
             .getWorkInfosForUniqueWorkFlow(HeavyEnrichmentWorker.UNIQUE_WORK_NAME)
             .map { infos -> infos.firstOrNull { !it.state.isFinished }?.toQueueState() ?: HeavyQueueState.IDLE }
+
+    /**
+     * True while ingest still has work: the background fast pass or heavy pass is running, or a manual
+     * **Enrich pending** run is. Idle model eviction waits for this to turn false, so a batch of photo uploads
+     * never reloads a model between items.
+     */
+    val isWorking: Flow<Boolean> = combine(
+        runningFlow(EnrichmentWorker.UNIQUE_WORK_NAME),
+        runningFlow(HeavyEnrichmentWorker.UNIQUE_WORK_NAME),
+        _isEnrichingNow
+    ) { fastPass, heavyPass, manual -> fastPass || heavyPass || manual }
+
+    private fun runningFlow(uniqueWorkName: String): Flow<Boolean> =
+        WorkManager.getInstance(appContext)
+            .getWorkInfosForUniqueWorkFlow(uniqueWorkName)
+            .map { infos -> infos.any { it.state == WorkInfo.State.RUNNING } }
 
     fun setMode(newMode: HeavyEnrichmentMode) {
         if (newMode == _mode.value) return

@@ -85,10 +85,12 @@ import io.github.tebben.kist.ui.components.VaultGlyph
 import io.github.tebben.kist.ui.components.dismissFocusOnTapOutside
 import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
 import io.github.tebben.kist.ui.engine.RemindersSection
+import io.github.tebben.kist.ui.engine.ModelMemorySection
 import io.github.tebben.kist.ui.engine.EngineSection
 import io.github.tebben.kist.ui.engine.AppLockCard
 import io.github.tebben.kist.ui.engine.BackupCard
 import io.github.tebben.kist.ui.engine.BackupDialogs
+import io.github.tebben.kist.ui.engine.PlainExportCard
 import io.github.tebben.kist.ui.engine.BackupUiState
 import io.github.tebben.kist.ui.engine.PlacesSection
 import io.github.tebben.kist.ui.stream.isInAppCameraUri
@@ -248,6 +250,10 @@ fun KistApp(
     val backupRestoreLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> container.backupController.onRestoreFilePicked(uri) }
+    val plainExportState by container.plainExportController.state.collectAsState()
+    val plainExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri -> container.plainExportController.onFolderPicked(uri) }
     val vectorUpdate by container.vectorUpdate.collectAsState()
     var viewerMemory by remember { mutableStateOf<MemoryRecord?>(null) }
     val context = LocalContext.current
@@ -898,9 +904,10 @@ fun KistApp(
                 val lastBackup by container.backupController.lastBackup.collectAsState()
                 EngineSection(
                     number = "10",
-                    title = "BACKUP",
+                    title = "BACKUP & EXPORT",
                     led = when {
-                        backupState is BackupUiState.Working -> LocalKistColors.current.signal
+                        backupState is BackupUiState.Working || plainExportState is BackupUiState.Working ->
+                            LocalKistColors.current.signal
                         lastBackup != null -> LocalKistColors.current.ledGreen
                         else -> LocalKistColors.current.muted
                     },
@@ -912,9 +919,18 @@ fun KistApp(
                         onExport = container.backupController::startExport,
                         onRestore = { backupRestoreLauncher.launch(arrayOf("*/*")) }
                     )
+                    val lastPlainExport by container.plainExportController.lastExport.collectAsState()
+                    PlainExportCard(
+                        lastExport = lastPlainExport,
+                        busy = plainExportState is BackupUiState.Working || backupState is BackupUiState.Working,
+                        onExport = { plainExportLauncher.launch(null) },
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
                 }
             },
-            remindersSection = { number -> RemindersSection(container = container, number = number) }
+            remindersSection = { number -> RemindersSection(container = container, number = number) },
+            idleUnloadLabel = container.modelIdleSetting.option.collectAsState().value.label,
+            modelMemorySection = { number -> ModelMemorySection(container = container, number = number) }
         )
     }
 
@@ -928,6 +944,14 @@ fun KistApp(
         onRestorePassphrase = container.backupController::unlockRestore,
         onConfirmRestore = container.backupController::confirmRestore,
         onDismiss = container.backupController::dismiss,
+        currentAppId = context.packageName
+    )
+    BackupDialogs(
+        state = plainExportState,
+        onExportPassphrase = {},
+        onRestorePassphrase = { _, _ -> },
+        onConfirmRestore = {},
+        onDismiss = container.plainExportController::dismiss,
         currentAppId = context.packageName
     )
 

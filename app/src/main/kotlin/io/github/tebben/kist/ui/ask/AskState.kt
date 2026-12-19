@@ -72,6 +72,7 @@ internal class AskState(
                 val res = recallPipeline.ask(
                     question = trimmed,
                     today = KistClock.today(),
+                    now = KistClock.time(),
                     spaceId = scopeSpace?.id,
                     history = history,
                     onProgress = { stage -> pendingAsk = pendingAsk?.advance(stage) },
