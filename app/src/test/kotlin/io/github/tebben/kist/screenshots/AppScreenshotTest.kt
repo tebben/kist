@@ -99,9 +99,11 @@ open class AppScreenshotTest {
             composeRule.onNodeWithText("ARCHIVE INDEX").performScrollTo().performClick()
             composeRule.onNodeWithText("↻ re-index vault").performScrollTo()
             shot("06b_local_engine_bottom")
-            composeRule.onNodeWithText("BACKUP").performScrollTo().performClick()
+            composeRule.onNodeWithText("BACKUP & EXPORT").performScrollTo().performClick()
             composeRule.onNodeWithText("↓ export").performScrollTo()
             shot("06c_local_engine_backup")
+            composeRule.onNodeWithText("↓ export to folder").performScrollTo()
+            shot("06d_local_engine_plain_export")
         }
     }
 
