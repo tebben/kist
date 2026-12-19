@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -263,6 +265,11 @@ fun MemoryInspectorSheet(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(Op1SeamWidth)
                 ) {
+                    // A failed read is said up front, with its fix, instead of behind the DETAILS fold.
+                    record.derived.failure?.let { failure ->
+                        FailureStrip(failure, palette, reindexing = reindexing, onReindex = onReindex)
+                    }
+
                     if (mediaFile != null && record.raw.kind != MemoryKind.FILE) {
                         val fitHero = record.mediaType in FIT_HERO_TYPES
                         Box(
@@ -348,10 +355,7 @@ fun MemoryInspectorSheet(
                             record = record,
                             palette = palette,
                             onRevertEdit = { onEditText(record.raw.rawText) },
-                            onAddToCalendar = onAddToCalendar,
-                            mapBase = mapBase,
-                            knownPlaces = knownPlaces,
-                            onShowOnMap = onShowOnMap
+                            onAddToCalendar = onAddToCalendar
                         )
                     }
 
@@ -366,118 +370,31 @@ fun MemoryInspectorSheet(
                         }
                     }
 
-                    val hasType = MediaType.choicesFor(record.raw.kind).isNotEmpty()
-                    // Numbers are fixed up front: a counter bumped while composing would drift on recomposition.
-                    val typeNumber = 3
-                    val datesNumber = if (hasType) 4 else 3
-                    val detailsNumber = datesNumber + if (onSetEvent != null || upcoming.size > 1) 1 else 0
-                    val typeUserSet = record.raw.userMediaType != null || record.raw.userKeepsNote
-
-                    SpecIndexCard(palette = palette) {
-                        SpecIndexRow(
-                            number = "01",
-                            label = "SPACE",
-                            led = Color(record.space.colorHex),
-                            value = record.space.name,
-                            open = openPicker == PICK_SPACE,
-                            onToggle = { openPicker = if (openPicker == PICK_SPACE) null else PICK_SPACE }
-                        ) {
-                            SpaceChips(record, spaces) { id ->
-                                openPicker = null
-                                onAssignSpace(id)
-                            }
-                        }
-                        SpecRule()
-                        val today = KistClock.today()
-                        val shownDate = runCatching { LocalDate.parse(record.raw.capturedDate) }.getOrDefault(today)
-                        SpecIndexRow(
-                            number = "02",
-                            label = "DATE",
-                            led = if (record.raw.isRedated) colors.signal else colors.muted,
-                            value = record.raw.capturedDate + (inspectorWeekday(record.raw.capturedDate)?.let { " · $it" } ?: ""),
-                            note = when {
-                                record.raw.isRedated -> "SET BY YOU"
-                                dateSuggestions.isNotEmpty() -> "${dateSuggestions.size} FOUND"
-                                else -> null
-                            },
-                            open = openPicker == PICK_DATE,
-                            onToggle = { openPicker = if (openPicker == PICK_DATE) null else PICK_DATE },
-                            trailing = if (record.raw.isRedated) {
-                                { FieldTextAction(label = "RESET", color = colors.signal, onClick = { onSetDate(null) }) }
-                            } else null
-                        ) {
-                            MemoryDatePicker(
-                                current = shownDate,
-                                saved = runCatching { LocalDate.parse(record.raw.savedDate) }.getOrDefault(shownDate),
-                                suggestions = dateSuggestions,
-                                today = today,
-                                onPick = { day ->
-                                    openPicker = null
-                                    onSetDate(day)
-                                }
-                            )
-                        }
-                        if (hasType) {
-                            SpecRule()
-                            SpecIndexRow(
-                                number = "%02d".format(typeNumber),
-                                label = "TYPE",
-                                led = if (typeUserSet) colors.signal else colors.muted,
-                                value = typeValue(record),
-                                note = if (typeUserSet) "SET BY YOU" else null,
-                                open = openPicker == PICK_TYPE,
-                                onToggle = { openPicker = if (openPicker == PICK_TYPE) null else PICK_TYPE },
-                                trailing = if (typeUserSet) {
-                                    { FieldTextAction(label = "RESET", color = colors.signal, onClick = { onSetMediaType(null, false) }) }
-                                } else null
-                            ) {
-                                TypeChips(record) { type, keepAsNote ->
-                                    openPicker = null
-                                    onSetMediaType(type, keepAsNote)
-                                }
-                            }
-                        }
-                        if (onSetEvent != null) {
-                            SpecRule()
-                            EventSpecRow(
-                                number = "%02d".format(datesNumber),
-                                record = record,
-                                event = event,
-                                suggestions = eventSuggestions,
-                                open = openPicker == PICK_EVENT,
-                                onToggle = { openPicker = if (openPicker == PICK_EVENT) null else PICK_EVENT },
-                                onSetEvent = { start ->
-                                    openPicker = null
-                                    onSetEvent(start)
-                                },
-                                onResetEvent = {
-                                    openPicker = null
-                                    onResetEvent()
-                                }
-                            )
-                        } else if (upcoming.size > 1) {
-                            SpecRule()
-                            SpecIndexRow(
-                                number = "%02d".format(datesNumber),
-                                label = "DATES",
-                                led = colors.ledGreen,
-                                value = null,
-                                note = "${upcoming.size} UPCOMING",
-                                open = true,
-                                onToggle = null
-                            ) { UpcomingDates(upcoming, onAddToCalendar) }
-                        }
-                        SpecRule()
-                        SpecIndexRow(
-                            number = "%02d".format(detailsNumber),
-                            label = "DETAILS",
-                            led = if (record.derived.failure != null) colors.signal else colors.ledGreen,
-                            value = null,
-                            note = record.derived.failure?.let { failureNote(it.stage) } ?: "SOURCE & INDEX",
-                            open = detailsOpen,
-                            onToggle = { detailsOpen = !detailsOpen }
-                        ) { DetailsContent(record, reindexing = reindexing, onReindex = onReindex) }
-                    }
+                    InspectorSpecBlock(
+                        record = record,
+                        spaces = spaces,
+                        palette = palette,
+                        openPicker = openPicker,
+                        onTogglePicker = { key -> openPicker = if (openPicker == key) null else key },
+                        onClosePicker = { openPicker = null },
+                        onAssignSpace = onAssignSpace,
+                        onSetMediaType = onSetMediaType,
+                        dateSuggestions = dateSuggestions,
+                        onSetDate = onSetDate,
+                        event = event,
+                        upcoming = upcoming,
+                        onSetEvent = onSetEvent,
+                        onResetEvent = onResetEvent,
+                        eventSuggestions = eventSuggestions,
+                        onAddToCalendar = onAddToCalendar,
+                        mapBase = mapBase,
+                        knownPlaces = knownPlaces,
+                        onShowOnMap = { onShowOnMap(record) },
+                        detailsOpen = detailsOpen,
+                        onToggleDetails = { detailsOpen = !detailsOpen },
+                        reindexing = reindexing,
+                        onReindex = onReindex
+                    )
                 }
 
                 // Pinned OP-1 Field neumorphic action keys integrated directly into the same seam grid.
@@ -525,10 +442,7 @@ private fun InspectorBodyContent(
     record: MemoryRecord,
     palette: Op1Palette,
     onRevertEdit: () -> Unit,
-    onAddToCalendar: (EventDate) -> Unit,
-    mapBase: MapBase? = null,
-    knownPlaces: List<KnownPlace> = emptyList(),
-    onShowOnMap: (MemoryRecord) -> Unit = {}
+    onAddToCalendar: (EventDate) -> Unit
 ) {
     val colors = LocalKistColors.current
     val bodyStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 17.5.sp, lineHeight = 25.sp)
@@ -557,8 +471,6 @@ private fun InspectorBodyContent(
             !sameContent(llmSummary, record.raw.text) -> llmSummary
         else -> null
     }
-
-    val hasPlaceOrMap = PlaceLabels.display(record) != null || (mapBase != null && record.location != null)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -612,14 +524,6 @@ private fun InspectorBodyContent(
                         color = palette.inkMuted
                     )
                     FieldTextAction(label = "REVERT", onClick = onRevertEdit)
-                }
-            }
-
-            if (hasPlaceOrMap) {
-                HorizontalDivider(thickness = 1.dp, color = palette.seam.copy(alpha = 0.55f))
-                PlaceStrip(record)
-                if (mapBase != null) {
-                    InspectorMiniMap(record, mapBase, knownPlaces, onShowOnMap = { onShowOnMap(record) })
                 }
             }
 
@@ -723,7 +627,7 @@ private fun InspectorMiniMap(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(150.dp)
+            .height(112.dp)
             .clip(RoundedCornerShape(8.dp))
             .border(1.dp, colors.border, RoundedCornerShape(8.dp))
     ) {
@@ -1521,92 +1425,437 @@ private fun eventValue(event: MemoryEvent): String {
 }
 
 /**
- * `04 EVENT ● MON 21 DEC 20:00  NOT AN EVENT ▾` (ADR 0023). ▾ opens the EVENT DATE picker (the ADR 0022
- * picker, future days allowed, plus a time); NOT AN EVENT takes the memory out of the DATES view and turns into UNDO.
+ * The memory's spec block, grouped as what / when / where / how: `SPACE | TYPE` and `DATE | EVENT` as paired cells,
+ * then PLACE with its small map, then the DETAILS fold. A cell reads its value closed; tapping it opens its picker
+ * full width under the pair, with any RESET / NOT AN EVENT / UNDO key on the picker's first line.
  */
 @Composable
-private fun EventSpecRow(
-    number: String,
+private fun InspectorSpecBlock(
     record: MemoryRecord,
+    spaces: List<Space>,
+    palette: Op1Palette,
+    openPicker: String?,
+    onTogglePicker: (String) -> Unit,
+    onClosePicker: () -> Unit,
+    onAssignSpace: (Long) -> Unit,
+    onSetMediaType: (MediaType?, Boolean) -> Unit,
+    dateSuggestions: List<DateSuggestion>,
+    onSetDate: (LocalDate?) -> Unit,
     event: MemoryEvent?,
-    suggestions: List<DateSuggestion>,
-    open: Boolean,
-    onToggle: () -> Unit,
-    onSetEvent: (EventDate?) -> Unit,
-    onResetEvent: () -> Unit
+    upcoming: List<EventDate>,
+    onSetEvent: ((EventDate?) -> Unit)?,
+    onResetEvent: () -> Unit,
+    eventSuggestions: List<DateSuggestion>,
+    onAddToCalendar: (EventDate) -> Unit,
+    mapBase: MapBase?,
+    knownPlaces: List<KnownPlace>,
+    onShowOnMap: () -> Unit,
+    detailsOpen: Boolean,
+    onToggleDetails: () -> Unit,
+    reindexing: Boolean,
+    onReindex: () -> Unit
 ) {
     val colors = LocalKistColors.current
     val today = KistClock.today()
-    val notEvent = record.raw.userEvent?.isNotEvent == true
-    val setByUser = event?.isSetByUser == true
-    val detected = remember(record) { EventResolver.detect(record, today) }
-    SpecIndexRow(
-        number = number,
-        label = "EVENT",
-        led = when {
-            event == null -> colors.muted
-            event.isUpcoming(today) -> colors.signal
-            else -> colors.muted
-        },
-        value = event?.let(::eventValue) ?: "\u2014",
-        // Only "not an event" gets a note: a set or detected date needs the room for its time, and the
-        // RESET / NOT AN EVENT key already says where the date came from.
-        note = if (notEvent) "NOT AN EVENT" else null,
-        open = open,
-        onToggle = onToggle,
-        trailing = when {
-            notEvent -> { { FieldTextAction(label = "UNDO", color = colors.signal, onClick = onResetEvent) } }
-            setByUser -> { { FieldTextAction(label = "RESET", color = colors.signal, onClick = onResetEvent) } }
-            event != null -> { { FieldTextAction(label = "NOT AN EVENT", color = colors.muted, onClick = { onSetEvent(null) }) } }
-            else -> null
-        }
-    ) {
-        var timeText by remember(record.raw.id, event) { mutableStateOf(event?.start?.time?.toString().orEmpty()) }
-        val current = event?.start?.date ?: today
-        MemoryDatePicker(
-            current = current,
-            saved = detected?.start?.date ?: current,
-            suggestions = suggestions,
-            today = today,
-            allowFuture = true,
-            savedLabel = if (detected != null) "DETECTED" else "TODAY",
-            alwaysSettable = true,
-            beforeSet = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "TIME",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Op1OledTextField(
-                        value = timeText,
-                        onValueChange = { typed -> timeText = typed.filter { it.isDigit() || it == ':' || it == '.' }.take(5) },
-                        cursorColor = colors.signal,
-                        textStyle = MaterialTheme.typography.titleMedium.copy(color = colors.displayInk),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.width(96.dp)
-                    )
-                    FieldTextAction(label = "ALL DAY", color = if (timeText.isBlank()) colors.signal else colors.muted, onClick = { timeText = "" })
-                }
-            },
-            onPick = { day ->
-                val time = EVENT_TIME.find(timeText.trim())?.let { m ->
-                    java.time.LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
-                }
-                onSetEvent(EventDate(day, time))
-            }
+    val hasType = MediaType.choicesFor(record.raw.kind).isNotEmpty()
+    val typeUserSet = record.raw.userMediaType != null || record.raw.userKeepsNote
+    val hasPlace = PlaceLabels.display(record) != null || (mapBase != null && record.location != null)
+    val showDatesFold = onSetEvent == null && upcoming.size > 1
+    // Numbers are fixed up front: a counter bumped while composing would drift on recomposition.
+    val placeNumber = 5
+    val detailsNumber = (if (hasPlace) placeNumber + 1 else placeNumber) + if (showDatesFold) 1 else 0
+
+    SpecIndexCard(palette = palette) {
+        // What: Space and type.
+        SpecCellPair(
+            palette = palette,
+            first = SpecCellModel(
+                key = PICK_SPACE, number = "01", label = "SPACE", led = Color(record.space.colorHex),
+                value = record.space.name
+            ),
+            second = if (hasType) {
+                SpecCellModel(
+                    key = PICK_TYPE, number = "02", label = "TYPE",
+                    led = if (typeUserSet) colors.signal else colors.muted,
+                    value = typeValue(record),
+                    note = if (typeUserSet) "SET BY YOU" else null
+                )
+            } else null,
+            openKey = openPicker,
+            onToggle = onTogglePicker
         )
-        if (setByUser) {
-            Box(Modifier.padding(top = 10.dp)) {
-                FieldTextAction(label = "NOT AN EVENT", color = colors.muted, onClick = { onSetEvent(null) })
+        when (openPicker) {
+            PICK_SPACE -> SpecPicker(palette) {
+                SpaceChips(record, spaces) { id ->
+                    onClosePicker()
+                    onAssignSpace(id)
+                }
+            }
+            PICK_TYPE -> SpecPicker(
+                palette,
+                actions = if (typeUserSet) {
+                    { PickerKeys("SET BY YOU", "RESET" to { onClosePicker(); onSetMediaType(null, false) }) }
+                } else null
+            ) {
+                TypeChips(record) { type, keepAsNote ->
+                    onClosePicker()
+                    onSetMediaType(type, keepAsNote)
+                }
             }
         }
+
+        // When: the day it belongs to, and the event it is about.
+        SpecRule()
+        val shownDate = runCatching { LocalDate.parse(record.raw.capturedDate) }.getOrDefault(today)
+        val notEvent = record.raw.userEvent?.isNotEvent == true
+        SpecCellPair(
+            palette = palette,
+            first = SpecCellModel(
+                key = PICK_DATE, number = "03", label = "DATE",
+                led = if (record.raw.isRedated) colors.signal else colors.muted,
+                value = record.raw.capturedDate + (inspectorWeekday(record.raw.capturedDate)?.let { " $it" } ?: ""),
+                note = when {
+                    record.raw.isRedated -> "SET BY YOU"
+                    dateSuggestions.isNotEmpty() -> "${dateSuggestions.size} FOUND"
+                    else -> null
+                }
+            ),
+            second = if (onSetEvent != null) {
+                SpecCellModel(
+                    key = PICK_EVENT, number = "04", label = "EVENT",
+                    led = if (event?.isUpcoming(today) == true) colors.signal else colors.muted,
+                    value = when {
+                        notEvent -> "Not an event"
+                        event != null -> eventValue(event)
+                        else -> "\u2014"
+                    },
+                    note = if (event?.isSetByUser == true) "SET BY YOU" else null
+                )
+            } else null,
+            openKey = openPicker,
+            onToggle = onTogglePicker
+        )
+        when (openPicker) {
+            PICK_DATE -> SpecPicker(
+                palette,
+                actions = if (record.raw.isRedated) {
+                    { PickerKeys("SET BY YOU", "RESET" to { onClosePicker(); onSetDate(null) }) }
+                } else null
+            ) {
+                MemoryDatePicker(
+                    current = shownDate,
+                    saved = runCatching { LocalDate.parse(record.raw.savedDate) }.getOrDefault(shownDate),
+                    suggestions = dateSuggestions,
+                    today = today,
+                    onPick = { day ->
+                        onClosePicker()
+                        onSetDate(day)
+                    }
+                )
+            }
+            PICK_EVENT -> if (onSetEvent != null) {
+                val setEvent: (EventDate?) -> Unit = { start ->
+                    onClosePicker()
+                    onSetEvent(start)
+                }
+                val reset = {
+                    onClosePicker()
+                    onResetEvent()
+                }
+                SpecPicker(
+                    palette,
+                    actions = when {
+                        notEvent -> { { PickerKeys("NOT AN EVENT", "UNDO" to reset) } }
+                        event?.isSetByUser == true -> {
+                            { PickerKeys("SET BY YOU", "NOT AN EVENT" to { setEvent(null) }, "RESET" to reset) }
+                        }
+                        event != null -> { { PickerKeys("FOUND IN TEXT", "NOT AN EVENT" to { setEvent(null) }) } }
+                        else -> null
+                    }
+                ) { EventPicker(record, event, eventSuggestions, onSetEvent = setEvent) }
+            }
+        }
+        if (showDatesFold) {
+            SpecRule()
+            SpecIndexRow(
+                number = "05",
+                label = "DATES",
+                led = colors.ledGreen,
+                value = null,
+                note = "${upcoming.size} UPCOMING",
+                open = true,
+                onToggle = null
+            ) { UpcomingDates(upcoming, onAddToCalendar) }
+        }
+
+        // Where: the place line and the small map under it.
+        if (hasPlace) {
+            SpecRule()
+            PlaceSpecRow(
+                number = "%02d".format(placeNumber + if (showDatesFold) 1 else 0),
+                record = record,
+                mapBase = mapBase,
+                knownPlaces = knownPlaces,
+                onShowOnMap = onShowOnMap
+            )
+        }
+
+        // How: source and index, folded.
+        SpecRule()
+        SpecIndexRow(
+            number = "%02d".format(detailsNumber),
+            label = "DETAILS",
+            led = if (record.derived.failure != null) colors.signal else colors.ledGreen,
+            value = null,
+            note = record.derived.failure?.let { failureNote(it.stage) } ?: "SOURCE & INDEX",
+            open = detailsOpen,
+            onToggle = onToggleDetails
+        ) { DetailsContent(record, reindexing = reindexing, onReindex = onReindex) }
+    }
+}
+
+private data class SpecCellModel(
+    val key: String,
+    val number: String,
+    val label: String,
+    val led: Color,
+    val value: String,
+    val note: String? = null
+)
+
+/** Two spec cells side by side on one seam; [second] `null` lets [first] run the full width. */
+@Composable
+private fun SpecCellPair(
+    palette: Op1Palette,
+    first: SpecCellModel,
+    second: SpecCellModel?,
+    openKey: String?,
+    onToggle: (String) -> Unit
+) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        SpecCell(first, open = openKey == first.key, palette = palette, onToggle = { onToggle(first.key) }, modifier = Modifier.weight(1f))
+        if (second != null) {
+            Box(Modifier.width(1.dp).fillMaxHeight().background(palette.seam))
+            SpecCell(second, open = openKey == second.key, palette = palette, onToggle = { onToggle(second.key) }, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/**
+ * Half-width spec cell, like a labelled field on a TE spec plate: `03 DATE · SET BY YOU` over `● 2026-12-16 WED ▾`.
+ * An open cell takes the picker's colour, so cell and picker read as one tab.
+ */
+@Composable
+private fun SpecCell(
+    cell: SpecCellModel,
+    open: Boolean,
+    palette: Op1Palette,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKistColors.current
+    val haptics = rememberKistHaptics()
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .background(if (open) palette.tileAlt else Color.Transparent)
+            .clickable {
+                haptics.tick()
+                onToggle()
+            }
+            .padding(start = 16.dp, end = 12.dp, top = 9.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(text = cell.number, style = MaterialTheme.typography.labelSmall, color = if (open) colors.signal else palette.inkMuted)
+            Text(text = cell.label, style = MaterialTheme.typography.labelSmall, color = palette.ink, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            if (cell.note != null) {
+                Text(
+                    text = cell.note,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
+                    color = if (cell.note == "SET BY YOU") colors.signal else palette.inkMuted,
+                    maxLines = 1
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Led(color = cell.led, size = 5.dp)
+            Text(
+                text = cell.value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(text = if (open) "▴" else "▾", style = MaterialTheme.typography.labelMedium, color = palette.inkMuted)
+        }
+    }
+}
+
+/** The open cell's picker, full width under its pair; [actions] is its first line (RESET, UNDO, NOT AN EVENT). */
+@Composable
+private fun SpecPicker(
+    palette: Op1Palette,
+    actions: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.tileAlt)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        actions?.invoke()
+        content()
+    }
+}
+
+/** `SET BY YOU ............ NOT AN EVENT  RESET`: where the value came from, and the keys that change that. */
+@Composable
+private fun PickerKeys(source: String, vararg keys: Pair<String, () -> Unit>) {
+    val colors = LocalKistColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(text = source, style = MaterialTheme.typography.labelSmall, color = colors.muted, modifier = Modifier.weight(1f))
+        keys.forEach { (label, onClick) ->
+            FieldTextAction(label = label, color = if (label == "NOT AN EVENT") colors.muted else colors.signal, onClick = onClick)
+        }
+    }
+}
+
+/** EVENT DATE picker (ADR 0023): the ADR 0022 day picker with future days allowed, plus a time. */
+@Composable
+private fun EventPicker(
+    record: MemoryRecord,
+    event: MemoryEvent?,
+    suggestions: List<DateSuggestion>,
+    onSetEvent: (EventDate?) -> Unit
+) {
+    val colors = LocalKistColors.current
+    val today = KistClock.today()
+    val detected = remember(record) { EventResolver.detect(record, today) }
+    var timeText by remember(record.raw.id, event) { mutableStateOf(event?.start?.time?.toString().orEmpty()) }
+    val current = event?.start?.date ?: today
+    MemoryDatePicker(
+        current = current,
+        saved = detected?.start?.date ?: current,
+        suggestions = suggestions,
+        today = today,
+        allowFuture = true,
+        savedLabel = if (detected != null) "DETECTED" else "TODAY",
+        alwaysSettable = true,
+        beforeSet = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "TIME",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Op1OledTextField(
+                    value = timeText,
+                    onValueChange = { typed -> timeText = typed.filter { it.isDigit() || it == ':' || it == '.' }.take(5) },
+                    cursorColor = colors.signal,
+                    textStyle = MaterialTheme.typography.titleMedium.copy(color = colors.displayInk),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.width(96.dp)
+                )
+                FieldTextAction(label = "ALL DAY", color = if (timeText.isBlank()) colors.signal else colors.muted, onClick = { timeText = "" })
+            }
+        },
+        onPick = { day ->
+            val time = EVENT_TIME.find(timeText.trim())?.let { m ->
+                java.time.LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
+            }
+            onSetEvent(EventDate(day, time))
+        }
+    )
+}
+
+/** `05 PLACE ● HOME  MAPS APP ↗` over the small still map (tap opens the Vault map). */
+@Composable
+private fun PlaceSpecRow(
+    number: String,
+    record: MemoryRecord,
+    mapBase: MapBase?,
+    knownPlaces: List<KnownPlace>,
+    onShowOnMap: () -> Unit
+) {
+    val palette = op1Palette()
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(bottom = if (mapBase != null && record.location != null) 12.dp else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(text = number, style = MaterialTheme.typography.labelSmall, color = palette.inkMuted)
+            Text(
+                text = "PLACE",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.ink,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(58.dp)
+            )
+            Box(Modifier.weight(1f)) { PlaceStrip(record) }
+        }
+        if (mapBase != null) {
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                InspectorMiniMap(record, mapBase, knownPlaces, onShowOnMap = onShowOnMap)
+            }
+        }
+    }
+}
+
+/** `● READ FAILED  IOException: cannot decode image  ↻ RE-INDEX`, at the top of the sheet. */
+@Composable
+private fun FailureStrip(failure: EnrichmentFailure, palette: Op1Palette, reindexing: Boolean, onReindex: () -> Unit) {
+    val colors = LocalKistColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.tileAlt)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Led(color = colors.signal, size = 5.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = failureNote(failure.stage),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.signal,
+                fontWeight = FontWeight.Bold
+            )
+            if (failure.reason.isNotBlank()) {
+                Text(
+                    text = failure.reason,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        FieldTextAction(
+            label = if (reindexing) "RE-INDEXING…" else "↻ RE-INDEX",
+            color = colors.signal,
+            enabled = !reindexing,
+            onClick = onReindex
+        )
     }
 }
