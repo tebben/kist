@@ -16,8 +16,11 @@ import kotlin.concurrent.withLock
  * Local SQLite schema separating immutable raw user memories from rebuildable
  * derived enrichments, vector BLOBs, and built-in Android FTS4 full-text indexes.
  */
-class KistDatabaseHelper(context: Context) :
-    SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+class KistDatabaseHelper(
+    context: Context,
+    /** The vault is [DATABASE_NAME]; the debug-only Ask eval (`just eval`) builds its own `kist_eval.db` beside it. */
+    name: String = DATABASE_NAME
+) : SQLiteOpenHelper(context, name, null, DATABASE_VERSION) {
 
     private val swapLock = ReentrantLock()
     private val swapDone = swapLock.newCondition()

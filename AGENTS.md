@@ -27,6 +27,12 @@ just screenshots
 # Roborazzi screenshot comparisons on demand (workflow_dispatch). Screenshot tests pin the wall clock via
 # KistClock in ScreenshotKistApplication; read time through KistClock, never LocalDate.now(), so renders stay repeatable.
 
+# Ask eval with the REAL on-device models (EmbeddingGemma 2 + selected Gemma) on the phone: 56 NL/EN questions over a
+# fixed eval vault in its own kist_eval.db (Kist Dev's vault untouched). Report → eval-results/<run>/report.md, compared
+# with the previous run. Run before and after any retrieval, prompt or model change. See docs/spec/ask-eval.md.
+just eval <label>                 # e.g. just eval before-nearby; `just eval x place,ticket` for a subset
+just eval-compare eval-results/<a> eval-results/<b>
+
 # Full debug APK build & install on Pixel 8 Pro (or `just deploy-demo` to also seed 50 realistic demo memories)
 just deploy
 just seed-demo
@@ -38,7 +44,7 @@ just seed-demo
 ## Module Map
 
 - `core/model` — Pure Kotlin/JVM domain models, `DateMath`, `HybridRanker` (RRF + cosine), `VectorQuantizer` / `FlatInt8VectorSet` (ADR 0020), `EuropeanFormat`. **Zero Android SDK imports.**
-- `core/engine` — Pure Kotlin/JVM inference contracts (`LlmEngine`, `EmbeddingEngine`, `OcrEngine`, `ModelLifecycleManager`), `GroundedPromptBuilder`, `CitationParser`, `HybridRecallPipeline`, and deterministic test/fallback stubs. **Zero Android SDK imports.**
+- `core/engine` — Pure Kotlin/JVM inference contracts (`LlmEngine`, `EmbeddingEngine`, `OcrEngine`, `ModelLifecycleManager`), `GroundedPromptBuilder`, `CitationParser`, `HybridRecallPipeline`, the Ask eval set + scorer (`eval/`), and deterministic test/fallback stubs. **Zero Android SDK imports.**
 - `core/data` — Android SQLite (`KistDatabaseHelper` + FTS4 + compact int8 BLOB vectors, ADR 0020), `ExifContextReader`, `MediaStoreManager`, `KistRepository` (public API, capture and enrichment) over `MemoryRecordReader` (record SQL), `FtsIndex` (every FTS write, `docid = memory_id`), `VectorStore` (vectors + search caches) and `EnrichmentFailureStore`, `EnrichmentWorker` / `HeavyEnrichmentWorker` + `EnrichmentQueue`, `MediaBitmapDecoder`.
 - `app` — Jetpack Compose **Field Index** UI, `KistContainer` manual DI, `MainActivity` (quick-capture widget deep links), `share/ShareReceiverActivity` (Share Sheet quick save, `ACTION_SEND` / `ACTION_SEND_MULTIPLE` / `ACTION_PROCESS_TEXT`), `widget/QuickCaptureWidgetProvider`.
 - `baselineprofile` — test-only Macrobenchmark module that records the release baseline profile on the phone (`just baseline-profile`); ships nothing.
@@ -92,6 +98,7 @@ just seed-demo
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)
   - [docs/spec/data-model.md](docs/spec/data-model.md)
   - [docs/spec/hybrid-rag-pipeline.md](docs/spec/hybrid-rag-pipeline.md)
+  - [docs/spec/ask-eval.md](docs/spec/ask-eval.md) *(Real-model Ask eval on the phone: vault, questions, scores)*
   - [docs/design/field-index.md](docs/design/field-index.md)
   - [docs/design/k01-concept.md](docs/design/k01-concept.md) *(Unibody K·01 OP-1 instrument layout, ADR 0012 & ADR 0019)*
 - **Agent Skills (`.agents/skills/`):**

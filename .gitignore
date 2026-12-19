@@ -37,3 +37,6 @@ app/src/main/assets/models/
 # Signing keys
 *.jks
 *.keystore
+
+# Ask eval reports pulled from the phone (`just eval`)
+eval-results/

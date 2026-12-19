@@ -48,6 +48,17 @@ seed-demo:
 [group('debug')]
 deploy-demo: deploy seed-demo
 
+# Run the Ask eval on the phone with the real models (Kist Dev, own database; Kist Dev's vault is untouched).
+# label names the run; only = comma-separated question ids, categories (place, ticket…) or a language (nl, en)
+[group('debug')]
+eval label="run" only="":
+    scripts/eval.sh {{ label }} {{ only }}
+
+# Compare two Ask eval runs from eval-results/ (folders or results.tsv files)
+[group('debug')]
+eval-compare before after:
+    scripts/gradle.sh -q :core:engine:evalCompare -Pbefore="$(realpath {{ before }})" -Pafter="$(realpath {{ after }})"
+
 # ── Release build ───────────────────────────────────────
 
 # Create your release signing key (once — back it up!)
