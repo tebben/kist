@@ -9,16 +9,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
@@ -28,29 +25,19 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -63,27 +50,13 @@ import io.github.tebben.kist.BuildConfig
 import io.github.tebben.kist.KistContainer
 import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
 import io.github.tebben.kist.core.engine.HeavyQueueState
-import io.github.tebben.kist.core.model.DateSuggestion
-import io.github.tebben.kist.core.model.DuplicateMatch
 import io.github.tebben.kist.core.model.EnrichmentStatus
-import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.core.model.ModelStatus
-import io.github.tebben.kist.core.model.SearchMode
-import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.StreamPaging
-import io.github.tebben.kist.core.model.VaultFilter
-import io.github.tebben.kist.core.model.VaultSearchResult
-import io.github.tebben.kist.core.model.VaultStats
-import io.github.tebben.kist.ui.ask.AnsweredAsk
-import java.io.File
-import io.github.tebben.kist.ui.ask.AskSession
-import io.github.tebben.kist.ui.ask.AskSessionStore
-import io.github.tebben.kist.core.engine.AskConversation
 import io.github.tebben.kist.ui.ask.AskScreen
-import io.github.tebben.kist.ui.ask.PendingAsk
 import io.github.tebben.kist.ui.components.AiPassState
 import io.github.tebben.kist.ui.components.AskGlyph
 import io.github.tebben.kist.ui.components.StatusState
@@ -99,9 +72,6 @@ import io.github.tebben.kist.ui.components.TickerLine
 import io.github.tebben.kist.ui.components.op1MicroGrain
 import io.github.tebben.kist.ui.components.op1Palette
 import io.github.tebben.kist.ui.components.op1RecessedBezel
-import io.github.tebben.kist.core.model.EventDate
-import io.github.tebben.kist.core.engine.AgendaSection
-import io.github.tebben.kist.core.engine.EventAgenda
 import io.github.tebben.kist.core.engine.EventResolver
 import io.github.tebben.kist.ui.components.LocalOpenEventDay
 import io.github.tebben.kist.ui.vault.DatesPane
@@ -129,22 +99,16 @@ import io.github.tebben.kist.ui.engine.LocalEngineSheet
 import io.github.tebben.kist.ui.stream.StreamScreen
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import io.github.tebben.kist.ui.vault.VaultScreen
-import io.github.tebben.kist.ui.vault.VaultMapData
 import io.github.tebben.kist.ui.vault.VaultMapPane
-import io.github.tebben.kist.ui.map.KistMapController
 import io.github.tebben.kist.ui.map.KistMapStyle
 import io.github.tebben.kist.ui.map.MapBase
 import io.github.tebben.kist.widget.QuickCaptureRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 
 private const val CHANGE_REFRESH_GAP_MS = 300L
-private const val VAULT_SEARCH_DEBOUNCE_MS = 180L
 internal const val UI_PREFS = "kist_ui"
-private const val ASK_SESSION_FILE = "ask_session.json"
 internal const val KEY_REINDEX_BANNER_DISMISSED = "reindex_banner_dismissed_v4"
 internal const val KEY_HEADER_STYLE = "header_style"
 internal const val KEY_THEME_MODE = "theme_mode"
@@ -247,56 +211,26 @@ fun KistApp(
     onConsumeOpenMemory: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
-    val scope = rememberCoroutineScope()
     val dismissKeyboard = rememberKeyboardDismiss()
 
-    var activeTab by remember { mutableStateOf(KistTab.STREAM) }
-    var tabHistory by remember { mutableStateOf<List<KistTab>>(emptyList()) }
-    var spaces by remember { mutableStateOf<List<Space>>(emptyList()) }
-    var streamMemories by remember { mutableStateOf<List<MemoryRecord>>(emptyList()) }
-    var vaultResult by remember { mutableStateOf(VaultSearchResult(emptyList())) }
-    // Hoisted so the Vault keeps its scroll position across tab switches, the inspector, and refreshes.
-    val vaultListState = rememberLazyListState()
+    val state = rememberKistAppState(container)
+    val scope = state.scope
+    val nav = state.navigation
+    val vault = state.vault
+    val ask = state.ask
+    val inspector = state.inspector
+
     val streamScrollProgress = remember { mutableStateOf(0f) }
     val vaultScrollProgress = remember { mutableStateOf(0f) }
     val askScrollProgress = remember { mutableStateOf(0f) }
-    var streamScrollToTopSignal by remember { mutableIntStateOf(0) }
-    var vaultScrollToTopSignal by remember { mutableIntStateOf(0) }
-    var vaultSearchVersion by remember { mutableIntStateOf(0) }
-    var vaultLastSearchKey by rememberSaveable { mutableStateOf<String?>(null) }
-    // Stream and Vault window sizes: each grows a page at a time while scrolling (see StreamPaging).
-    var streamLimit by remember { mutableIntStateOf(StreamPaging.PAGE_SIZE) }
-    var vaultLimit by remember { mutableIntStateOf(StreamPaging.PAGE_SIZE) }
-    // The memory the user just saved from the composer; the Stream scrolls to it once, then clears this.
-    var streamJumpToId by remember { mutableStateOf<Long?>(null) }
-    var vaultStats by remember { mutableStateOf(VaultStats(0, 0L, 1, 256)) }
 
     // Read only inside the Stream branch below (ReadState), so typing recomposes the Stream screen, not the header.
     val draftTextState = remember { mutableStateOf("") }
     var draftMediaUri by remember { mutableStateOf<Uri?>(null) }
 
-    var vaultSearchQuery by remember { mutableStateOf("") }
-    var vaultSelectedSpaceId by remember { mutableStateOf<Long?>(null) }
-    var vaultFilter by remember { mutableStateOf<VaultFilter?>(null) }
-    var vaultKnownPlaceId by remember { mutableStateOf<Long?>(null) }
-    var knownPlaces by remember { mutableStateOf<List<KnownPlace>>(emptyList()) }
     // Memory saved just before the one-time "save where you are?" question; it gets the location if allowed.
     var locationAskMemoryId by remember { mutableStateOf<Long?>(null) }
     var locationPermissionMemoryId by remember { mutableStateOf<Long?>(null) }
-    var vaultSearchMode by remember { mutableStateOf(SearchMode.MIX) }
-    // Vault LIST / MAP (ADR 0017) / DATES. The map and the dates load every match, not just the list's paged window.
-    var vaultView by rememberSaveable { mutableStateOf(VaultView.LIST) }
-    val vaultMapView = vaultView == VaultView.MAP
-    var vaultDates by remember { mutableStateOf<List<AgendaSection>>(emptyList()) }
-    val vaultDatesListState = rememberLazyListState()
-    var vaultDatesFocusDay by remember { mutableStateOf<LocalDate?>(null) }
-    var vaultDatesTodaySignal by remember { mutableIntStateOf(0) }
-    var vaultMapData by remember { mutableStateOf(VaultMapData()) }
-    var vaultMapFocusId by remember { mutableStateOf<Long?>(null) }
-    var vaultUserLocation by remember {
-        mutableStateOf(container.deviceLocator.cachedLocation()?.let { it.latitude to it.longitude })
-    }
-    val vaultMapController = remember { KistMapController() }
     val mapSettings by container.mapSettings.state.collectAsStateWithLifecycle()
     val uiPrefs = remember { container.appContext.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
     var headerStyle by remember {
@@ -305,28 +239,6 @@ fun KistApp(
         )
     }
     var reindexBannerDismissed by remember { mutableStateOf(uiPrefs.getBoolean(KEY_REINDEX_BANNER_DISMISSED, false)) }
-    var inspectedDuplicates by remember { mutableStateOf<List<DuplicateMatch>>(emptyList()) }
-    var inspectedDateSuggestions by remember { mutableStateOf<List<DateSuggestion>>(emptyList()) }
-    // Memories whose inline AI pass is running right now, for the cards' progress line.
-    var aiInFlight by remember { mutableStateOf(setOf<Long>()) }
-
-    var askScopeSpace by remember { mutableStateOf<Space?>(null) }
-    var askQueryText by remember { mutableStateOf("") }
-    // The one active conversation survives leaving the app and process death, and resets after 30 min idle.
-    val askSessionStore = remember { AskSessionStore(File(container.appContext.filesDir, ASK_SESSION_FILE)) }
-    var askSession by remember { mutableStateOf(askSessionStore.load().freshIfIdle(KistClock.millis())) }
-    val askResults = askSession.answers
-    fun updateAskSession(next: AskSession) {
-        askSession = next
-        askSessionStore.save(next)
-    }
-    fun expireIdleAsk() {
-        val fresh = askSession.freshIfIdle(KistClock.millis())
-        if (fresh !== askSession) updateAskSession(fresh)
-    }
-    var isQuerying by remember { mutableStateOf(false) }
-    var isVaultSearching by remember { mutableStateOf(false) }
-    var pendingAsk by remember { mutableStateOf<PendingAsk?>(null) }
 
     var showEngineSheet by remember { mutableStateOf(false) }
     val backupState by container.backupController.state.collectAsState()
@@ -336,9 +248,7 @@ fun KistApp(
     val backupRestoreLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> container.backupController.onRestoreFilePicked(uri) }
-    var isReindexing by remember { mutableStateOf(false) }
     val vectorUpdate by container.vectorUpdate.collectAsState()
-    var inspectedMemory by remember { mutableStateOf<MemoryRecord?>(null) }
     var viewerMemory by remember { mutableStateOf<MemoryRecord?>(null) }
     val context = LocalContext.current
 
@@ -365,195 +275,63 @@ fun KistApp(
     val heavyQueueState by container.enrichmentQueue.heavyQueueState
         .collectAsStateWithLifecycle(initialValue = HeavyQueueState.IDLE)
 
-    /** Re-reads the loaded Vault window: browse pages by [vaultLimit]; a query returns its ranked hits. */
-    suspend fun loadVault() {
-        vaultResult = container.repository.searchVault(
-            query = vaultSearchQuery,
-            spaceId = vaultSelectedSpaceId,
-            filter = vaultFilter,
-            limit = vaultLimit,
-            mode = vaultSearchMode,
-            knownPlaceId = vaultKnownPlaceId
-        )
-    }
-
-    /** Map data for the Vault MAP view: all matches, plus (while searching) every other memory as context. */
-    suspend fun loadVaultMap() {
-        val results = container.repository.searchVault(
-            query = vaultSearchQuery,
-            spaceId = vaultSelectedSpaceId,
-            filter = vaultFilter,
-            limit = null,
-            mode = vaultSearchMode,
-            knownPlaceId = vaultKnownPlaceId
-        )
-        val searching = vaultSearchQuery.isNotBlank()
-        val others = if (searching) {
-            container.repository.listLocatedMemories(spaceId = vaultSelectedSpaceId, knownPlaceId = vaultKnownPlaceId)
-        } else {
-            emptyList()
-        }
-        vaultMapData = VaultMapData(records = results.records, others = others, isSearching = searching)
-    }
-
-    /** Events for the Vault DATES view: every match of the current filters and search, as agenda sections. */
-    suspend fun loadVaultDates() {
-        val results = container.repository.searchVault(
-            query = vaultSearchQuery,
-            spaceId = vaultSelectedSpaceId,
-            filter = vaultFilter,
-            limit = null,
-            mode = vaultSearchMode,
-            knownPlaceId = vaultKnownPlaceId
-        )
-        val today = KistClock.today()
-        vaultDates = withContext(Dispatchers.Default) {
-            EventAgenda.sections(EventAgenda.resolveAll(results.records, today), today)
-        }
-    }
-
-    /** [includeVault] = false skips the Vault list, for the pending poll while it is off screen. */
-    suspend fun refreshVaultData(includeVault: Boolean = true) {
-        spaces = container.repository.listSpaces()
-        // Drop filters/scopes pointing at a deleted Space and pick up renamed/recolored ones.
-        if (vaultSelectedSpaceId != null && spaces.none { it.id == vaultSelectedSpaceId }) {
-            vaultSelectedSpaceId = null
-        }
-        askScopeSpace = askScopeSpace?.let { scoped -> spaces.firstOrNull { it.id == scoped.id } }
-        knownPlaces = container.repository.listKnownPlaces()
-        if (vaultKnownPlaceId != null && knownPlaces.none { it.id == vaultKnownPlaceId }) vaultKnownPlaceId = null
-        streamMemories = container.repository.listRecentMemories(streamLimit)
-        if (includeVault) {
-            loadVault()
-            if (vaultMapView) loadVaultMap()
-            if (vaultView == VaultView.DATES) loadVaultDates()
-        }
-        vaultStats = container.repository.getVaultStats()
-    }
-
-    /** Heavy pass after a fast pass, flagged on the card while it runs. Returns `true` when AI-enriched now. */
-    suspend fun afterFastPassTracked(memoryId: Long): Boolean {
-        aiInFlight = aiInFlight + memoryId
-        return try {
-            container.enrichmentQueue.afterFastPass(memoryId)
-        } finally {
-            aiInFlight = aiInFlight - memoryId
-        }
-    }
-
-    fun startReindex() {
-        if (isReindexing) return
-        isReindexing = true
-        scope.launch {
-            container.repository.reindexAll()
-            refreshVaultData()
-            isReindexing = false
-        }
-    }
-
-    /** Local Engine's retry key: reads every memory with a recorded failure again. */
-    fun startRetryFailed() {
-        if (isReindexing) return
-        isReindexing = true
-        scope.launch {
-            container.repository.retryFailedMemories()
-            refreshVaultData()
-            isReindexing = false
-        }
-    }
-
-    /** The Inspector's RE-INDEX key; the card shows the AI veil while it runs. */
-    fun reindexMemory(memoryId: Long) {
-        if (memoryId in aiInFlight) return
-        aiInFlight = aiInFlight + memoryId
-        scope.launch {
-            try {
-                container.repository.reindexMemory(memoryId)?.let { updated ->
-                    if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
-                }
-                refreshVaultData()
-            } finally {
-                aiInFlight = aiInFlight - memoryId
-            }
-        }
-    }
-
     LaunchedEffect(Unit) {
-        refreshVaultData()
+        state.refresh()
     }
 
     LaunchedEffect(models.map { it.status }) {
-        vaultStats = container.repository.getVaultStats()
+        state.refreshStats()
     }
 
     // Change refreshes skip the Vault list while it is off screen; catch up when it opens. Opening Ask starts
     // loading the models in the background, so the first question does not wait for multi-gigabyte weights.
-    LaunchedEffect(activeTab) {
-        if (activeTab == KistTab.VAULT) loadVault()
-        if (activeTab == KistTab.ASK) container.prewarmAsk()
+    LaunchedEffect(nav.activeTab) {
+        if (nav.activeTab == KistTab.VAULT) vault.load()
+        if (nav.activeTab == KistTab.ASK) container.prewarmAsk()
     }
 
-    LaunchedEffect(streamLimit) {
-        if (streamLimit > StreamPaging.PAGE_SIZE) {
-            streamMemories = container.repository.listRecentMemories(streamLimit)
-        }
+    LaunchedEffect(state.streamLimit) {
+        if (state.streamLimit > StreamPaging.PAGE_SIZE) state.loadStreamWindow()
     }
 
-    LaunchedEffect(vaultSearchQuery, vaultSelectedSpaceId, vaultFilter, vaultSearchMode, vaultKnownPlaceId) {
-        val hasQuery = vaultSearchQuery.isNotBlank()
-        if (hasQuery) isVaultSearching = true
-        try {
-            // Let typing settle before embedding the query; a new keystroke cancels this effect.
-            if (hasQuery) delay(VAULT_SEARCH_DEBOUNCE_MS)
-            // New search terms start at rank 1 with a fresh window; plain refreshes (polling, edits, resume)
-            // keep the scroll position and the pages already loaded.
-            val searchKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter|$vaultSearchMode|$vaultKnownPlaceId"
-            val isNewSearch = vaultLastSearchKey != null && vaultLastSearchKey != searchKey
-            if (isNewSearch) vaultLimit = StreamPaging.PAGE_SIZE
-            loadVault()
-            if (vaultMapView) loadVaultMap()
-            if (vaultView == VaultView.DATES) loadVaultDates()
-            if (isNewSearch) vaultSearchVersion++
-            vaultLastSearchKey = searchKey
-        } finally {
-            isVaultSearching = false
-        }
+    LaunchedEffect(vault.query, vault.spaceId, vault.filter, vault.searchMode, vault.knownPlaceId) {
+        vault.search()
     }
 
     // Runs right after new search results compose so Vault always starts cleanly at rank 1.
-    LaunchedEffect(vaultSearchVersion) {
-        if (vaultSearchVersion > 0 && !vaultMapView) {
-            vaultListState.scrollToItem(0)
+    LaunchedEffect(vault.searchVersion) {
+        if (vault.searchVersion > 0 && !vault.isMapView) {
+            vault.listState.scrollToItem(0)
         }
     }
 
-    LaunchedEffect(vaultView) {
-        if (vaultView == VaultView.DATES) loadVaultDates()
+    LaunchedEffect(vault.view) {
+        if (vault.view == VaultView.DATES) vault.loadDates()
     }
 
-    LaunchedEffect(vaultMapView) {
-        if (vaultMapView) {
-            loadVaultMap()
-            container.deviceLocator.cachedLocation()?.let { vaultUserLocation = it.latitude to it.longitude }
+    LaunchedEffect(vault.isMapView) {
+        if (vault.isMapView) {
+            vault.loadMap()
+            container.deviceLocator.cachedLocation()?.let { vault.userLocation = it.latitude to it.longitude }
             container.deviceLocator.currentLocation(timeoutMs = 5_000L)?.let {
-                vaultUserLocation = it.latitude to it.longitude
+                vault.userLocation = it.latitude to it.longitude
             }
         } else {
-            vaultMapFocusId = null
+            vault.mapFocusId = null
         }
     }
 
-    LaunchedEffect(vaultLimit) {
-        if (vaultLimit > StreamPaging.PAGE_SIZE) loadVault()
+    LaunchedEffect(vault.limit) {
+        if (vault.limit > StreamPaging.PAGE_SIZE) vault.load()
     }
 
     // Captures from the Share Sheet or the background worker land while Kist is in the background.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (pendingAsk == null) expireIdleAsk()
-        scope.launch { refreshVaultData() }
+        ask.onResume()
+        scope.launch { state.refresh() }
     }
 
-    val hasPendingMemories = streamMemories.any { it.derived.status == EnrichmentStatus.PENDING }
+    val hasPendingMemories = state.streamMemories.any { it.derived.status == EnrichmentStatus.PENDING }
 
     // Every committed write (fast pass, AI pass, Share Sheet capture, worker) bumps repository.changes, so
     // cards move from READING… to their detected type without polling. Bursts are coalesced to one refresh
@@ -565,34 +343,33 @@ fun KistApp(
                 .drop(1)
                 .conflate()
                 .collect {
-                    refreshVaultData(includeVault = activeTab == KistTab.VAULT)
+                    state.refresh(includeVault = nav.activeTab == KistTab.VAULT)
                     delay(CHANGE_REFRESH_GAP_MS)
                 }
         }
     }
 
+    val inspectedMemory = inspector.inspected
     LaunchedEffect(inspectedMemory?.raw?.id, inspectedMemory?.derived?.status) {
-        val id = inspectedMemory?.raw?.id
-        inspectedDuplicates = if (id == null) emptyList() else container.repository.findDuplicates(id)
+        inspector.loadDuplicates()
     }
 
     // Dates found in the text, file name or file (ADR 0022); OCR may still be running when the Inspector opens.
     LaunchedEffect(inspectedMemory?.raw?.id, inspectedMemory?.derived?.status, inspectedMemory?.raw?.capturedDate) {
-        inspectedDateSuggestions = inspectedMemory?.let { container.repository.dateSuggestions(it) } ?: emptyList()
+        inspector.loadDateSuggestions()
     }
 
     // Manual or background AI passes finished: pick up new captions, summaries, tags, and Spaces.
     LaunchedEffect(isEnrichingNow, heavyQueueState) {
-        if (!isEnrichingNow && heavyQueueState != HeavyQueueState.RUNNING) refreshVaultData()
+        if (!isEnrichingNow && heavyQueueState != HeavyQueueState.RUNNING) state.refresh()
     }
 
     // Widget shortcut: surface the Stream composer; StreamScreen focuses it or opens the camera.
     LaunchedEffect(quickCapture?.id) {
         if (quickCapture != null) {
-            tabHistory = emptyList()
-            activeTab = KistTab.STREAM
+            nav.resetToStream()
             showEngineSheet = false
-            inspectedMemory = null
+            inspector.inspected = null
             viewerMemory = null
         }
     }
@@ -604,18 +381,18 @@ fun KistApp(
         if (record != null) {
             showEngineSheet = false
             viewerMemory = null
-            inspectedMemory = record
+            inspector.inspected = record
         }
     }
 
     val composerTouchZone = remember { ComposerTouchZone() }
     fun navigateToTab(tab: KistTab) {
-        if (tab == activeTab) {
+        if (tab == nav.activeTab) {
             when (tab) {
-                KistTab.STREAM -> streamScrollToTopSignal++
-                KistTab.VAULT -> when (vaultView) {
-                    VaultView.LIST -> vaultScrollToTopSignal++
-                    VaultView.DATES -> vaultDatesTodaySignal++
+                KistTab.STREAM -> state.streamScrollToTopSignal++
+                KistTab.VAULT -> when (vault.view) {
+                    VaultView.LIST -> vault.scrollToTopSignal++
+                    VaultView.DATES -> vault.datesTodaySignal++
                     VaultView.MAP -> Unit
                 }
                 KistTab.ASK -> Unit
@@ -626,39 +403,27 @@ fun KistApp(
             composerTouchZone.isFocused = false
             dismissKeyboard()
         }
-        tabHistory = if (tab == KistTab.STREAM) {
-            emptyList()
-        } else {
-            (tabHistory.filterNot { it == tab || it == activeTab } + activeTab)
-        }
-        activeTab = tab
+        nav.goTo(tab)
     }
     /** Vault DATES view at today, or at [day] (a Stream slot's calendar tile), with the current filters cleared. */
     fun openDates(day: LocalDate?) {
-        vaultSearchQuery = ""
-        vaultFilter = null
-        vaultSelectedSpaceId = null
-        vaultKnownPlaceId = null
-        vaultView = VaultView.DATES
-        vaultDatesFocusDay = day ?: KistClock.today()
+        vault.showDates(day ?: KistClock.today())
         navigateToTab(KistTab.VAULT)
     }
-    BackHandler(enabled = activeTab != KistTab.STREAM) {
+    BackHandler(enabled = nav.activeTab != KistTab.STREAM) {
         if (composerTouchZone.isFocused) {
             composerTouchZone.isFocused = false
             dismissKeyboard()
         }
-        if (activeTab == KistTab.VAULT && vaultView != VaultView.LIST) {
-            vaultView = VaultView.LIST
+        if (nav.activeTab == KistTab.VAULT && vault.view != VaultView.LIST) {
+            vault.view = VaultView.LIST
         } else {
-            val prev = tabHistory.lastOrNull() ?: KistTab.STREAM
-            tabHistory = if (tabHistory.isNotEmpty()) tabHistory.dropLast(1) else emptyList()
-            activeTab = prev
+            nav.back()
         }
     }
     CompositionLocalProvider(
         LocalAiPassState provides AiPassState(
-            memoryIds = aiInFlight,
+            memoryIds = inspector.aiInFlight,
             sweepRunning = isEnrichingNow || heavyQueueState == HeavyQueueState.RUNNING
         ),
         LocalComposerTouchZone provides composerTouchZone,
@@ -683,11 +448,11 @@ fun KistApp(
                 .then(if (keyboardVisible) Modifier.imePadding() else Modifier.navigationBarsPadding())
         ) {
             val busyLabel = when {
-                isQuerying -> "RECALL"
-                isVaultSearching && activeTab == KistTab.VAULT -> "SEARCH"
+                ask.isQuerying -> "RECALL"
+                vault.isSearching && nav.activeTab == KistTab.VAULT -> "SEARCH"
                 hasPendingMemories -> "READING"
-                aiInFlight.isNotEmpty() || isEnrichingNow || heavyQueueState == HeavyQueueState.RUNNING -> "AI PASS"
-                isReindexing -> "RE-INDEX"
+                inspector.aiInFlight.isNotEmpty() || isEnrichingNow || heavyQueueState == HeavyQueueState.RUNNING -> "AI PASS"
+                state.isReindexing -> "RE-INDEX"
                 isEngineDownloading -> "DOWNLOAD"
                 else -> null
             }
@@ -712,25 +477,25 @@ fun KistApp(
                     headerStyle = if (headerStyle == HeaderStyle.STRIP) HeaderStyle.PANEL else HeaderStyle.STRIP
                     uiPrefs.edit().putString(KEY_HEADER_STYLE, headerStyle.name).apply()
                 }
-                val ticker = when (activeTab) {
+                val ticker = when (nav.activeTab) {
                     // Kept per list: this scope recomposes on every keystroke in the composer.
-                    KistTab.STREAM -> remember(streamMemories) { streamTicker(streamMemories) }
+                    KistTab.STREAM -> remember(state.streamMemories) { streamTicker(state.streamMemories) }
                     KistTab.VAULT -> when {
-                        vaultSearchQuery.isNotBlank() -> TickerLine(
+                        vault.query.isNotBlank() -> TickerLine(
                             "FIND",
-                            "${vaultResult.records.size} hits for \u201c${vaultSearchQuery.trim()}\u201d · ${vaultSearchMode.label}"
+                            "${vault.result.records.size} hits for \u201c${vault.query.trim()}\u201d · ${vault.searchMode.label}"
                         )
                         else -> TickerLine(
                             "VAULT",
-                            "%03d memories · %d %s".format(vaultStats.memoryCount, spaces.size, if (spaces.size == 1) "space" else "spaces")
+                            "%03d memories · %d %s".format(state.vaultStats.memoryCount, state.spaces.size, if (state.spaces.size == 1) "space" else "spaces")
                         )
                     }
-                    KistTab.ASK -> askResults.lastOrNull()?.let { last ->
+                    KistTab.ASK -> ask.answers.lastOrNull()?.let { last ->
                         TickerLine(
-                            "Q%02d".format(askResults.size),
+                            "Q%02d".format(ask.answers.size),
                             last.result.question + (last.result.citations.firstOrNull()?.let { " → ${it.memoryCode}" } ?: "")
                         )
-                    } ?: TickerLine("ASK", "Scope ${askScopeSpace?.name ?: "all spaces"} · answers cite sources")
+                    } ?: TickerLine("ASK", "Scope ${ask.scopeSpace?.name ?: "all spaces"} · answers cite sources")
                 }
                 val aiInstalled = models.any {
                     it.role == ModelRole.LLM_VISION && (it.status == ModelStatus.ACTIVE || it.status == ModelStatus.DOWNLOADED)
@@ -738,7 +503,7 @@ fun KistApp(
                 val ocrInstalled = models.any {
                     it.role == ModelRole.OCR && (it.status == ModelStatus.ACTIVE || it.status == ModelStatus.DOWNLOADED)
                 }
-                val aiWorking = isQuerying || aiInFlight.isNotEmpty() || isEnrichingNow ||
+                val aiWorking = ask.isQuerying || inspector.aiInFlight.isNotEmpty() || isEnrichingNow ||
                     heavyQueueState == HeavyQueueState.RUNNING
                 val statuses = listOf(
                     StatusWord(
@@ -759,19 +524,19 @@ fun KistApp(
                         value = headerClockText()
                     }
                 }
-                val searching = activeTab == KistTab.VAULT && vaultSearchQuery.isNotBlank()
+                val searching = nav.activeTab == KistTab.VAULT && vault.query.isNotBlank()
                 Op1UnibodyHeader(
-                    modeIndex = activeTab.ordinal,
-                    modeColor = activeTab.color(),
+                    modeIndex = nav.activeTab.ordinal,
+                    modeColor = nav.activeTab.color(),
                     counterLabel = when {
                         searching -> "HITS"
-                        activeTab == KistTab.ASK -> "ASKED"
+                        nav.activeTab == KistTab.ASK -> "ASKED"
                         else -> "MEM"
                     },
                     counter = when {
-                        searching -> vaultResult.records.size
-                        activeTab == KistTab.ASK -> askResults.size
-                        else -> vaultStats.memoryCount
+                        searching -> vault.result.records.size
+                        nav.activeTab == KistTab.ASK -> ask.answers.size
+                        else -> state.vaultStats.memoryCount
                     },
                     counterColor = if (searching) colors.find else colors.displayInk,
                     clock = headerClock,
@@ -784,22 +549,22 @@ fun KistApp(
                     compact = headerStyle == HeaderStyle.STRIP,
                     onOpenEngine = { showEngineSheet = true },
                     onToggleStyle = toggleHeader,
-                    onTickerClick = if (activeTab == KistTab.STREAM && ticker.key == "NEXT") {
+                    onTickerClick = if (nav.activeTab == KistTab.STREAM && ticker.key == "NEXT") {
                         { openDates(null) }
                     } else {
                         null
                     },
-                    scrollProgress = { if (activeTab == KistTab.STREAM) streamScrollProgress.value else 0f }
+                    scrollProgress = { if (nav.activeTab == KistTab.STREAM) streamScrollProgress.value else 0f }
                 )
               Box(Modifier.weight(1f)) {
-                when (activeTab) {
+                when (nav.activeTab) {
                     KistTab.STREAM -> ReadState(draftTextState) { draftText ->
                       StreamScreen(
-                        memories = streamMemories,
-                        loadedLimit = streamLimit,
-                        onLoadMore = { streamLimit = StreamPaging.nextLimit(streamLimit) },
-                        jumpToMemoryId = streamJumpToId,
-                        onJumpHandled = { streamJumpToId = null },
+                        memories = state.streamMemories,
+                        loadedLimit = state.streamLimit,
+                        onLoadMore = { state.streamLimit = StreamPaging.nextLimit(state.streamLimit) },
+                        jumpToMemoryId = state.streamJumpToId,
+                        onJumpHandled = { state.streamJumpToId = null },
                         draftText = draftText,
                         draftMediaUri = draftMediaUri,
                         enginePillLabel = enginePillLabel,
@@ -825,10 +590,10 @@ fun KistApp(
                                 }
                                 // An old photo sorts by its EXIF date, possibly far below the loaded window.
                                 container.repository.streamPositionOf(inserted.raw.id)?.let { position ->
-                                    streamLimit = StreamPaging.limitToInclude(position, streamLimit)
+                                    state.streamLimit = StreamPaging.limitToInclude(position, state.streamLimit)
                                 }
-                                refreshVaultData()
-                                streamJumpToId = inserted.raw.id
+                                state.refresh()
+                                state.streamJumpToId = inserted.raw.id
                                 // Notes and camera shots get the phone's location (opt-in); imported images keep
                                 // their own GPS tags. The fix may take seconds, so it runs beside enrichment.
                                 if (uriSnapshot == null || isInAppCameraUri(uriSnapshot)) {
@@ -837,32 +602,32 @@ fun KistApp(
                                     } else {
                                         scope.launch {
                                             container.recordCaptureLocation(inserted.raw.id)
-                                            refreshVaultData()
+                                            state.refresh()
                                         }
                                     }
                                 } else if (inserted.location != null) {
                                     container.afterLocated(listOf(inserted.raw.id))
                                 }
                                 container.repository.enrichMemory(inserted.raw.id)
-                                refreshVaultData()
+                                state.refresh()
                                 // Inline Gemma pass, or deferred to charging + idle per Local Engine setting.
-                                if (afterFastPassTracked(inserted.raw.id)) {
-                                    refreshVaultData()
+                                if (inspector.afterFastPassTracked(inserted.raw.id)) {
+                                    state.refresh()
                                 }
                             }
                         },
-                        onSelectMemory = { inspectedMemory = it },
+                        onSelectMemory = { inspector.inspected = it },
                         onOpenMedia = ::openMedia,
                         onOpenEngine = { showEngineSheet = true },
                         resolveMediaFile = container::mediaFileFor,
                         quickCapture = quickCapture,
                         onConsumeQuickCapture = onConsumeQuickCapture,
-                        memoryCount = vaultStats.memoryCount,
+                        memoryCount = state.vaultStats.memoryCount,
                         onScrollProgressChange = { streamScrollProgress.value = it },
-                        scrollToTopSignal = streamScrollToTopSignal,
-                        reindexCount = if (reindexBannerDismissed) 0 else vaultStats.undetectedMediaCount,
-                        isReindexing = isReindexing && !reindexBannerDismissed,
-                        onReindex = ::startReindex,
+                        scrollToTopSignal = state.streamScrollToTopSignal,
+                        reindexCount = if (reindexBannerDismissed) 0 else state.vaultStats.undetectedMediaCount,
+                        isReindexing = state.isReindexing && !reindexBannerDismissed,
+                        onReindex = state::startReindex,
                         onDismissReindex = {
                             reindexBannerDismissed = true
                             uiPrefs.edit().putBoolean(KEY_REINDEX_BANNER_DISMISSED, true).apply()
@@ -871,94 +636,91 @@ fun KistApp(
                     }
 
                     KistTab.VAULT -> VaultScreen(
-                        memories = vaultResult.records,
-                        searchRanks = if (vaultResult.rankedByRelevance) vaultResult.ranks else emptyMap(),
-                        listState = vaultListState,
-                        loadedLimit = vaultLimit,
-                        onLoadMore = { vaultLimit = StreamPaging.nextLimit(vaultLimit) },
-                        totalMemoryCount = vaultStats.memoryCount,
-                        spaces = spaces,
-                        searchQuery = vaultSearchQuery,
-                        selectedSpaceId = vaultSelectedSpaceId,
+                        memories = vault.result.records,
+                        searchRanks = if (vault.result.rankedByRelevance) vault.result.ranks else emptyMap(),
+                        listState = vault.listState,
+                        loadedLimit = vault.limit,
+                        onLoadMore = { vault.limit = StreamPaging.nextLimit(vault.limit) },
+                        totalMemoryCount = state.vaultStats.memoryCount,
+                        spaces = state.spaces,
+                        searchQuery = vault.query,
+                        selectedSpaceId = vault.spaceId,
                         enginePillLabel = enginePillLabel,
                         isEngineDownloading = isEngineDownloading,
                         hasActiveEngine = hasActiveEngine,
-                        onSearchQueryChange = { vaultSearchQuery = it },
-                        onSelectSpace = { vaultSelectedSpaceId = it },
-                        selectedFilter = vaultFilter,
-                        knownPlaces = knownPlaces,
-                        selectedKnownPlaceId = vaultKnownPlaceId,
-                        onSelectKnownPlace = { vaultKnownPlaceId = it },
-                        searchMode = vaultSearchMode,
-                        onSearchModeChange = { vaultSearchMode = it },
-                        isSearchInProgress = isVaultSearching,
-                        onSelectFilter = { vaultFilter = it },
+                        onSearchQueryChange = { vault.query = it },
+                        onSelectSpace = { vault.spaceId = it },
+                        selectedFilter = vault.filter,
+                        knownPlaces = state.knownPlaces,
+                        selectedKnownPlaceId = vault.knownPlaceId,
+                        onSelectKnownPlace = { vault.knownPlaceId = it },
+                        searchMode = vault.searchMode,
+                        onSearchModeChange = { vault.searchMode = it },
+                        isSearchInProgress = vault.isSearching,
+                        onSelectFilter = { vault.filter = it },
                         onCreateSpace = { name, description, colorHex ->
                             scope.launch {
                                 val created = container.repository.createSpace(name, description, colorHex)
-                                refreshVaultData()
-                                vaultSelectedSpaceId = created.id
+                                state.refresh()
+                                vault.spaceId = created.id
                             }
                         },
                         onUpdateSpace = { spaceId, name, description, colorHex ->
                             scope.launch {
                                 container.repository.updateSpace(spaceId, name, description, colorHex)
-                                refreshVaultData()
+                                state.refresh()
                             }
                         },
                         onDeleteSpace = { spaceId ->
                             scope.launch {
                                 container.repository.deleteSpace(spaceId)
-                                refreshVaultData()
+                                state.refresh()
                             }
                         },
-                        onSelectMemory = { inspectedMemory = it },
+                        onSelectMemory = { inspector.inspected = it },
                         onOpenMedia = ::openMedia,
                         onOpenEngine = { showEngineSheet = true },
                         resolveMediaFile = container::mediaFileFor,
                         onScrollProgressChange = { vaultScrollProgress.value = it },
-                        scrollToTopSignal = vaultScrollToTopSignal,
-                        view = vaultView,
-                        onSelectView = { picked ->
-                            if (picked != VaultView.MAP) vaultMapFocusId = null
-                            vaultView = picked
-                        },
+                        scrollToTopSignal = vault.scrollToTopSignal,
+                        view = vault.view,
+                        onSelectView = vault::selectView,
                         datesPane = { paneModifier ->
                             DatesPane(
-                                sections = vaultDates,
-                                isSearching = vaultSearchQuery.isNotBlank(),
-                                listState = vaultDatesListState,
-                                onSelectMemory = { inspectedMemory = it },
+                                sections = vault.dates,
+                                isSearching = vault.query.isNotBlank(),
+                                listState = vault.datesListState,
+                                onSelectMemory = { inspector.inspected = it },
                                 modifier = paneModifier,
-                                focusDay = vaultDatesFocusDay,
-                                onFocusConsumed = { vaultDatesFocusDay = null },
-                                scrollToTodaySignal = vaultDatesTodaySignal
+                                focusDay = vault.datesFocusDay,
+                                onFocusConsumed = { vault.datesFocusDay = null },
+                                scrollToTodaySignal = vault.datesTodaySignal
                             )
                         },
                         mapPane = { paneModifier ->
                             val offline by container.offlineAreas.state.collectAsStateWithLifecycle()
                             val paletteColors = LocalKistColors.current
                             VaultMapPane(
-                                data = vaultMapData,
-                                knownPlaces = knownPlaces,
+                                data = vault.mapData,
+                                knownPlaces = state.knownPlaces,
                                 base = MapBase(
                                     useTiles = mapSettings.onlineTiles || mapSettings.hasSavedAreas,
                                     online = mapSettings.onlineTiles
                                 ),
-                                fitKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter|$vaultSearchMode|$vaultKnownPlaceId",
-                                onOpenMemory = { inspectedMemory = it },
+                                fitKey = "$vault.query|$vault.spaceId|$vault.filter|$vault.searchMode|$vault.knownPlaceId",
+                                onOpenMemory = { inspector.inspected = it },
                                 onOpenMedia = ::openMedia,
-                                onShowList = { vaultView = VaultView.LIST },
+                                onShowList = { vault.view = VaultView.LIST },
                                 resolveMediaFile = container::mediaFileFor,
                                 modifier = paneModifier,
-                                controller = vaultMapController,
-                                focusMemoryId = vaultMapFocusId,
-                                onFocusConsumed = { vaultMapFocusId = null },
-                                userLocation = vaultUserLocation,
+                                controller = vault.mapController,
+                                focusMemoryId = vault.mapFocusId,
+                                onFocusConsumed = { vault.mapFocusId = null },
+                                userLocation = vault.userLocation,
                                 canSaveArea = mapSettings.onlineTiles,
                                 saveProgress = offline.progress,
                                 onSaveArea = {
-                                    val bounds = vaultMapController.visibleBounds()
+                                    val bounds = vault.mapController.visibleBounds()
                                     val saved = bounds != null && container.offlineAreas.save(
                                         bounds,
                                         KistMapStyle.json(KistMapStyle.palette(paletteColors), useTiles = true)
@@ -972,73 +734,18 @@ fun KistApp(
                     )
 
                     KistTab.ASK -> AskScreen(
-                        answers = askResults,
-                        spaces = spaces,
-                        selectedScopeSpace = askScopeSpace,
-                        queryText = askQueryText,
-                        isQuerying = isQuerying,
-                        pendingAsk = pendingAsk,
-                        onQueryTextChange = { askQueryText = it },
-                        onSelectScope = { askScopeSpace = it },
-                        onNewConversation = {
-                                if (!isQuerying) updateAskSession(AskSession())
-                        },
-                        onSaveAnswer = { index ->
-                            val target = askResults.getOrNull(index)
-                            if (target != null && target.savedAs == null) {
-                                scope.launch {
-                                    val text = AskConversation.answerMemoryText(
-                                        target.result.question,
-                                        target.result.answer,
-                                        target.result.citations.map { it.memoryCode to it.title }
-                                    )
-                                    val saved = container.repository.captureQuickMemory(rawText = text, spaceHintId = askScopeSpace?.id)
-                                    if (saved != null) {
-                                        val current = askSession
-                                        updateAskSession(
-                                            current.copy(
-                                                answers = current.answers.mapIndexed { i, a ->
-                                                    if (i == index && a.result == target.result) a.copy(savedAs = saved.raw.code) else a
-                                                }
-                                            )
-                                        )
-                                        refreshVaultData()
-                                    }
-                                }
-                            }
-                        },
-                        onSubmitQuery = { question ->
-                            val trimmed = question.trim()
-                            if (trimmed.isNotEmpty() && !isQuerying) {
-                                expireIdleAsk()
-                                askQueryText = ""
-                                isQuerying = true
-                                pendingAsk = PendingAsk.start(trimmed)
-                                val history = askSession.answers.map { it.toTurn() }
-                                scope.launch {
-                                    try {
-                                        val res = container.recallPipeline.ask(
-                                            question = trimmed,
-                                            today = KistClock.today(),
-                                            spaceId = askScopeSpace?.id,
-                                            history = history,
-                                            onProgress = { stage -> pendingAsk = pendingAsk?.advance(stage) },
-                                            onPartialAnswer = { text -> pendingAsk = pendingAsk?.copy(partialAnswer = text) }
-                                        )
-                                        val answered = pendingAsk?.complete(res) ?: AnsweredAsk(res)
-                                        updateAskSession(AskSession(askSession.answers + answered, KistClock.millis()))
-                                    } finally {
-                                        pendingAsk = null
-                                        isQuerying = false
-                                    }
-                                }
-                            }
-                        },
-                        onClickCitation = { memoryId ->
-                            scope.launch {
-                                inspectedMemory = container.repository.getRecordsByIds(listOf(memoryId)).firstOrNull()
-                            }
-                        },
+                        answers = ask.answers,
+                        spaces = state.spaces,
+                        selectedScopeSpace = ask.scopeSpace,
+                        queryText = ask.queryText,
+                        isQuerying = ask.isQuerying,
+                        pendingAsk = ask.pendingAsk,
+                        onQueryTextChange = { ask.queryText = it },
+                        onSelectScope = { ask.scopeSpace = it },
+                        onNewConversation = ask::newConversation,
+                        onSaveAnswer = ask::saveAnswer,
+                        onSubmitQuery = ask::submit,
+                        onClickCitation = inspector::open,
                         loadSourceRecords = { ids -> container.repository.getRecordsByIds(ids) },
                         resolveMediaFile = container::mediaFileFor,
                         onScrollProgressChange = { askScrollProgress.value = it }
@@ -1047,15 +754,15 @@ fun KistApp(
               }
               if (!keyboardVisible) {
                   Keybed(
-                      activeTab = activeTab,
+                      activeTab = nav.activeTab,
                       onSelect = ::navigateToTab
                   )
               }
               }
               Op1UnibodySideRail(
-                  accentColor = activeTab.color(),
+                  accentColor = nav.activeTab.color(),
                   scrollProgress = {
-                      when (activeTab) {
+                      when (nav.activeTab) {
                           KistTab.STREAM -> streamScrollProgress.value
                           KistTab.VAULT -> vaultScrollProgress.value
                           KistTab.ASK -> askScrollProgress.value
@@ -1077,7 +784,7 @@ fun KistApp(
         if (granted && memoryId != null) {
             scope.launch {
                 container.recordCaptureLocation(memoryId)
-                refreshVaultData()
+                state.refresh()
             }
         }
     }
@@ -1089,7 +796,7 @@ fun KistApp(
                     locationAskMemoryId = null
                     scope.launch {
                         container.recordCaptureLocation(memoryId)
-                        refreshVaultData()
+                        state.refresh()
                     }
                 } else {
                     // Android's own prompt answers next; the result above records the choice.
@@ -1108,14 +815,14 @@ fun KistApp(
     if (showEngineSheet) {
         LocalEngineSheet(
             models = models,
-            stats = vaultStats,
+            stats = state.vaultStats,
             installedModelsBytes = installedModelsBytes,
             hasHfToken = hasHfToken,
-            isReindexing = isReindexing,
+            isReindexing = state.isReindexing,
             enrichmentQueue = EnrichmentQueueUiState(
                 mode = enrichmentMode,
                 queueState = heavyQueueState,
-                pendingAiCount = vaultStats.pendingLlmEnrichmentCount,
+                pendingAiCount = state.vaultStats.pendingLlmEnrichmentCount,
                 hasInstalledLlm = models.any {
                     it.role == ModelRole.LLM_VISION &&
                         (it.status == ModelStatus.DOWNLOADED || it.status == ModelStatus.ACTIVE)
@@ -1132,32 +839,32 @@ fun KistApp(
             onSelectModel = { modelId ->
                 scope.launch {
                     container.modelManager.selectModel(modelId)
-                    vaultStats = container.repository.getVaultStats()
+                    state.refreshStats()
                 }
             },
             onLoadModel = { modelId ->
                 scope.launch {
                     container.modelManager.loadModel(modelId)
-                    vaultStats = container.repository.getVaultStats()
+                    state.refreshStats()
                 }
             },
             onUnloadModel = { modelId ->
                 scope.launch {
                     container.modelManager.unloadModel(modelId)
-                    vaultStats = container.repository.getVaultStats()
+                    state.refreshStats()
                 }
             },
             onUnloadHeavyModels = { scope.launch { container.modelManager.unloadHeavyModels() } },
             onDeleteModel = { modelId ->
                 scope.launch {
                     container.modelManager.deleteModel(modelId)
-                    vaultStats = container.repository.getVaultStats()
+                    state.refreshStats()
                 }
             },
             onSaveHfToken = { token -> container.modelManager.saveHfToken(token) },
             onClearHfToken = { container.modelManager.clearHfToken() },
-            onReindexVault = ::startReindex,
-            onRetryFailed = ::startRetryFailed,
+            onReindexVault = state::startReindex,
+            onRetryFailed = state::startRetryFailed,
             vectorUpdateProgress = vectorUpdate,
             onUpdateSearchVectors = container::updateSearchVectors,
             headerStyle = headerStyle,
@@ -1185,7 +892,7 @@ fun KistApp(
                 }
             },
             placesSection = {
-                PlacesSection(container = container, onPlacesChanged = { scope.launch { refreshVaultData() } })
+                PlacesSection(container = container, onPlacesChanged = { scope.launch { state.refresh() } })
             },
             backupSection = {
                 val lastBackup by container.backupController.lastBackup.collectAsState()
@@ -1228,111 +935,37 @@ fun KistApp(
     inspectedMemory?.let { record ->
         MemoryInspectorSheet(
             record = record,
-            spaces = spaces,
+            spaces = state.spaces,
             mediaFile = container.resolveMediaFile(record.raw.mediaRelPath),
-            onAssignSpace = { spaceId ->
-                scope.launch {
-                    val updated = container.repository.assignMemorySpace(
-                        memoryId = record.raw.id,
-                        spaceId = spaceId,
-                        lockByUser = true
-                    )
-                    if (updated != null) {
-                        inspectedMemory = updated
-                    }
-                    refreshVaultData()
-                }
-            },
-            onEditText = { text ->
-                scope.launch {
-                    val memoryId = record.raw.id
-                    container.repository.editMemoryText(memoryId, text)?.let { updated ->
-                        if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
-                    }
-                    refreshVaultData()
-                    if (afterFastPassTracked(memoryId)) {
-                        val enriched = container.repository.getRecordsByIds(listOf(memoryId)).firstOrNull()
-                        if (enriched != null && inspectedMemory?.raw?.id == memoryId) inspectedMemory = enriched
-                        refreshVaultData()
-                    }
-                }
-            },
-            duplicates = inspectedDuplicates,
-            onSetMediaType = { type, keepAsNote ->
-                scope.launch {
-                    val memoryId = record.raw.id
-                    container.repository.setUserMediaType(memoryId, type, keepAsNote)?.let { updated ->
-                        if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
-                    }
-                    refreshVaultData()
-                    // The caption prompt depends on the type, so re-run the AI pass too.
-                    if (afterFastPassTracked(memoryId)) {
-                        val enriched = container.repository.getRecordsByIds(listOf(memoryId)).firstOrNull()
-                        if (enriched != null && inspectedMemory?.raw?.id == memoryId) inspectedMemory = enriched
-                        refreshVaultData()
-                    }
-                }
-            },
-            onOpenMemory = { inspectedMemory = it },
-            onReindex = { reindexMemory(record.raw.id) },
-            reindexing = record.raw.id in aiInFlight,
-            dateSuggestions = inspectedDateSuggestions,
+            onAssignSpace = { spaceId -> inspector.assignSpace(record, spaceId) },
+            onEditText = { text -> inspector.editText(record, text) },
+            duplicates = inspector.duplicates,
+            onSetMediaType = { type, keepAsNote -> inspector.setMediaType(record, type, keepAsNote) },
+            onOpenMemory = { inspector.inspected = it },
+            onReindex = { inspector.reindex(record.raw.id) },
+            reindexing = record.raw.id in inspector.aiInFlight,
+            dateSuggestions = inspector.dateSuggestions,
             eventSuggestions = remember(record) {
                 EventResolver.suggestions(record, EventResolver.resolve(record, KistClock.today())?.start?.date, KistClock.today())
             },
-            onSetEvent = { start ->
-                scope.launch {
-                    val memoryId = record.raw.id
-                    container.repository.setUserEvent(memoryId, start)?.let { updated ->
-                        if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
-                    }
-                    refreshVaultData()
-                }
-            },
-            onResetEvent = {
-                scope.launch {
-                    val memoryId = record.raw.id
-                    container.repository.resetUserEvent(memoryId)?.let { updated ->
-                        if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
-                    }
-                    refreshVaultData()
-                }
-            },
+            onSetEvent = { start -> inspector.setEvent(record, start) },
+            onResetEvent = { inspector.resetEvent(record) },
             remind = reminderSettings.takeIf { it.enabled }?.let { record.raw.id !in it.muted },
             onSetRemind = { on ->
                 container.reminderScheduler.settings.setMuted(record.raw.id, !on)
                 if (!on) container.reminderScheduler.dismiss(record.raw.id)
             },
-            onSetDate = { date ->
-                scope.launch {
-                    val memoryId = record.raw.id
-                    container.repository.setUserDate(memoryId, date)?.let { updated ->
-                        if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
-                    }
-                    refreshVaultData()
-                }
-            },
+            onSetDate = { date -> inspector.setDate(record, date) },
             onAddToCalendar = { date -> CalendarHandoff.addEvent(context, record, date) },
-            onDeleteMemory = {
-                inspectedMemory = null
-                scope.launch {
-                    container.repository.deleteMemory(record.raw.id)
-                    refreshVaultData()
-                }
-            },
+            onDeleteMemory = { inspector.delete(record) },
             onOpenMedia = { openMedia(record) },
-            onDismiss = { inspectedMemory = null },
+            onDismiss = { inspector.inspected = null },
             mapBase = MapBase(useTiles = mapSettings.onlineTiles || mapSettings.hasSavedAreas, online = mapSettings.onlineTiles),
-            knownPlaces = knownPlaces,
+            knownPlaces = state.knownPlaces,
             onShowOnMap = { shown ->
                 // The full map, so the memory is on it whatever the Vault filters were.
-                inspectedMemory = null
-                vaultSearchQuery = ""
-                vaultFilter = null
-                vaultSelectedSpaceId = null
-                vaultKnownPlaceId = null
-                vaultMapFocusId = shown.raw.id
-                vaultView = VaultView.MAP
+                inspector.inspected = null
+                vault.showOnMap(shown.raw.id)
                 navigateToTab(KistTab.VAULT)
             }
         )
