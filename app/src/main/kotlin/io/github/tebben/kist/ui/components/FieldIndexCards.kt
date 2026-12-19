@@ -574,6 +574,22 @@ private fun BoxScope.EventBlock(event: EventDate) {
     }
 }
 
+/** Checklist note: the item count as the readout, or done/total once items are ticked. */
+@Composable
+private fun BoxScope.ListBlock(list: NoteKind.Checklist) {
+    val palette = op1Palette()
+    DataBlock {
+        DataLabel("LIST")
+        Text(
+            text = if (list.done > 0) "${list.done}/${list.items}" else list.items.toString(),
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = if (list.done > 0) 20.sp else 26.sp, lineHeight = 27.sp),
+            color = palette.ink,
+            maxLines = 1
+        )
+        DataLabel(if (list.items == 1) "ITEM" else "ITEMS")
+    }
+}
+
 /** The event a slot shows: a ticket's soonest (or latest past) date, or the next date another memory mentions. */
 private fun slotEvent(record: MemoryRecord): EventDate? =
     slotEventDate(record) ?: EventDate.upcoming(record.derived.eventDates, KistClock.today()).firstOrNull()
@@ -638,16 +654,17 @@ internal fun relativeStamp(date: String, time: String, today: LocalDate = KistCl
  * Quiet slot timestamp for day-grouped tape slots: since `TODAY` / `YESTERDAY` already live on the day track
  * bar above, today and yesterday show just `HH:mm` without repeating the word on every card.
  */
-private fun compactSlotStamp(date: String, time: String, today: LocalDate = KistClock.today()): String {
+internal fun compactSlotStamp(date: String, time: String, today: LocalDate = KistClock.today()): String {
     val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return "$date $time"
-    val days = ChronoUnit.DAYS.between(day, today)
-    return when {
-        days < 0 -> date
-        days == 0L || days == 1L -> time
-        days < 7 -> "${days}D AGO"
-        days < 28 -> "${days / 7}W AGO"
-        else -> date
-    }
+    // The day bar above already says when (TODAY, LAST WEEK, NOVEMBER 2025); the row adds only the detail.
+    return when (reelBucketFor(day, today).key) {
+        "today", "yesterday" -> time
+        "this-week", "last-week" -> "${day.dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale.ENGLISH)} $time"
+        else -> {
+            val dayMonth = "${day.dayOfMonth} ${day.month.getDisplayName(DateTextStyle.SHORT, Locale.ENGLISH)}"
+            if (day.year == today.year) dayMonth else "$dayMonth ${day.year}"
+        }
+    }.uppercase(Locale.ENGLISH)
 }
 
 /** Uniform rack slots preview at most 2 crisp lines; the full text lives in the inspector. */
@@ -884,6 +901,7 @@ private fun FactIndexCard(
         { SlotTagStrip(record.derived.tags) }
     } else null
     val event = slotEvent(record)
+    val noteKind = remember(record.raw.text) { noteKindOf(record.raw.text) }
     MemorySlot(
         record = record,
         onClick = onClick,
@@ -892,7 +910,13 @@ private fun FactIndexCard(
         lead = {
             when {
                 event != null -> EventBlock(event)
-                else -> GlyphBlock(record.mediaType?.let(::shortType) ?: "NOTE") { StreamGlyph(color = it, size = 20.dp) }
+                record.mediaType == MediaType.RECIPE -> GlyphBlock(shortType(MediaType.RECIPE)) { PotGlyph(color = it, size = 22.dp) }
+                record.mediaType != null -> GlyphBlock(shortType(record.mediaType!!)) { StreamGlyph(color = it, size = 20.dp) }
+                else -> when (val kind = noteKind) {
+                    is NoteKind.Checklist -> ListBlock(kind)
+                    is NoteKind.Link -> GlyphBlock(kind.site) { LinkGlyph(color = it, size = 22.dp) }
+                    NoteKind.Plain -> GlyphBlock("NOTE") { StreamGlyph(color = it, size = 20.dp) }
+                }
             }
         }
     ) {
