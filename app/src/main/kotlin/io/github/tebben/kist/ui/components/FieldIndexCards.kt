@@ -612,8 +612,11 @@ private fun BoxScope.ListBlock(list: NoteKind.Checklist) {
 }
 
 /** The event a slot shows: a ticket's soonest (or latest past) date, or the next date another memory mentions. */
-private fun slotEvent(record: MemoryRecord): EventDate? =
-    slotEventDate(record) ?: EventDate.upcoming(record.derived.eventDates, KistClock.today()).firstOrNull()
+private fun slotEvent(record: MemoryRecord): EventDate? {
+    // The user's fix (ADR 0023) wins: their date, or no calendar tile for "not an event".
+    record.raw.userEvent?.let { return it.start }
+    return slotEventDate(record) ?: EventDate.upcoming(record.derived.eventDates, KistClock.today()).firstOrNull()
+}
 
 /**
  * Compact inline OLED event badge tucked directly into the slot's top header row (zero extra vertical
