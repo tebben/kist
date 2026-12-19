@@ -31,6 +31,10 @@ a receipt's purchase date was as much an "upcoming" date as a concert.
 
 ## Consequences
 
-- Corrections (not an event, wrong date, missed date) come next as an EVENT row in the inspector with a user overlay,
-  reusing the ADR 0022 picker.
+- Corrections (not an event, wrong date, missed date) are one EVENT row in the inspector. They are stored in the
+  `memory_user_events` overlay (schema v14, ADR 0002/0008 style), so they survive re-index and restore with the
+  backup. The row reuses the ADR 0022 picker with future days allowed, a TIME field and ALL DAY; suggestions are
+  the dates found in the text (ambiguous day/month offered both ways) plus the detected date. NOT AN EVENT has an
+  inline UNDO; a set date has RESET. `EventResolver.resolve` applies the fix, `detect` gives the unfixed reading.
+- Ask reads corrected dates: the grounded prompt and the extractive fallback list the user's date first.
 - Relative-day reading can misfire on a note that merely mentions a weekday; the correction row is the fix.

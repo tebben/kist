@@ -1,6 +1,12 @@
 package io.github.tebben.kist.ui.components
 
 import java.time.LocalDate
+import java.time.format.TextStyle as DateTextStyle
+import java.util.Locale
+import io.github.tebben.kist.core.engine.EventResolver
+import io.github.tebben.kist.core.model.MemoryEvent
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.heightIn
 import android.content.ClipData
@@ -179,8 +185,15 @@ fun MemoryInspectorSheet(
     reindexing: Boolean = false,
     /** Opens with the DETAILS fold unfolded (screenshots). */
     initiallyOpenDetails: Boolean = false,
-    /** Spec row for the memory's event, given its row number; replaces the `N UPCOMING` dates fold. */
-    eventRow: (@Composable (number: String) -> Unit)? = null
+    /**
+     * The user's fix of the memory's event (ADR 0023): a date, or `null` for "not an event". When set, an EVENT row
+     * replaces the `N UPCOMING` dates fold.
+     */
+    onSetEvent: ((EventDate?) -> Unit)? = null,
+    /** Drops the user's event fix, so Kist decides from the text again (undo of NOT AN EVENT, RESET of a date). */
+    onResetEvent: () -> Unit = {},
+    /** Dates offered in the EVENT DATE picker. */
+    eventSuggestions: List<DateSuggestion> = emptyList()
 ) {
     val colors = LocalKistColors.current
     val context = LocalContext.current
@@ -204,6 +217,7 @@ fun MemoryInspectorSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val upcoming = EventDate.upcoming(record.derived.eventDates, KistClock.today())
+    val event = remember(record) { EventResolver.resolve(record, KistClock.today()) }
 
     val palette = op1Palette()
     val lightTheme = colors.canvas.luminance() > 0.5f
@@ -356,7 +370,7 @@ fun MemoryInspectorSheet(
                     // Numbers are fixed up front: a counter bumped while composing would drift on recomposition.
                     val typeNumber = 3
                     val datesNumber = if (hasType) 4 else 3
-                    val detailsNumber = datesNumber + if (eventRow != null || upcoming.size > 1) 1 else 0
+                    val detailsNumber = datesNumber + if (onSetEvent != null || upcoming.size > 1) 1 else 0
                     val typeUserSet = record.raw.userMediaType != null || record.raw.userKeepsNote
 
                     SpecIndexCard(palette = palette) {
@@ -423,9 +437,24 @@ fun MemoryInspectorSheet(
                                 }
                             }
                         }
-                        if (eventRow != null) {
+                        if (onSetEvent != null) {
                             SpecRule()
-                            eventRow("%02d".format(datesNumber))
+                            EventSpecRow(
+                                number = "%02d".format(datesNumber),
+                                record = record,
+                                event = event,
+                                suggestions = eventSuggestions,
+                                open = openPicker == PICK_EVENT,
+                                onToggle = { openPicker = if (openPicker == PICK_EVENT) null else PICK_EVENT },
+                                onSetEvent = { start ->
+                                    openPicker = null
+                                    onSetEvent(start)
+                                },
+                                onResetEvent = {
+                                    openPicker = null
+                                    onResetEvent()
+                                }
+                            )
                         } else if (upcoming.size > 1) {
                             SpecRule()
                             SpecIndexRow(
@@ -455,11 +484,11 @@ fun MemoryInspectorSheet(
                 if (!isEditing) {
                     InspectorActionBar(
                         hasMedia = mediaFile != null,
-                        hasUpcoming = eventRow == null && upcoming.isNotEmpty(),
+                        hasUpcoming = if (onSetEvent != null) event?.isUpcoming(KistClock.today()) == true else upcoming.isNotEmpty(),
                         copied = copied,
                         onEdit = { isEditing = true },
                         onOpenMedia = onOpenMedia,
-                        onAddToCalendar = { onAddToCalendar(upcoming.first()) },
+                        onAddToCalendar = { (if (onSetEvent != null) event?.start else null)?.let(onAddToCalendar) ?: onAddToCalendar(upcoming.first()) },
                         onCopy = {
                             copyTextToClipboard(context, inspectorCopyText(record))
                             copied = true
@@ -1209,6 +1238,7 @@ private fun typeValue(record: MemoryRecord): String {
 private const val PICK_SPACE = "space"
 private const val PICK_TYPE = "type"
 private const val PICK_DATE = "date"
+private const val PICK_EVENT = "event"
 
 /** Flush modular spec matrix (SPACE, TYPE, DATES, DETAILS) living directly inside the OP-1 seam grid. */
 @Composable
@@ -1475,3 +1505,108 @@ private fun formatKb(bytes: Long): String {
 }
 
 private val FIT_HERO_TYPES = setOf(MediaType.RECEIPT, MediaType.DOCUMENT, MediaType.TICKET)
+
+private val EVENT_TIME = Regex("""^([01]?\d|2[0-3])[:.]?([0-5]\d)$""")
+
+/** `MON 21 DEC 20:00`, `FRI–SUN 15–17 JAN`, or `DUE 31 DEC`. */
+private fun eventValue(event: MemoryEvent): String {
+    val start = event.start.date
+    fun wd(d: LocalDate) = d.dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale.ENGLISH).uppercase()
+    val month = start.month.getDisplayName(DateTextStyle.SHORT, Locale.ENGLISH).uppercase()
+    val end = event.endDate
+    val day = if (end != null) "${wd(start)}–${wd(end)} ${start.dayOfMonth}–${end.dayOfMonth}" else "${wd(start)} ${start.dayOfMonth}"
+    val year = if (start.year != KistClock.today().year) " ${start.year}" else ""
+    val lead = if (event.isDue) "DUE ${start.dayOfMonth}" else day
+    return listOfNotNull("$lead $month$year", event.start.time?.toString()).joinToString(" ")
+}
+
+/**
+ * `04 EVENT ● MON 21 DEC 20:00  NOT AN EVENT ▾` (ADR 0023). ▾ opens the EVENT DATE picker (the ADR 0022
+ * picker, future days allowed, plus a time); NOT AN EVENT takes the memory out of the DATES view and turns into UNDO.
+ */
+@Composable
+private fun EventSpecRow(
+    number: String,
+    record: MemoryRecord,
+    event: MemoryEvent?,
+    suggestions: List<DateSuggestion>,
+    open: Boolean,
+    onToggle: () -> Unit,
+    onSetEvent: (EventDate?) -> Unit,
+    onResetEvent: () -> Unit
+) {
+    val colors = LocalKistColors.current
+    val today = KistClock.today()
+    val notEvent = record.raw.userEvent?.isNotEvent == true
+    val setByUser = event?.isSetByUser == true
+    val detected = remember(record) { EventResolver.detect(record, today) }
+    SpecIndexRow(
+        number = number,
+        label = "EVENT",
+        led = when {
+            event == null -> colors.muted
+            event.isUpcoming(today) -> colors.signal
+            else -> colors.muted
+        },
+        value = event?.let(::eventValue) ?: "\u2014",
+        // Only "not an event" gets a note: a set or detected date needs the room for its time, and the
+        // RESET / NOT AN EVENT key already says where the date came from.
+        note = if (notEvent) "NOT AN EVENT" else null,
+        open = open,
+        onToggle = onToggle,
+        trailing = when {
+            notEvent -> { { FieldTextAction(label = "UNDO", color = colors.signal, onClick = onResetEvent) } }
+            setByUser -> { { FieldTextAction(label = "RESET", color = colors.signal, onClick = onResetEvent) } }
+            event != null -> { { FieldTextAction(label = "NOT AN EVENT", color = colors.muted, onClick = { onSetEvent(null) }) } }
+            else -> null
+        }
+    ) {
+        var timeText by remember(record.raw.id, event) { mutableStateOf(event?.start?.time?.toString().orEmpty()) }
+        val current = event?.start?.date ?: today
+        MemoryDatePicker(
+            current = current,
+            saved = detected?.start?.date ?: current,
+            suggestions = suggestions,
+            today = today,
+            allowFuture = true,
+            savedLabel = if (detected != null) "DETECTED" else "TODAY",
+            alwaysSettable = true,
+            beforeSet = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "TIME",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.muted,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Op1OledTextField(
+                        value = timeText,
+                        onValueChange = { typed -> timeText = typed.filter { it.isDigit() || it == ':' || it == '.' }.take(5) },
+                        cursorColor = colors.signal,
+                        textStyle = MaterialTheme.typography.titleMedium.copy(color = colors.displayInk),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.width(96.dp)
+                    )
+                    FieldTextAction(label = "ALL DAY", color = if (timeText.isBlank()) colors.signal else colors.muted, onClick = { timeText = "" })
+                }
+            },
+            onPick = { day ->
+                val time = EVENT_TIME.find(timeText.trim())?.let { m ->
+                    java.time.LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
+                }
+                onSetEvent(EventDate(day, time))
+            }
+        )
+        if (setByUser) {
+            Box(Modifier.padding(top = 10.dp)) {
+                FieldTextAction(label = "NOT AN EVENT", color = colors.muted, onClick = { onSetEvent(null) })
+            }
+        }
+    }
+}

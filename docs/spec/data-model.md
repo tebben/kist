@@ -1,4 +1,4 @@
-# Data Model & SQLite Schema (`kist.db` · v13)
+# Data Model & SQLite Schema (`kist.db` · v14)
 
 Implemented in `core/data/.../KistDatabaseHelper.kt`.
 
@@ -46,6 +46,15 @@ CREATE TABLE memory_user_dates (
     memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
     captured_date TEXT NOT NULL,    -- 'YYYY-MM-DD'; raw_memories.captured_date keeps the day it was saved
     captured_time TEXT NOT NULL,    -- copied from raw_memories.captured_time
+    set_at_iso TEXT NOT NULL
+);
+
+-- v14 (ADR 0023): the user's fix of a memory's event, written only from the Inspector EVENT row, never by
+-- enrichment/re-index. No row = the date is read from the text (EventResolver.detect).
+CREATE TABLE memory_user_events (
+    memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,           -- 'NONE' = not an event | 'EVENT' = the user set the date
+    event_token TEXT,               -- 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:mm' when status = 'EVENT'
     set_at_iso TEXT NOT NULL
 );
 
@@ -163,3 +172,4 @@ CREATE TABLE chat_space_scopes (
 14. **Compact int8 search vectors** (v11, ADR 0020): `memory_vectors.vector_blob` stores a 7-byte header (`'K'`, `'Q'`, `0x01`, little-endian float32 per-vector `scale`) plus `dimensions` signed int8 bytes (`775 B` for 768 dims, `~4×` smaller on disk and in `.kistbackup`). Upgrade from v10 compacts legacy float32 rows (`dimensions * 4` bytes) in-place in 256-row batches without re-embedding or touching `raw_memories`, and `VectorCodec` continues to read legacy float32 BLOBs transparently. In RAM, `KistRepository` caches each `(model_id, kind, dimensions)` slice in a flat contiguous `FlatInt8VectorSet` (`~780 B` per 768-dim vector).
 15. **Moved dates** (ADR 0022, v12) live in `memory_user_dates`. Records read the picked day as `captured_date` (original in `RawMemory.originalDate`); Stream / Vault order and `streamPositionOf` use `COALESCE(ud.captured_date, r.captured_date)`. RESET, or picking the saved day, deletes the row.
 16. **Failures are recorded, not swallowed** (v13). An exception during a memory's read, or an AI pass that fails or returns nothing usable, writes one `enrichment_failures` row (an `INDEX` failure outranks a later `AI` one) and the batch moves on to the next memory. A memory whose very first read fails goes from `PENDING` to `FAILED`, so it no longer shows READING… or keeps the worker retrying; an already indexed memory keeps what it had. The row is deleted when that step next succeeds: the Inspector's **RE-INDEX** key (`KistRepository.reindexMemory`, one memory, AI pass inline), Local Engine's **retry failed** (`retryFailedMemories`) or **Re-index vault**. Automatic passes do not retry `FAILED` reads; the AI backlog still retries `AI` failures as before.
+17. **Event fixes** (ADR 0023, v14) live in `memory_user_events`. `EventResolver.resolve` applies them (NONE hides the memory from DATES, the reminder and the calendar tile; EVENT wins over the detected date and is marked `isSetByUser`); Ask's prompt lists the set date first. RESET / UNDO deletes the row.
