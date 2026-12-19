@@ -1020,6 +1020,7 @@ fun KistApp(
                                         val res = container.recallPipeline.ask(
                                             question = trimmed,
                                             today = KistClock.today(),
+                                            now = KistClock.time(),
                                             spaceId = askScopeSpace?.id,
                                             history = history,
                                             onProgress = { stage -> pendingAsk = pendingAsk?.advance(stage) },
