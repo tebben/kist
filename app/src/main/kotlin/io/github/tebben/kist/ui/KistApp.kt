@@ -196,7 +196,7 @@ fun KistTab.color(): Color {
  * 3 icon-only extruded pills (Stream, Vault, Ask) with Active Style B (coloured icon + pinpoint dot).
  */
 @Composable
-private fun Keybed(activeTab: KistTab, onSelect: (KistTab) -> Unit) {
+internal fun Keybed(activeTab: KistTab, onSelect: (KistTab) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Op1SeamWidth)

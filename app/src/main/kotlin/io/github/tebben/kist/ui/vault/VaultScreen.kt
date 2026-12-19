@@ -442,7 +442,7 @@ fun VaultScreen(
 }
 
 @Composable
-private fun SpaceFilterChip(
+internal fun SpaceFilterChip(
     label: String,
     dotColor: Color?,
     selected: Boolean,
@@ -495,7 +495,7 @@ private fun SpaceFilterChip(
 
 /** Hybrid FTS + vector OLED search window inside the OP-1 Vault deck. */
 @Composable
-private fun VaultSearchField(
+internal fun VaultSearchField(
     query: String,
     searchMode: SearchMode,
     isSearchInProgress: Boolean,
@@ -570,7 +570,7 @@ private fun VaultSearchField(
  * One neumorphic key cycling MIX / FTS / VEC with three pinpoint LEDs and a mechanical detent haptic.
  */
 @Composable
-private fun SearchModeKey(mode: SearchMode, onClick: () -> Unit) {
+internal fun SearchModeKey(mode: SearchMode, onClick: () -> Unit) {
     val colors = LocalKistColors.current
     Op1PillKey(
         onClick = onClick,
@@ -610,7 +610,7 @@ private enum class DockFilter { SPACES, TYPES }
  * Filter pill in the OP-1 Vault deck: folds its chips out above the aluminum bezel.
  */
 @Composable
-private fun FilterKey(
+internal fun FilterKey(
     label: String,
     dotColor: Color?,
     active: Boolean,
@@ -677,7 +677,7 @@ private fun RankingHeader(hitCount: Int) {
 }
 
 @Composable
-private fun VaultEmptyState(text: String) {
+internal fun VaultEmptyState(text: String) {
     val palette = op1Palette()
     val isLight = palette.tileFlat.luminance() > 0.5f
     Box(
