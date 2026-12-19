@@ -99,6 +99,8 @@ fun LocalEngineSheet(
     onClearHfToken: () -> Unit,
     onReindexVault: () -> Unit,
     onDismiss: () -> Unit,
+    /** Reads every memory with a recorded failure again. */
+    onRetryFailed: () -> Unit = {},
     headerStyle: HeaderStyle = HeaderStyle.STRIP,
     onSelectHeaderStyle: (HeaderStyle) -> Unit = {},
     themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -370,7 +372,36 @@ fun LocalEngineSheet(
                                     highlight = true
                                 )
                             }
+                            if (stats.failedCount > 0) {
+                                MetricRow(
+                                    label = "FAILED",
+                                    value = "${stats.failedCount} / ${stats.memoryCount} NEED RETRY",
+                                    highlight = true
+                                )
+                            }
                             MetricRow(label = "PIPELINE", value = "V${stats.pipelineVersion} · FTS4 + ${stats.vectorDimensions}D")
+                        }
+
+                        if (stats.failedCount > 0) {
+                            KeyCap(
+                                color = colors.signal,
+                                armed = false,
+                                enabled = !isReindexing,
+                                onClick = onRetryFailed,
+                                modifier = Modifier.fillMaxWidth().height(42.dp)
+                            ) { _ ->
+                                Text(
+                                    text = "↻ retry failed",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isReindexing) colors.muted else colors.signal,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "Reads only the memories whose last read or AI pass failed. Each one shows why under DETAILS.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.muted
+                            )
                         }
 
                         val updatingVectors = vectorUpdateProgress != null

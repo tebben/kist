@@ -198,8 +198,15 @@ class MemoryLlmEnricher(
     val isAvailable: Boolean
         get() = isEngineAvailable()
 
-    suspend fun enrich(input: LlmEnrichmentInput): MemoryLlmEnrichment? {
-        val engine = acquireEngine() ?: return null
+    suspend fun enrich(input: LlmEnrichmentInput): MemoryLlmEnrichment? =
+        (enrichOutcome(input) as? LlmEnrichmentOutcome.Enriched)?.enrichment
+
+    /**
+     * Like [enrich], but says why nothing came back: no model could be loaded (not this memory's fault), or the
+     * model failed or produced nothing usable for this memory.
+     */
+    suspend fun enrichOutcome(input: LlmEnrichmentInput): LlmEnrichmentOutcome {
+        val engine = acquireEngine() ?: return LlmEnrichmentOutcome.Unavailable
         return try {
             val language = LlmEnrichmentPrompts.writingLanguage(input, summaryLanguage())
             val note = LlmEnrichmentPrompts.userNote(input)
@@ -228,19 +235,34 @@ class MemoryLlmEnricher(
                     semanticEcho?.restates(it, note) == true ||
                     semanticEcho?.restates(it, caption) == true
             }
-            if (caption == null && summary == null && parsed.tags.isEmpty()) return null
+            if (caption == null && summary == null && parsed.tags.isEmpty()) {
+                return LlmEnrichmentOutcome.Failed("AI gave no usable text")
+            }
 
-            MemoryLlmEnrichment(
-                caption = caption,
-                summary = summary,
-                tags = parsed.tags,
-                spaceCode = parsed.spaceCode,
-                modelId = engine.modelId
+            LlmEnrichmentOutcome.Enriched(
+                MemoryLlmEnrichment(
+                    caption = caption,
+                    summary = summary,
+                    tags = parsed.tags,
+                    spaceCode = parsed.spaceCode,
+                    modelId = engine.modelId
+                )
             )
         } catch (e: CancellationException) {
             throw e
-        } catch (_: IllegalStateException) {
-            null
+        } catch (e: IllegalStateException) {
+            LlmEnrichmentOutcome.Failed(e.message?.takeIf { it.isNotBlank() } ?: "AI model error")
         }
     }
+}
+
+/** Result of one [MemoryLlmEnricher.enrichOutcome] call. */
+sealed interface LlmEnrichmentOutcome {
+    data class Enriched(val enrichment: MemoryLlmEnrichment) : LlmEnrichmentOutcome
+
+    /** No real model is installed or it could not be loaded; nothing is wrong with the memory. */
+    data object Unavailable : LlmEnrichmentOutcome
+
+    /** The model ran on this memory and failed, or returned nothing usable. */
+    data class Failed(val reason: String) : LlmEnrichmentOutcome
 }
