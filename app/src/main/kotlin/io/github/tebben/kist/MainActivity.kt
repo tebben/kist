@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.tebben.kist.lock.AppLock
+import io.github.tebben.kist.reminders.ReminderScheduler
 import io.github.tebben.kist.lock.DeviceAuth
 import io.github.tebben.kist.lock.LockScreen
 import io.github.tebben.kist.ui.KistApp
@@ -33,6 +34,7 @@ import io.github.tebben.kist.widget.QuickCaptureRequest
 class MainActivity : ComponentActivity() {
 
     private var pendingQuickCapture by mutableStateOf<QuickCaptureRequest?>(null)
+    private var pendingOpenMemory by mutableStateOf<Long?>(null)
     private lateinit var appLock: AppLock
     private var authCancel: CancellationSignal? = null
 
@@ -40,7 +42,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // A recreated activity (rotation, process restore) must not re-open the camera.
-        if (savedInstanceState == null) pendingQuickCapture = parseQuickCaptureIntent(intent)
+        if (savedInstanceState == null) {
+            pendingQuickCapture = parseQuickCaptureIntent(intent)
+            pendingOpenMemory = parseOpenMemoryIntent(intent)
+        }
 
         val container = (application as KistApplication).container
         container.syncApplicationNightMode()
@@ -87,7 +92,10 @@ class MainActivity : ComponentActivity() {
                         container = container,
                         // A widget shortcut waits until Kist is unlocked.
                         quickCapture = if (lock.locked) null else pendingQuickCapture,
-                        onConsumeQuickCapture = { pendingQuickCapture = null }
+                        onConsumeQuickCapture = { pendingQuickCapture = null },
+                        // A tapped reminder also waits until Kist is unlocked.
+                        openMemoryId = if (lock.locked) null else pendingOpenMemory,
+                        onConsumeOpenMemory = { pendingOpenMemory = null }
                     )
                 }
                 if (lock.locked) {
@@ -157,6 +165,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         parseQuickCaptureIntent(intent)?.let { pendingQuickCapture = it }
+        parseOpenMemoryIntent(intent)?.let { pendingOpenMemory = it }
+    }
+
+    /** A tapped reminder notification (see `ReminderScheduler`). */
+    private fun parseOpenMemoryIntent(intent: Intent?): Long? {
+        if (intent?.action != ReminderScheduler.ACTION_OPEN_MEMORY) return null
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        return intent.getLongExtra(ReminderScheduler.EXTRA_MEMORY_ID, -1L).takeIf { it >= 0 }
     }
 
     /** Home-screen widget shortcut; ignored when the task is relaunched from Recents with the old intent. */
