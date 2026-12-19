@@ -91,7 +91,10 @@ class ModelLifecycleManagerTest {
         storage: FakeModelStorage,
         scope: CoroutineScope,
         clockRef: () -> Long,
-        delayScript: ScriptedDelay = ScriptedDelay()
+        delayScript: ScriptedDelay = ScriptedDelay(),
+        idleTimeoutMs: ((ModelMemoryTier) -> Long)? = null,
+        evictionHold: () -> Boolean = { false },
+        memoryProbe: () -> Long? = { null }
     ): Pair<DefaultModelLifecycleManager, Map<String, FakeManagedRuntime>> {
         val runtimes = ModelCatalog.defaultModels.associate { model ->
             model.id to FakeManagedRuntime(model.id, model.role, model.memoryTier)
@@ -101,6 +104,9 @@ class ModelLifecycleManagerTest {
             runtimes = runtimes,
             scope = scope,
             heavyIdleTimeoutMs = 120_000L,
+            idleTimeoutMs = idleTimeoutMs ?: { tier -> if (tier == ModelMemoryTier.HEAVY) 120_000L else 0L },
+            evictionHold = evictionHold,
+            memoryProbe = memoryProbe,
             clockMs = clockRef,
             delayFn = delayScript::awaitDelay
         )
@@ -394,6 +400,143 @@ class ModelLifecycleManagerTest {
 
             assertEquals("gemma-4-e2b-litertlm", manager.selectedModelId(ModelRole.LLM_VISION))
             assertTrue(manager.listModels().first { it.id == "gemma-4-e2b-litertlm" }.isSelectedForRole)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `user idle timeout also unloads the warm embedding model`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            var now = 0L
+            val delayScript = ScriptedDelay()
+            val storage = FakeModelStorage().apply { install("embeddinggemma-2-text-vision-440m") }
+            val (manager, runtimes) = createManager(storage, scope, { now }, delayScript, idleTimeoutMs = { 300_000L })
+
+            assertTrue(manager.ensureLoaded("embeddinggemma-2-text-vision-440m"))
+            yield()
+
+            now = 300_000L
+            delayScript.releaseNext()
+
+            assertFalse(runtimes["embeddinggemma-2-text-vision-440m"]!!.isLoaded)
+            assertEquals(1, manager.loadStats.value["embeddinggemma-2-text-vision-440m"]!!.idleUnloadCount)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a model in use is not unloaded until its call ends and the timeout passes again`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            var now = 0L
+            val delayScript = ScriptedDelay()
+            val storage = FakeModelStorage().apply { install("gemma-4-e2b-litertlm") }
+            val (manager, runtimes) = createManager(storage, scope, { now }, delayScript)
+            val id = "gemma-4-e2b-litertlm"
+
+            assertTrue(manager.ensureLoaded(id))
+            yield()
+            manager.beginUse(id)
+
+            // A long caption still running at the deadline keeps the model.
+            now = 120_000L
+            delayScript.releaseNext()
+            assertTrue(runtimes[id]!!.isLoaded)
+            assertTrue(manager.loadStats.value[id]!!.inUse)
+
+            now = 150_000L
+            manager.endUse(id)
+            delayScript.releaseNext() // hold re-check at 150 s: used just now, so it waits the full timeout
+            assertTrue(runtimes[id]!!.isLoaded)
+
+            now = 270_000L
+            delayScript.releaseNext()
+            assertFalse(runtimes[id]!!.isLoaded)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `eviction waits while the ingest queue holds models`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            var now = 0L
+            var ingestBusy = true
+            val delayScript = ScriptedDelay()
+            val storage = FakeModelStorage().apply { install("gemma-4-e2b-litertlm") }
+            val (manager, runtimes) = createManager(
+                storage, scope, { now }, delayScript, evictionHold = { ingestBusy }
+            )
+            val id = "gemma-4-e2b-litertlm"
+
+            assertTrue(manager.ensureLoaded(id))
+            yield()
+
+            now = 120_000L
+            delayScript.releaseNext()
+            assertTrue(runtimes[id]!!.isLoaded)
+
+            ingestBusy = false
+            now = 150_000L
+            delayScript.releaseNext()
+            assertFalse(runtimes[id]!!.isLoaded)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `never keeps models loaded and switching back to a timeout reschedules them`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            var now = 0L
+            var timeout = 0L
+            val delayScript = ScriptedDelay()
+            val storage = FakeModelStorage().apply { install("gemma-4-e2b-litertlm") }
+            val (manager, runtimes) = createManager(storage, scope, { now }, delayScript, idleTimeoutMs = { timeout })
+            val id = "gemma-4-e2b-litertlm"
+
+            assertTrue(manager.ensureLoaded(id))
+            yield()
+            now = 10_000_000L
+            delayScript.releaseNext()
+            assertTrue(runtimes[id]!!.isLoaded)
+
+            timeout = 120_000L
+            manager.rescheduleIdleEviction()
+            yield()
+            delayScript.releaseNext()
+            assertFalse(runtimes[id]!!.isLoaded)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `load stats record duration and RAM growth of each load`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            val times = ArrayDeque(listOf(1_000L, 5_200L))
+            val ram = ArrayDeque(listOf(500L, 2_500L))
+            val storage = FakeModelStorage().apply { install("gemma-4-e2b-litertlm") }
+            val (manager, _) = createManager(
+                storage, scope, { times.removeFirstOrNull() ?: 5_200L }, memoryProbe = { ram.removeFirstOrNull() }
+            )
+
+            assertTrue(manager.ensureLoaded("gemma-4-e2b-litertlm"))
+            val stats = manager.loadStats.value.getValue("gemma-4-e2b-litertlm")
+            assertEquals(1, stats.loadCount)
+            assertEquals(4_200L, stats.lastLoadDurationMs)
+            assertEquals(2_000L, stats.lastLoadRamDeltaBytes)
+            assertEquals(2_500L, stats.ramAfterLastLoadBytes)
+            assertTrue(stats.loadedAtMs != null)
+
+            manager.unloadModel("gemma-4-e2b-litertlm")
+            assertEquals(null, manager.loadStats.value.getValue("gemma-4-e2b-litertlm").loadedAtMs)
         } finally {
             scope.cancel()
         }
