@@ -195,7 +195,13 @@ fun MemoryInspectorSheet(
     /** Drops the user's event fix, so Kist decides from the text again (undo of NOT AN EVENT, RESET of a date). */
     onResetEvent: () -> Unit = {},
     /** Dates offered in the EVENT DATE picker. */
-    eventSuggestions: List<DateSuggestion> = emptyList()
+    eventSuggestions: List<DateSuggestion> = emptyList(),
+    /**
+     * Reminders for this memory's event: `true` reminds, `false` silenced, `null` hides the REMIND line (reminders
+     * are off in Local Engine).
+     */
+    remind: Boolean? = null,
+    onSetRemind: (Boolean) -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val context = LocalContext.current
@@ -386,6 +392,8 @@ fun MemoryInspectorSheet(
                         onSetEvent = onSetEvent,
                         onResetEvent = onResetEvent,
                         eventSuggestions = eventSuggestions,
+                        remind = remind,
+                        onSetRemind = onSetRemind,
                         onAddToCalendar = onAddToCalendar,
                         mapBase = mapBase,
                         knownPlaces = knownPlaces,
@@ -1446,6 +1454,8 @@ private fun InspectorSpecBlock(
     onSetEvent: ((EventDate?) -> Unit)?,
     onResetEvent: () -> Unit,
     eventSuggestions: List<DateSuggestion>,
+    remind: Boolean?,
+    onSetRemind: (Boolean) -> Unit,
     onAddToCalendar: (EventDate) -> Unit,
     mapBase: MapBase?,
     knownPlaces: List<KnownPlace>,
@@ -1572,7 +1582,26 @@ private fun InspectorSpecBlock(
                         event != null -> { { PickerKeys("FOUND IN TEXT", "NOT AN EVENT" to { setEvent(null) }) } }
                         else -> null
                     }
-                ) { EventPicker(record, event, eventSuggestions, onSetEvent = setEvent) }
+                ) {
+                    // REMIND only matters for an event that is still ahead, and only while reminders are on.
+                    if (remind != null && event != null && event.isUpcoming(today)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "REMIND",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.muted,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SlideSwitch(on = remind, onChange = onSetRemind, name = "Remind")
+                        }
+                    }
+                    EventPicker(record, event, eventSuggestions, onSetEvent = setEvent)
+                }
             }
         }
         if (showDatesFold) {

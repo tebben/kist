@@ -78,6 +78,19 @@ object EventResolver {
     private val weekdayPattern = Regex(
         """(?i)\b(${weekdays.keys.joinToString("|")})(?:avond|middag|ochtend|morgen|nacht)?\b"""
     )
+    private val COUNT_WORDS: Map<String, Int> = mapOf(
+        "een" to 1, "één" to 1, "a" to 1, "one" to 1, "twee" to 2, "two" to 2, "drie" to 3, "three" to 3,
+        "vier" to 4, "four" to 4, "vijf" to 5, "five" to 5, "zes" to 6, "six" to 6, "zeven" to 7, "seven" to 7,
+        "acht" to 8, "eight" to 8, "negen" to 9, "nine" to 9, "tien" to 10, "ten" to 10
+    )
+
+    /** `over 99 dagen` is a duration, not a plan. */
+    private const val MAX_COUNT = 60L
+
+    /** `over 3 dagen`, `over twee weken`, `in 5 days`, `in a week`. */
+    private val inCountDays = Regex(
+        """(?i)\b(?:over|in)\s+(\d{1,2}|${COUNT_WORDS.keys.joinToString("|")})\s+(dagen|dag|days|day|weken|week|weeks)\b"""
+    )
     private val dayAfterTomorrow = Regex("""(?i)\b(overmorgen|day after tomorrow)\b""")
     private val tomorrow = Regex("""(?i)\b(morgen(?:avond|middag|ochtend)?|tomorrow)\b""")
 
@@ -230,7 +243,11 @@ object EventResolver {
 
     private fun relativeIn(text: String, savedDate: LocalDate): EventDate? {
         for (line in text.lines()) {
-            val date = nextWeekDay.find(line)?.let { m ->
+            val date = inCountDays.find(line)?.let { m ->
+                val count = m.groupValues[1].toIntOrNull() ?: COUNT_WORDS.getValue(m.groupValues[1].lowercase())
+                val unitDays = if (m.groupValues[2].lowercase().startsWith("d")) 1L else 7L
+                count.toLong().takeIf { it in 1..MAX_COUNT }?.let { savedDate.plusDays(it * unitDays) }
+            } ?: nextWeekDay.find(line)?.let { m ->
                 val day = weekdays.getValue(m.groupValues[1].lowercase())
                 savedDate.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).with(TemporalAdjusters.nextOrSame(day))
             } ?: dayAfterTomorrow.find(line)?.let { savedDate.plusDays(2) }
