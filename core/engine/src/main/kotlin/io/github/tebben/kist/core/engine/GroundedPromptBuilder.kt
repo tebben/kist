@@ -6,6 +6,7 @@ import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryRecord
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -85,15 +86,27 @@ object GroundedPromptBuilder {
     const val CONVERSATION_HEADER =
         "Conversation so far (use it only to understand what the new question refers to; facts come from the Archive):"
 
+    /**
+     * `Today: 2026-12-19 (Saturday), 20:20`: weekday spelled out and the local time added so "this weekend" or
+     * "later today" need no calendar maths from a small model. Without [now] the time is left out.
+     */
+    fun todayLine(today: LocalDate, now: LocalTime? = null): String {
+        val weekday = today.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+        val time = now?.let { ", " + String.format(Locale.ROOT, "%02d:%02d", it.hour, it.minute) }.orEmpty()
+        return "Today: $today ($weekday)$time"
+    }
+
     fun buildPrompt(
         question: String,
         today: LocalDate,
         candidates: List<MemoryRecord>,
         dateHints: List<String> = emptyList(),
-        history: List<ConversationTurn> = emptyList()
+        history: List<ConversationTurn> = emptyList(),
+        /** Local time of the question, read through `KistClock` by the caller; null leaves it out. */
+        now: LocalTime? = null
     ): String = buildString {
         appendLine("You are Kist, an offline personal memory assistant.")
-        appendLine("Today: $today")
+        appendLine(todayLine(today, now))
         appendLine("Rules: Answer in 1-2 concise sentences using ONLY the Archive records below.")
         appendLine("Cite supporting record codes verbatim like [MEM·014]. If unknown, say so.")
         appendLine(LIST_RULE)
