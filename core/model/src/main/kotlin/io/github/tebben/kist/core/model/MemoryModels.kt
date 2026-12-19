@@ -179,7 +179,9 @@ data class RawMemory(
     val originalDate: String? = null,
     val originalTime: String? = null,
     /** Last-modified time the sharing app reported for the attached file (`YYYY-MM-DDTHH:mm:ss`), when known. */
-    val mediaModifiedIso: String? = null
+    val mediaModifiedIso: String? = null,
+    /** The user's fix of this memory's event (ADR 0023), or `null` to let Kist decide. */
+    val userEvent: UserEvent? = null
 ) {
     /** Current user-facing content: the latest user edit, otherwise the original capture. */
     val text: String get() = editedText ?: rawText

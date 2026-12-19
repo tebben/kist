@@ -1,5 +1,7 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.DateSource
+import io.github.tebben.kist.core.model.DateSuggestion
 import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryEvent
@@ -97,8 +99,19 @@ object EventResolver {
 
     const val MAX_VENUE = 32
 
-    /** The event of [record], or `null` when it is not one. */
-    fun resolve(record: MemoryRecord, today: LocalDate): MemoryEvent? = resolve(
+    /** The event of [record], or `null` when it is not one. The user's own fix (`UserEvent`) always wins. */
+    fun resolve(record: MemoryRecord, today: LocalDate): MemoryEvent? {
+        val fix = record.raw.userEvent
+        if (fix != null) {
+            val start = fix.start ?: return null
+            val lines = listOfNotNull(record.raw.text, record.derived.ocrText).joinToString("\n").lines()
+            return MemoryEvent(start, venue = venueIn(lines), isSetByUser = true)
+        }
+        return detect(record, today)
+    }
+
+    /** What Kist finds by itself, ignoring the user's fix: the "detected" date the inspector shows next to it. */
+    fun detect(record: MemoryRecord, today: LocalDate): MemoryEvent? = resolve(
         kind = record.raw.kind,
         mediaType = record.mediaType,
         noteText = record.raw.text,
@@ -246,6 +259,23 @@ object EventResolver {
             if (date != null) return EventDate(date, timeIn(line))
         }
         return null
+    }
+
+    /**
+     * Dates the user may pick as [record]'s event in the EVENT DATE picker: every date in its text, past or ahead
+     * (with the other reading of an ambiguous `02-03-2027`), upcoming ones first, minus [current].
+     */
+    fun suggestions(record: MemoryRecord, current: LocalDate?, today: LocalDate): List<DateSuggestion> {
+        val text = listOfNotNull(record.raw.text, record.derived.ocrText).joinToString("\n")
+        val found = DateSuggester.findInText(text).map { DateSuggestion(it.date, DateSource.TEXT, it.label ?: DateSource.TEXT.label, it.alternate) }
+        val detected = detect(record, today)?.start?.date?.let { date ->
+            DateSuggestion(date, DateSource.TEXT, "DETECTED", found.firstOrNull { it.date == date }?.alternate)
+        }
+        val seen = mutableSetOf<LocalDate>()
+        return (listOfNotNull(detected) + found)
+            .sortedBy { if (it.date.isBefore(today)) 1 else 0 }
+            .filter { it.date != current && seen.add(it.date) }
+            .take(DateSuggester.MAX_SUGGESTIONS)
     }
 
     private fun venueIn(lines: List<String>): String? = lines.firstNotNullOfOrNull { line ->

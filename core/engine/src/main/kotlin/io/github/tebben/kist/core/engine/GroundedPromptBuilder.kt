@@ -49,6 +49,15 @@ object GroundedPromptBuilder {
     const val MAX_DATES_PER_RECORD = 3
 
     /**
+     * Dates to tell the model about [rec]: the date the user set as its event (ADR 0023) first, then the other dates
+     * its text names.
+     */
+    fun datesFor(rec: MemoryRecord): List<EventDate> {
+        val set = rec.raw.userEvent?.start ?: return rec.derived.eventDates
+        return listOf(set) + rec.derived.eventDates.filter { it.date != set.date }
+    }
+
+    /**
      * `2026-09-18 16:30 (Friday)`, or with [today] `2026-09-18 16:30 (Friday, 90 days ago)`: weekday and distance
      * spelled out so the model need not compute them.
      */
@@ -111,7 +120,7 @@ object GroundedPromptBuilder {
             PlaceLabels.display(rec)?.let { append(" · $it") }
             appendLine(" · ${rec.space.name}):")
             appendLine("Raw: ${rec.raw.text}")
-            rec.derived.eventDates.take(MAX_DATES_PER_RECORD).takeIf { it.isNotEmpty() }?.let { dates ->
+            datesFor(rec).take(MAX_DATES_PER_RECORD).takeIf { it.isNotEmpty() }?.let { dates ->
                 appendLine("$DATES_LABEL ${dates.joinToString(", ") { describeDate(it) }}")
             }
             rec.raw.mediaName?.let { appendLine("File: $it") }

@@ -1276,6 +1276,27 @@ fun KistApp(
             onReindex = { reindexMemory(record.raw.id) },
             reindexing = record.raw.id in aiInFlight,
             dateSuggestions = inspectedDateSuggestions,
+            eventSuggestions = remember(record) {
+                EventResolver.suggestions(record, EventResolver.resolve(record, KistClock.today())?.start?.date, KistClock.today())
+            },
+            onSetEvent = { start ->
+                scope.launch {
+                    val memoryId = record.raw.id
+                    container.repository.setUserEvent(memoryId, start)?.let { updated ->
+                        if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
+                    }
+                    refreshVaultData()
+                }
+            },
+            onResetEvent = {
+                scope.launch {
+                    val memoryId = record.raw.id
+                    container.repository.resetUserEvent(memoryId)?.let { updated ->
+                        if (inspectedMemory?.raw?.id == memoryId) inspectedMemory = updated
+                    }
+                    refreshVaultData()
+                }
+            },
             onSetDate = { date ->
                 scope.launch {
                     val memoryId = record.raw.id
