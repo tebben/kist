@@ -59,14 +59,21 @@ internal fun MemoryDatePicker(
     saved: LocalDate,
     suggestions: List<DateSuggestion>,
     today: LocalDate,
-    onPick: (LocalDate) -> Unit
+    onPick: (LocalDate) -> Unit,
+    /** Lets days after [today] be picked, e.g. for a date something will happen. */
+    allowFuture: Boolean = false,
+    /** Caption of [saved] beside the SET key. */
+    savedLabel: String = "SAVED",
+    /** Drawn just above the SET row, e.g. a time field. */
+    beforeSet: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalKistColors.current
     val palette = op1Palette()
     val haptics = rememberKistHaptics()
     var selected by remember(current) { mutableStateOf(current) }
     var shown by remember(current) { mutableStateOf(YearMonth.from(current)) }
-    val latest = YearMonth.from(today)
+    val latest = if (allowFuture) YearMonth.of(9999, 12) else YearMonth.from(today)
+    val lastDay = if (allowFuture) LocalDate.MAX else today
 
     fun show(month: YearMonth) {
         shown = if (month.isAfter(latest)) latest else month
@@ -108,7 +115,7 @@ internal fun MemoryDatePicker(
                 modifier = Modifier.weight(1f),
                 textAlign = TextAlign.Center
             )
-            StepKey("${shown.year + 1} ▶", Modifier.weight(1f), enabled = shown.year < today.year) { show(shown.plusYears(1)) }
+            StepKey("${shown.year + 1} ▶", Modifier.weight(1f), enabled = shown.year < latest.year) { show(shown.plusYears(1)) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             MONTHS.chunked(6).forEachIndexed { row, names ->
@@ -133,14 +140,16 @@ internal fun MemoryDatePicker(
             selected = selected,
             saved = saved,
             today = today,
+            lastDay = lastDay,
             onDay = { day ->
                 haptics.tick()
                 selected = day
             }
         )
+        beforeSet?.invoke()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "SAVED $saved",
+                text = "$savedLabel $saved",
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.inkMuted,
                 modifier = Modifier.weight(1f)
@@ -272,6 +281,7 @@ private fun DayGrid(
     selected: LocalDate,
     saved: LocalDate,
     today: LocalDate,
+    lastDay: LocalDate,
     onDay: (LocalDate) -> Unit
 ) {
     val palette = op1Palette()
@@ -301,7 +311,7 @@ private fun DayGrid(
                         GridKey(
                             label = dayNumber.toString(),
                             selected = day == selected,
-                            enabled = !day.isAfter(today),
+                            enabled = !day.isAfter(lastDay),
                             marked = day == saved,
                             outlined = day == today,
                             modifier = Modifier.weight(1f)
