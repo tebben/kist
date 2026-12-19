@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.DateSuggestion
 import io.github.tebben.kist.core.model.DuplicateMatch
+import io.github.tebben.kist.core.model.EnrichmentFailure
+import io.github.tebben.kist.core.model.EnrichmentStage
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.GeoMath
@@ -171,6 +173,12 @@ fun MemoryInspectorSheet(
     onSetDate: (LocalDate?) -> Unit = {},
     /** Opens with the DATE picker unfolded (screenshots). */
     initiallyOpenPicker: String? = null,
+    /** Reads just this memory again (OCR, type, AI, search); user overlays stay. */
+    onReindex: () -> Unit = {},
+    /** True while [onReindex] runs for this memory. */
+    reindexing: Boolean = false,
+    /** Opens with the DETAILS fold unfolded (screenshots). */
+    initiallyOpenDetails: Boolean = false,
     /** Spec row for the memory's event, given its row number; replaces the `N UPCOMING` dates fold. */
     eventRow: (@Composable (number: String) -> Unit)? = null
 ) {
@@ -178,7 +186,7 @@ fun MemoryInspectorSheet(
     val context = LocalContext.current
     var isEditing by remember(record.raw.id) { mutableStateOf(false) }
     var confirmDelete by remember(record.raw.id) { mutableStateOf(false) }
-    var detailsOpen by remember(record.raw.id) { mutableStateOf(false) }
+    var detailsOpen by remember(record.raw.id) { mutableStateOf(initiallyOpenDetails) }
     // SPACE and TYPE are one-line spec rows; at most one of them is open to pick from.
     var openPicker by remember(record.raw.id) { mutableStateOf(initiallyOpenPicker) }
     var copied by remember(record.raw.id) { mutableStateOf(false) }
@@ -434,12 +442,12 @@ fun MemoryInspectorSheet(
                         SpecIndexRow(
                             number = "%02d".format(detailsNumber),
                             label = "DETAILS",
-                            led = colors.ledGreen,
+                            led = if (record.derived.failure != null) colors.signal else colors.ledGreen,
                             value = null,
-                            note = "SOURCE & INDEX",
+                            note = record.derived.failure?.let { failureNote(it.stage) } ?: "SOURCE & INDEX",
                             open = detailsOpen,
                             onToggle = { detailsOpen = !detailsOpen }
-                        ) { DetailsContent(record) }
+                        ) { DetailsContent(record, reindexing = reindexing, onReindex = onReindex) }
                     }
                 }
 
@@ -1044,7 +1052,7 @@ private fun EditTextCard(initialText: String, onSave: (String) -> Unit, onCancel
  * and `INDEX · RE-INDEXABLE`) one tap away without cluttering everyday reading or Inbox triage.
  */
 @Composable
-private fun DetailsContent(record: MemoryRecord) {
+private fun DetailsContent(record: MemoryRecord, reindexing: Boolean, onReindex: () -> Unit) {
     val colors = LocalKistColors.current
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1118,7 +1126,48 @@ private fun DetailsContent(record: MemoryRecord) {
             FullTextSpecRow(if (record.raw.kind == MemoryKind.FILE) "TEXT" else "OCR", ocr)
         }
         SpecRow("PIPELINE", "v${record.derived.pipelineVersion} · ${record.derived.modelId}", valueColor = colors.muted)
+        record.derived.failure?.let { failure ->
+            SpecRow("FAILED", failureValue(failure), valueColor = colors.signal)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = if (reindexing) {
+                    "Reading this memory again…"
+                } else {
+                    "Reads this memory again: text, type, AI and search. Your edits stay."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted,
+                modifier = Modifier.weight(1f)
+            )
+            FieldTextAction(
+                label = if (reindexing) "RE-INDEXING…" else "↻ RE-INDEX",
+                color = colors.signal,
+                enabled = !reindexing,
+                onClick = onReindex
+            )
+        }
     }
+}
+
+/** `AI FAILED` / `READ FAILED` on the closed DETAILS row. */
+internal fun failureNote(stage: EnrichmentStage): String = when (stage) {
+    EnrichmentStage.INDEX -> "READ FAILED"
+    EnrichmentStage.AI -> "AI FAILED"
+}
+
+/** `AI PASS · 2026-12-19 14:02 · No usable text`, short enough for one spec row. */
+internal fun failureValue(failure: EnrichmentFailure): String {
+    val step = when (failure.stage) {
+        EnrichmentStage.INDEX -> "READ"
+        EnrichmentStage.AI -> "AI PASS"
+    }
+    val stamp = failure.failedAtIso.take(16).replace('T', ' ')
+    return listOf(step, stamp, failure.reason).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
 /**

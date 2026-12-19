@@ -92,6 +92,20 @@ class MemoryLlmEnricherTest {
     }
 
     @Test
+    fun `outcome tells a missing model apart from a failure on this memory`() = runBlocking {
+        val none = MemoryLlmEnricher(acquireEngine = { null }, isEngineAvailable = { false }).enrichOutcome(input(MemoryKind.FACT))
+        assertEquals(LlmEnrichmentOutcome.Unavailable, none)
+        val failing = ScriptedLlm(fail = true)
+        val crashed = MemoryLlmEnricher(acquireEngine = { failing }, isEngineAvailable = { true }).enrichOutcome(input(MemoryKind.FACT))
+        assertEquals(LlmEnrichmentOutcome.Failed("native failure"), crashed)
+        val empty = ScriptedLlm(reply = "I cannot help with that.")
+        val unusable = MemoryLlmEnricher(acquireEngine = { empty }, isEngineAvailable = { true }).enrichOutcome(input(MemoryKind.FACT))
+        assertTrue(unusable is LlmEnrichmentOutcome.Failed)
+        val ok = MemoryLlmEnricher(acquireEngine = { ScriptedLlm() }, isEngineAvailable = { true }).enrichOutcome(input(MemoryKind.FACT))
+        assertTrue(ok is LlmEnrichmentOutcome.Enriched)
+    }
+
+    @Test
     fun `returns null when the model output is unusable`() = runBlocking {
         val llm = ScriptedLlm(reply = "I cannot help with that.")
         assertNull(MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true }).enrich(input(MemoryKind.FACT)))
