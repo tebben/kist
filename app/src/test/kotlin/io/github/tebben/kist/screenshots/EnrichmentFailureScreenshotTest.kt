@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** A memory whose read failed: READ FAILED on its Stream slot, the why and RE-INDEX in DETAILS, retry in Local Engine. */
+/** A memory whose read failed: READ FAILED on its Stream slot, the why and RE-INDEX at the top of the inspector, retry in Local Engine. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)

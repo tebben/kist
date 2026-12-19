@@ -432,7 +432,7 @@ private fun SlotHeaderRow(record: MemoryRecord, palette: Op1Palette, isLight: Bo
                 overflow = TextOverflow.Ellipsis
             )
         }
-        // A memory that could not be read is not searchable; say so quietly. The DETAILS fold has the why and RE-INDEX.
+        // A memory that could not be read is not searchable; say so quietly. The inspector has the why and RE-INDEX at the top.
         if (record.derived.failure?.stage == EnrichmentStage.INDEX) {
             Text(
                 text = "READ FAILED",
