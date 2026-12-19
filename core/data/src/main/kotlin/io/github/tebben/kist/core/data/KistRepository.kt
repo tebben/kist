@@ -16,6 +16,7 @@ import io.github.tebben.kist.core.engine.PdfDates
 import io.github.tebben.kist.core.engine.MediaTypeDetector
 import io.github.tebben.kist.core.engine.InboxDefaultSpaceClassifier
 import io.github.tebben.kist.core.engine.LlmEnrichmentInput
+import io.github.tebben.kist.core.engine.LlmEnrichmentOutcome
 import io.github.tebben.kist.core.engine.MemoryLlmEnricher
 import io.github.tebben.kist.core.engine.MemoryLlmEnrichment
 import io.github.tebben.kist.core.engine.MemorySearchSource
@@ -32,6 +33,8 @@ import io.github.tebben.kist.core.model.DateSuggestion
 import io.github.tebben.kist.core.model.DefaultSpaces
 import io.github.tebben.kist.core.model.DerivedEnrichment
 import io.github.tebben.kist.core.model.DuplicateMatch
+import io.github.tebben.kist.core.model.EnrichmentFailure
+import io.github.tebben.kist.core.model.EnrichmentStage
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.EventDate
@@ -62,6 +65,7 @@ import io.github.tebben.kist.core.model.VaultStats
 import io.github.tebben.kist.core.model.VectorCoverage
 import io.github.tebben.kist.core.model.VectorKind
 import io.github.tebben.kist.core.model.PhotoHitFilter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -237,7 +241,7 @@ class KistRepository(
     /** Fast pass: OCR + image-type detection + embeddings + FTS for one memory without touching `raw_memories`. */
     suspend fun enrichMemory(memoryId: Long): Boolean = withContext(ioDispatcher) {
         enrichmentMutex.withLock {
-            enrichMemoryLocked(memoryId, runOcr = true, runLlm = false)
+            enrichTrackedLocked(memoryId, runOcr = true, runLlm = false)
         }
     }
 
@@ -248,8 +252,90 @@ class KistRepository(
     suspend fun enrichMemoryWithLlm(memoryId: Long): Boolean = withContext(ioDispatcher) {
         if (llmEnricher?.isAvailable != true) return@withContext false
         enrichmentMutex.withLock {
-            enrichMemoryLocked(memoryId, runOcr = false, runLlm = true)
+            enrichTrackedLocked(memoryId, runOcr = false, runLlm = true)
         }
+    }
+
+    /**
+     * The memory's RE-INDEX key: reads its image or file again (OCR / text, type, facts, dates, search vectors) and,
+     * when a local model is installed, runs the AI pass right away whatever the queue mode, since the user asked.
+     * The user's text, type, day and locked Space are overlays and stay as they are. Returns the record as now stored.
+     */
+    suspend fun reindexMemory(memoryId: Long): MemoryRecord? = withContext(ioDispatcher) {
+        enrichmentMutex.withLock { enrichTrackedLocked(memoryId, runOcr = true, runLlm = false) }
+        if (llmEnricher?.isAvailable == true) {
+            enrichmentMutex.withLock { enrichTrackedLocked(memoryId, runOcr = false, runLlm = true) }
+        }
+        getRecordsByIds(listOf(memoryId)).firstOrNull()
+    }
+
+    /** Local Engine's retry key: [reindexMemory] for every memory with a recorded failure. Returns how many. */
+    suspend fun retryFailedMemories(): Int = withContext(ioDispatcher) {
+        val ids = mutableListOf<Long>()
+        dbHelper.readableDatabase.rawQuery("SELECT memory_id FROM enrichment_failures ORDER BY memory_id", null).use { c ->
+            while (c.moveToNext()) ids += c.getLong(0)
+        }
+        enrichInPasses(ids)
+    }
+
+    /**
+     * [enrichMemoryLocked] that records a failure instead of throwing, so one broken memory neither stops a batch nor
+     * makes WorkManager retry the whole queue forever. A memory whose first read fails leaves `PENDING` for `FAILED`
+     * (it would otherwise show READING… for good); one that was already indexed keeps what it had.
+     */
+    private suspend fun enrichTrackedLocked(memoryId: Long, runOcr: Boolean, runLlm: Boolean): Boolean = try {
+        enrichMemoryLocked(memoryId, runOcr, runLlm)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val stage = if (runLlm && !runOcr) EnrichmentStage.AI else EnrichmentStage.INDEX
+        recordFailure(memoryId, stage, failureReason(e))
+        if (stage == EnrichmentStage.INDEX) {
+            dbHelper.writableDatabase.update(
+                "derived_enrichments",
+                ContentValues().apply { put("status", EnrichmentStatus.FAILED.name) },
+                "memory_id = ? AND status = ?",
+                arrayOf(memoryId.toString(), EnrichmentStatus.PENDING.name)
+            )
+        }
+        notifyChanged()
+        false
+    }
+
+    /** Keeps an INDEX failure over a later AI one: a memory that could not be read is the bigger problem. */
+    private fun recordFailure(memoryId: Long, stage: EnrichmentStage, reason: String) {
+        val db = dbHelper.writableDatabase
+        if (stage == EnrichmentStage.AI) {
+            val hasIndexFailure = db.rawQuery(
+                "SELECT 1 FROM enrichment_failures WHERE memory_id = ? AND stage = ?",
+                arrayOf(memoryId.toString(), EnrichmentStage.INDEX.name)
+            ).use { it.moveToFirst() }
+            if (hasIndexFailure) return
+        }
+        // The memory may have been deleted meanwhile; the foreign key then refuses the row, which is fine.
+        runCatching {
+            db.replaceOrThrow("enrichment_failures", null, ContentValues().apply {
+                put("memory_id", memoryId)
+                put("stage", stage.name)
+                put("reason", reason.take(MAX_FAILURE_REASON))
+                put("failed_at_iso", KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
+            })
+        }
+    }
+
+    private fun clearFailure(db: SQLiteDatabase, memoryId: Long, stages: List<EnrichmentStage>) {
+        if (stages.isEmpty()) return
+        db.delete(
+            "enrichment_failures",
+            "memory_id = ? AND stage IN (${stages.joinToString(",") { "?" }})",
+            arrayOf(memoryId.toString()) + stages.map { it.name }
+        )
+    }
+
+    private fun failureReason(e: Exception): String {
+        val name = e::class.simpleName ?: "Error"
+        val message = e.message?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
+        return if (message != null) "$name: $message" else name
     }
 
     /**
@@ -313,8 +399,8 @@ class KistRepository(
         val spaces = listSpaces()
         val inboxId = resolveInboxId(spaces)
         val isLocked = current.derived.isSpaceUserLocked
-        val llm = if (runLlm) {
-            llmEnricher?.enrich(
+        val llmOutcome = if (runLlm) {
+            llmEnricher?.enrichOutcome(
                 LlmEnrichmentInput(
                     kind = raw.kind,
                     rawText = raw.text,
@@ -330,6 +416,11 @@ class KistRepository(
             )
         } else {
             null
+        }
+        val llm = (llmOutcome as? LlmEnrichmentOutcome.Enriched)?.enrichment
+        if (llmOutcome is LlmEnrichmentOutcome.Failed) {
+            recordFailure(memoryId, EnrichmentStage.AI, llmOutcome.reason)
+            notifyChanged()
         }
         // An LLM-only pass that produced nothing would just rewrite identical deterministic rows.
         if (llmOnly && llm == null) return false
@@ -423,6 +514,7 @@ class KistRepository(
                 tags = tags.joinToString(" "),
                 exifLocation = placeText.orEmpty()
             )
+            clearFailure(db, memoryId, listOfNotNull(EnrichmentStage.INDEX.takeIf { runOcr }, EnrichmentStage.AI.takeIf { llm != null }))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -921,8 +1013,8 @@ class KistRepository(
                 })
             }
             // OCR depends only on the image, so reuse stored OCR unless the first pass never ran.
-            val ocrNeverRan = current.derived.status == EnrichmentStatus.PENDING
-            enrichMemoryLocked(memoryId, runOcr = ocrNeverRan, runLlm = false)
+            val ocrNeverRan = current.derived.status == EnrichmentStatus.PENDING || current.derived.status == EnrichmentStatus.FAILED
+            enrichTrackedLocked(memoryId, runOcr = ocrNeverRan, runLlm = false)
             getRecordsByIds(listOf(memoryId)).firstOrNull()
         }
     }
@@ -955,8 +1047,8 @@ class KistRepository(
                     put("set_at_iso", KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
                 })
             }
-            val ocrNeverRan = current.derived.status == EnrichmentStatus.PENDING
-            enrichMemoryLocked(memoryId, runOcr = ocrNeverRan, runLlm = false)
+            val ocrNeverRan = current.derived.status == EnrichmentStatus.PENDING || current.derived.status == EnrichmentStatus.FAILED
+            enrichTrackedLocked(memoryId, runOcr = ocrNeverRan, runLlm = false)
             getRecordsByIds(listOf(memoryId)).firstOrNull()
         }
     }
@@ -1001,7 +1093,7 @@ class KistRepository(
         val facts = ReceiptFactExtractor.buildReceiptStructuredFacts(ocrText, record.raw.capturedDate)
         if (facts == record.derived.structuredFacts) return
         if (record.derived.status != EnrichmentStatus.LLM_INDEXED) {
-            enrichMemoryLocked(record.raw.id, runOcr = false, runLlm = false)
+            enrichTrackedLocked(record.raw.id, runOcr = false, runLlm = false)
             return
         }
         val db = dbHelper.writableDatabase
@@ -1231,7 +1323,7 @@ class KistRepository(
                 ).use { c ->
                     c.moveToFirst() && c.getString(0) == EnrichmentStatus.PENDING.name
                 }
-                stillPending && enrichMemoryLocked(id, runOcr = true, runLlm = false)
+                stillPending && enrichTrackedLocked(id, runOcr = true, runLlm = false)
             }
         }
         if (runLlm) runLlmPass(indexedIds)
@@ -1273,7 +1365,7 @@ class KistRepository(
     /** Pass 1 (OCR + embeddings) over all [ids], then pass 2 (local LLM/VLM) so heavy weights swap once. */
     private suspend fun enrichInPasses(ids: List<Long>): Int {
         val indexedIds = ids.filter { id ->
-            enrichmentMutex.withLock { enrichMemoryLocked(id, runOcr = true, runLlm = false) }
+            enrichmentMutex.withLock { enrichTrackedLocked(id, runOcr = true, runLlm = false) }
         }
         runLlmPass(indexedIds)
         return indexedIds.size
@@ -1284,7 +1376,7 @@ class KistRepository(
         var enriched = 0
         for (id in ids) {
             currentCoroutineContext().ensureActive()
-            if (enrichmentMutex.withLock { enrichMemoryLocked(id, runOcr = false, runLlm = true) }) enriched++
+            if (enrichmentMutex.withLock { enrichTrackedLocked(id, runOcr = false, runLlm = true) }) enriched++
         }
         return enriched
     }
@@ -1475,6 +1567,8 @@ class KistRepository(
             "SELECT COUNT(*) FROM derived_enrichments WHERE status != ?",
             arrayOf(EnrichmentStatus.LLM_INDEXED.name)
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        val failedCount = db.rawQuery("SELECT COUNT(*) FROM enrichment_failures", null)
+            .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
         VaultStats(
             memoryCount = count,
             totalSizeBytes = mediaManager.databaseBytes() + mediaBytes(),
@@ -1484,7 +1578,8 @@ class KistRepository(
             staleVectorCount = staleCount,
             pendingImageOcrCount = pendingImageOcrCount,
             undetectedMediaCount = undetectedMediaCount,
-            pendingLlmEnrichmentCount = pendingLlmCount
+            pendingLlmEnrichmentCount = pendingLlmCount,
+            failedCount = failedCount
         )
     }
 
@@ -1688,7 +1783,10 @@ class KistRepository(
             status = status,
             mediaType = MediaType.fromName(c.getString(24)),
             mediaSha256 = c.getString(26),
-            eventDates = parseTagsJson(c.getString(27)).mapNotNull { EventDate.parse(it) }
+            eventDates = parseTagsJson(c.getString(27)).mapNotNull { EventDate.parse(it) },
+            failure = EnrichmentStage.fromName(c.getString(41))?.let { stage ->
+                EnrichmentFailure(stage = stage, reason = c.getString(42).orEmpty(), failedAtIso = c.getString(43).orEmpty())
+            }
         )
         val space = Space(
             id = c.getLong(17),
@@ -1760,6 +1858,7 @@ class KistRepository(
         private const val MIN_VECTOR_SIMILARITY = 0.05f
         private const val QUERY_VECTOR_CACHE_SIZE = 16
         private const val OCR_MODEL_PREFIX = "paddleocr"
+        private const val MAX_FAILURE_REASON = 160
 
         /**
          * [FtsRanker] weight per `memory_fts` column: memory_id (not indexed), raw_text, ocr_text, summary,
@@ -1795,7 +1894,8 @@ class KistRepository(
                 d.media_sha256, d.event_dates, ut.media_type,
                 loc.latitude, loc.longitude, loc.accuracy_m, loc.source,
                 p.memory_id, p.offline_label, p.geocoder_label, p.known_place_id, kp.name,
-                ud.captured_date, ud.captured_time, r.media_modified_iso
+                ud.captured_date, ud.captured_time, r.media_modified_iso,
+                f.stage, f.reason, f.failed_at_iso
             FROM raw_memories r
             JOIN derived_enrichments d ON d.memory_id = r.id
             JOIN spaces s ON s.id = d.space_id
@@ -1805,6 +1905,7 @@ class KistRepository(
             LEFT JOIN memory_places p ON p.memory_id = r.id
             LEFT JOIN known_places kp ON kp.id = p.known_place_id
             LEFT JOIN memory_user_dates ud ON ud.memory_id = r.id
+            LEFT JOIN enrichment_failures f ON f.memory_id = r.id
         """.trimIndent()
     }
 }
