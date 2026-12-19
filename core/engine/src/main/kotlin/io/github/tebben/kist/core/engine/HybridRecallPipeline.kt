@@ -61,7 +61,9 @@ class HybridRecallPipeline(
         /** Local time of the question for the prompt's "Today" line; null leaves the time out. */
         now: LocalTime? = null,
         onProgress: (AskProgress) -> Unit = {},
-        onPartialAnswer: (String) -> Unit = {}
+        onPartialAnswer: (String) -> Unit = {},
+        /** The memories that go into the prompt, best first, once retrieval is done (the Ask eval scores these). */
+        onCandidates: (List<MemoryRecord>) -> Unit = {}
     ): AskResult {
         val trimmed = question.trim()
         require(trimmed.isNotEmpty()) { "Question cannot be empty" }
@@ -81,6 +83,7 @@ class HybridRecallPipeline(
         val candidates = (spendRecords.take(SPENDING_PROMPT_RECORDS) + retrieved)
             .distinctBy { it.raw.id }
             .take(topK)
+        onCandidates(candidates)
         if (candidates.isEmpty() && spending == null) {
             return AskResult(
                 question = trimmed,

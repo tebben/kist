@@ -49,6 +49,7 @@ just test              # JVM unit tests & golden RAG recall eval
 just screenshots       # Render Roborazzi Compose screenshots locally
 just deploy            # Build "Kist Dev" (debug), install over ADB, launch
 just deploy-demo       # Build & install Kist Dev and seed 50 realistic demo memories
+just eval              # Ask eval: ~50 NL/EN questions on the phone with the real models (docs/spec/ask-eval.md)
 just keystore          # Once: generate release signing key (~/keys/kist-release.jks)
 just deploy-release    # Build, sign, and install daily "Kist" (release)
 just logs              # Follow Kist Dev logcat (use `just logs release` for Kist)

@@ -20,3 +20,12 @@ Use this runbook whenever changing `HybridRanker`, `HybridRecallPipeline`, `Grou
    - Mom's birthday (`1964-05-12` → next birthday `2027-05-12`, turning `63`)
    - Vacation tip (`Lukas`, `Matera`, `Puglia`)
 3. When adding a new retrieval heuristic or prompt rule, add a dedicated regression case to `CanonicalRecallEvalTest.kt` before changing ranking weights.
+4. The steps above use stand-in models. To measure a change with the **real** models, run the phone eval before and
+   after it (needs Kist Dev installed with EmbeddingGemma 2 and a Gemma selected, phone on USB):
+   ```bash
+   just eval before-<change>     # on main
+   just eval after-<change>      # on the branch
+   just eval-compare eval-results/<before-run> eval-results/<after-run>
+   ```
+   Questions and the eval vault live in `core/engine/.../eval/` (`AskEvalSet`, `EvalVault`); add a case there for
+   every new heuristic, keep checks to facts, and never reuse a case id. Details: `docs/spec/ask-eval.md`.
