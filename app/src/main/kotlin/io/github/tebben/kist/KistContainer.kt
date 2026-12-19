@@ -14,6 +14,7 @@ import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.data.MediaStoreManager
 import io.github.tebben.kist.core.data.SummaryLanguageSetting
 import io.github.tebben.kist.core.data.ThumbnailStore
+import io.github.tebben.kist.core.data.MarkdownVaultExporter
 import io.github.tebben.kist.core.data.VaultBackupManager
 import io.github.tebben.kist.core.data.models.HuggingFaceModelDownloader
 import io.github.tebben.kist.core.data.models.LiteRtEmbeddingGemma2Engine
@@ -50,6 +51,7 @@ import io.github.tebben.kist.ui.KEY_THEME_MODE
 import io.github.tebben.kist.ui.UI_PREFS
 import io.github.tebben.kist.ui.components.ThumbnailCache
 import io.github.tebben.kist.ui.engine.BackupController
+import io.github.tebben.kist.ui.engine.PlainExportController
 import io.github.tebben.kist.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -301,6 +303,16 @@ class KistContainer(context: Context) {
             appContext.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).edit()
                 .remove(KEY_REINDEX_BANNER_DISMISSED).commit()
         }
+    )
+
+    /** Plain Markdown + media export (ADR 0024); runs on [appScope] like the backup. */
+    val plainExportController = PlainExportController(
+        context = appContext,
+        exporter = MarkdownVaultExporter(
+            loadRecords = { repository.listAllMemories() },
+            mediaFile = mediaManager::resolveMediaFile
+        ),
+        scope = appScope
     )
 
     val recallPipeline = HybridRecallPipeline(

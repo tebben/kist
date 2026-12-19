@@ -45,6 +45,8 @@ import io.github.tebben.kist.ui.engine.RemindersUiState
 import io.github.tebben.kist.core.engine.PlannedReminder
 import io.github.tebben.kist.core.engine.ReminderTiming
 import io.github.tebben.kist.ui.engine.BackupCard
+import io.github.tebben.kist.ui.engine.LastPlainExportInfo
+import io.github.tebben.kist.ui.engine.PlainExportCard
 import io.github.tebben.kist.ui.engine.BackupUiState
 import io.github.tebben.kist.ui.engine.BackupWorkingDialog
 import io.github.tebben.kist.ui.engine.ConfirmRestoreDialog
@@ -299,6 +301,29 @@ open class ComponentScreenshotTest {
                 onRestore = {}
             )
         }
+    }
+
+    @Test
+    fun plainExportCard() = render("21b_plain_export_card") {
+        val colors = LocalKistColors.current
+        Column(
+            modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("NEVER EXPORTED", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            PlainExportCard(lastExport = null, busy = false, onExport = {})
+            Text("AFTER AN EXPORT", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            PlainExportCard(
+                lastExport = LastPlainExportInfo("2026-12-19T19:42:08", memoryCount = 312, mediaCount = 148, bytes = 1_180_000_000),
+                busy = false,
+                onExport = {}
+            )
+        }
+    }
+
+    @Test
+    fun plainExportWorking() = render("23b_plain_export_working") {
+        BackupWorkingDialog(BackupUiState.Working("Exporting Markdown", "128 / 312 MEMORIES", 0.41f))
     }
 
     @Test
