@@ -22,6 +22,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -68,6 +70,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -207,23 +210,6 @@ private fun progressLabel(record: MemoryRecord): String? {
     }
 }
 
-@Composable
-private fun ProgressLine(record: MemoryRecord) {
-    val label = progressLabel(record) ?: return
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        ProcessingMeter()
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = LocalKistColors.current.signal,
-            fontWeight = FontWeight.Bold
-        )
-    }
-}
-
 private const val METER_SEGMENTS = 5
 
 /**
@@ -270,88 +256,10 @@ fun MemoryCardView(
     onOpenMedia: (() -> Unit)? = null
 ) {
     when {
-        record.raw.kind == MemoryKind.FACT -> FactIndexCard(record, showTags, onClick, modifier, slotShapeFor(record))
+        record.raw.kind == MemoryKind.FACT -> FactIndexCard(record, showTags, onClick, modifier)
         record.mediaType == MediaType.RECEIPT -> ReceiptCard(record, showTags, onClick, modifier)
-        record.raw.kind == MemoryKind.FILE -> FileIndexCard(record, showTags, onClick, modifier, slotShapeFor(record))
-        else -> PhotoContactCard(record, mediaFile, showTags, onClick, onOpenMedia, modifier, slotShapeFor(record))
-    }
-}
-
-/**
- * The slot's silhouette says what it holds: tickets a tear-off stub, recipes two ring-binder holes, other
- * documents a folded corner (receipts get their sawtooth in [ReceiptCard]); everything else the plain corner.
- */
-@Composable
-private fun slotShapeFor(record: MemoryRecord): Shape = when {
-    record.mediaType == MediaType.TICKET -> rememberTicketStubShape()
-    record.mediaType == MediaType.RECIPE -> rememberBinderShape()
-    hasDogEar(record) -> rememberDogEarShape()
-    else -> RoundedCornerShape(5.dp)
-}
-
-/** Documents (PDF, text, Markdown) that are not a ticket or recipe get the folded page corner. */
-internal fun hasDogEar(record: MemoryRecord): Boolean =
-    record.raw.kind == MemoryKind.FILE && record.mediaType != MediaType.TICKET &&
-        record.mediaType != MediaType.RECIPE && record.mediaType != MediaType.RECEIPT
-
-private val DOG_EAR = 13.dp
-
-/** Page with its top-right corner folded over: the corner is cut on the diagonal, [DogEarFold] draws the flap. */
-@Composable
-fun rememberDogEarShape(fold: Dp = DOG_EAR, corner: Dp = 5.dp): Shape {
-    val density = LocalDensity.current
-    return remember(density, fold, corner) {
-        val f = with(density) { fold.toPx() }
-        val c = with(density) { corner.toPx() }
-        object : Shape {
-            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-                val body = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(c))) }
-                val cut = Path().apply {
-                    moveTo(size.width - f, 0f)
-                    lineTo(size.width, 0f)
-                    lineTo(size.width, f)
-                    close()
-                }
-                return Outline.Generic(Path.combine(PathOperation.Difference, body, cut))
-            }
-        }
-    }
-}
-
-/** The folded flap of a dog-eared slot: a small filled triangle with hairline edges in the cut corner. */
-@Composable
-private fun DogEarFold(modifier: Modifier = Modifier) {
-    val colors = LocalKistColors.current
-    Canvas(modifier.size(DOG_EAR)) {
-        val flap = Path().apply {
-            moveTo(0f, 0f)
-            lineTo(0f, size.height)
-            lineTo(size.width, size.height)
-            close()
-        }
-        drawPath(flap, colors.card)
-        drawPath(flap, colors.border, style = Stroke(width = 1.dp.toPx()))
-    }
-}
-
-/** Recipe card: two half-round ring-binder holes punched into the left edge. */
-@Composable
-fun rememberBinderShape(holeRadius: Dp = 4.dp, inset: Dp = 16.dp, corner: Dp = 5.dp): Shape {
-    val density = LocalDensity.current
-    return remember(density, holeRadius, inset, corner) {
-        val r = with(density) { holeRadius.toPx() }
-        val y = with(density) { inset.toPx() }
-        val c = with(density) { corner.toPx() }
-        object : Shape {
-            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-                val body = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(c))) }
-                val holes = Path().apply {
-                    addOval(Rect(center = Offset(0f, y), radius = r))
-                    addOval(Rect(center = Offset(0f, size.height - y), radius = r))
-                }
-                return Outline.Generic(Path.combine(PathOperation.Difference, body, holes))
-            }
-        }
+        record.raw.kind == MemoryKind.FILE -> FileIndexCard(record, showTags, onClick, modifier)
+        else -> PhotoContactCard(record, mediaFile, showTags, onClick, onOpenMedia, modifier)
     }
 }
 
@@ -411,276 +319,280 @@ private fun ScoreBlocks(relevance: Double, modifier: Modifier = Modifier) {
     }
 }
 
-/** LCD-style index word on a hit's meta line: lit when that index found the memory, ghosted when not. */
-@Composable
-private fun MatchWord(label: String, lit: Boolean) {
-    val colors = LocalKistColors.current
-    Text(
-        text = label,
-        style = MetaStyle(),
-        fontWeight = FontWeight.Bold,
-        color = if (lit) colors.find else colors.border,
-        maxLines = 1
-    )
-}
-
 private val UNIFORM_SLOT_HEIGHT = 80.dp
 
 /**
- * Unibody OP-1 memory slot: uniform 80.dp rack height on Stream and Vault so every entry (1-line note,
- * 80×80 square photo slide, receipt, PDF, or e-ticket) keeps crisp physical rhythm. Top Space LED dot
- * aligns dead-level with the meta row across the seam; upcoming/ticket events render inline in the meta row.
+ * Unibody OP-1 memory slot, uniform 80.dp on Stream and Vault. Two tiles in the seam grid: a square lead tile on
+ * the left that says what the memory is at a glance (the photo itself, or a bead-blasted data block carrying the
+ * one fact that matters: a receipt total, an event date, the file format), and the plate on the right with one
+ * header row (time · place, Space) anchored at the top and the title right under it. No slot number: the
+ * inspector shows it. [footer] (Vault tags) sits on the plate's bottom edge.
  */
 @Composable
 private fun MemorySlot(
     record: MemoryRecord,
-    typeLabel: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(Op1TileCorner),
-    bottomInset: Dp = 0.dp,
-    dogEar: Boolean = false,
-    isAiCaption: Boolean = false,
-    fixedHeight: Boolean = true,
-    trailing: (@Composable () -> Unit)? = null,
+    lead: @Composable BoxScope.() -> Unit,
     footer: (@Composable () -> Unit)? = null,
     body: @Composable () -> Unit
 ) {
-    val colors = LocalKistColors.current
     val palette = op1Palette()
     val progress = progressLabel(record)
     val rank = LocalSearchRank.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val plateColor = if (pressed) palette.pressedHi else palette.tileAlt
-    val rowBg = palette.seam
+    val isLight = palette.tileFlat.luminance() > 0.5f
 
-    // Drop redundant "PHOTO" / "IMAGE" type noise when a photo slide is already displayed on the right.
-    val visibleType = typeLabel?.takeUnless { trailing != null && (it == "PHOTO" || it == "IMAGE") }
-    val inlineEvent = slotEventDate(record)
-        ?: EventDate.upcoming(record.derived.eventDates, KistClock.today()).firstOrNull()
-
-    Box(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(rowBg)
+            .background(palette.seam)
             .padding(bottom = Op1SeamWidth)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
+            .height(UNIFORM_SLOT_HEIGHT)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(Op1SeamWidth)
     ) {
-        val isLight = palette.tileFlat.luminance() > 0.5f
-        val rowHeightModifier = if (fixedHeight && progress == null) {
-            Modifier.height(UNIFORM_SLOT_HEIGHT)
-        } else {
-            Modifier.height(IntrinsicSize.Min).heightIn(min = UNIFORM_SLOT_HEIGHT)
-        }
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .then(rowHeightModifier)
-                .padding(bottom = bottomInset),
-            horizontalArrangement = Arrangement.spacedBy(Op1SeamWidth)
+                .width(UNIFORM_SLOT_HEIGHT)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(Op1TileCorner))
+                .background(palette.mediaWell)
         ) {
-            // Single unified anodized memory plate: left 52.dp numeral zone + CNC-milled inset vertical
-            // groove (10.dp gap top & bottom) + smooth content area.
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(Op1TileCorner))
-                    .background(plateColor)
-                    .op1TopCatchlight(isLight)
-            ) {
-                // Subtle bead-blasted anodized numeral index bay on the left of the unified plate right
-                // up to the CNC vertical groove, keeping the right reading zone completely smooth.
+            lead()
+            if (progress != null) ProcessingVeil(progress)
+            if (rank != null) {
                 Box(
                     modifier = Modifier
-                        .width(52.dp)
-                        .fillMaxHeight()
-                        .background(Color.Black.copy(alpha = if (isLight) 0.024f else 0.11f))
-                        .op1MicroGrain(if (isLight) 0.06f else 0.048f)
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    val number = slotNumber(record.raw.code)
-                    val numStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp)
-                    // Always dead-centered vertically and stamped/recessed into the anodized metal plate:
-                    // calm, legible sunken anodized ink matching the day dividers without looking raised.
-                    Op1RecessedText(
-                        text = number,
-                        style = numStyle,
-                        color = when {
-                            progress != null -> colors.signal
-                            isLight -> palette.ink.copy(alpha = 0.50f)
-                            else -> palette.ink.copy(alpha = 0.36f)
-                        },
-                        deep = false,
-                        isLight = isLight,
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                    if (rank != null) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 5.dp)
-                        ) {
-                            ScoreBlocks(rank.relevance)
-                        }
-                    }
-                }
-
-                // Inset CNC-milled vertical groove stopping 10.dp short of top & bottom so the numeral bay
-                // and reading area unmistakably read as one solid machined cartridge plate.
-                Row(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .padding(vertical = 10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(0.5.dp))
-                            .background(Color.Black.copy(alpha = if (isLight) 0.22f else 0.72f))
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(0.75.dp)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(0.5.dp))
-                            .background(Color.White.copy(alpha = if (isLight) 0.78f else 0.11f))
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                ) {
-                    if (dogEar && trailing == null) DogEarFold(Modifier.align(Alignment.TopEnd))
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 12.dp, end = 13.dp, top = 4.dp, bottom = if (footer != null) 5.dp else 7.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        // Header row pinned at top = 4.dp (height 12.dp, center y = 10.dp) — dead-level with the high Space LED dot.
-                        val spaceColor = Color(record.space.colorHex)
-                        val isFiledSpace = !record.space.code.equals("INBOX", ignoreCase = true)
-                        val filedSpaceTint = lerp(
-                            spaceColor,
-                            if (isLight) palette.ink else Color.White,
-                            if (isLight) 0.28f else 0.35f
-                        )
-                        val placeLabel = PlaceLabels.display(record)
-                        val pinTint = colors.ledGreen.copy(alpha = if (isLight) 0.85f else 0.78f)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                if (inlineEvent != null) {
-                                    InlineEventBadge(inlineEvent)
-                                    if (placeLabel != null) {
-                                        Text(
-                                            text = buildAnnotatedString {
-                                                withStyle(SpanStyle(color = pinTint)) { append("◎ ") }
-                                                append(placeLabel.uppercase())
-                                            },
-                                            style = MetaStyle(),
-                                            color = palette.inkMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = buildAnnotatedString {
-                                            append(compactSlotStamp(record.raw.capturedDate, record.raw.capturedTime).uppercase())
-                                            visibleType?.let { append(" · $it") }
-                                            if (placeLabel != null) {
-                                                append("  ")
-                                                withStyle(SpanStyle(color = pinTint)) { append("◎ ") }
-                                                append(placeLabel.uppercase())
-                                            }
-                                        },
-                                        style = MetaStyle(),
-                                        color = palette.inkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                }
-                                if (isAiCaption) {
-                                    Text(
-                                        text = "· AI",
-                                        style = MetaStyle(),
-                                        color = colors.signal.copy(alpha = 0.85f),
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                            if (rank != null) {
-                                MatchWord("FTS", lit = rank.keywordMatch)
-                                MatchWord("VEC", lit = rank.semanticScore != null)
-                                if (rank.photoScore != null) MatchWord("PIX", lit = true)
-                            } else {
-                                Text(
-                                    text = record.space.code,
-                                    style = MetaStyle(),
-                                    color = if (isFiledSpace) filedSpaceTint else palette.inkMuted.copy(alpha = 0.72f),
-                                    fontWeight = if (isFiledSpace) FontWeight.SemiBold else FontWeight.Medium,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        ProgressLine(record)
-                        Box(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                body()
-                            }
-                        }
-                        if (footer != null) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
-                                contentAlignment = Alignment.BottomStart
-                            ) {
-                                footer()
-                            }
-                        }
-                    }
+                    ScoreBlocks(rank.relevance)
                 }
             }
-
-            if (trailing != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(Op1TileCorner))
-                        .background(palette.mediaWell)
-                        .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(Op1TileCorner))
-                ) {
-                    trailing()
-                    if (dogEar) DogEarFold(Modifier.align(Alignment.TopEnd))
-                }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(Op1TileCorner))
+                .background(plateColor)
+                .op1TopCatchlight(isLight)
+                .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 8.dp)
+        ) {
+            SlotHeaderRow(record, palette, isLight)
+            Spacer(Modifier.height(6.dp))
+            body()
+            if (footer != null) {
+                Spacer(Modifier.weight(1f))
+                footer()
             }
         }
     }
 }
+
+/** `22:10  ◎ DEN BOSCH` on the left, the Space as a small colour square and its code on the right. */
+@Composable
+private fun SlotHeaderRow(record: MemoryRecord, palette: Op1Palette, isLight: Boolean) {
+    val colors = LocalKistColors.current
+    val placeLabel = PlaceLabels.display(record)
+    val pinTint = colors.ledGreen.copy(alpha = if (isLight) 0.85f else 0.78f)
+    val photoEvent = if (record.raw.mediaRelPath != null && record.raw.kind != MemoryKind.FILE) slotEvent(record) else null
+    Row(
+        modifier = Modifier.fillMaxWidth().height(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (photoEvent != null) InlineEventBadge(photoEvent)
+            Text(
+                text = buildAnnotatedString {
+                    if (photoEvent == null) append(compactSlotStamp(record.raw.capturedDate, record.raw.capturedTime).uppercase())
+                    if (placeLabel != null) {
+                        if (photoEvent == null) append("  ")
+                        withStyle(SpanStyle(color = pinTint)) { append("◎ ") }
+                        append(placeLabel.uppercase())
+                    }
+                },
+                style = MetaStyle(),
+                color = palette.inkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        SpaceMark(record.space, palette)
+    }
+}
+
+/** Space as a 5.dp colour square plus its code in quiet ink; Inbox shows only the word. */
+@Composable
+private fun SpaceMark(space: Space, palette: Op1Palette) {
+    val isInbox = space.code.equals("INBOX", ignoreCase = true)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (!isInbox) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(Color(space.colorHex))
+            )
+        }
+        Text(
+            text = space.code,
+            style = MetaStyle(),
+            color = palette.inkMuted.copy(alpha = if (isInbox) 0.62f else 0.9f),
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+/** Darkens the lead tile while OCR / AI still works on the memory and shows the orange level meter on it. */
+@Composable
+private fun BoxScope.ProcessingVeil(label: String) {
+    val colors = LocalKistColors.current
+    Column(
+        modifier = Modifier
+            .matchParentSize()
+            .background(op1Palette().mediaWell.copy(alpha = 0.94f)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+    ) {
+        ProcessingMeter()
+        Text(
+            text = label.removeSuffix("…"),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.5.sp, letterSpacing = 0.8.sp),
+            color = colors.signal,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+/** Bead-blasted anodized data block that fills the lead tile; children sit centred like a stamped readout. */
+@Composable
+private fun BoxScope.DataBlock(content: @Composable ColumnScope.() -> Unit) {
+    val palette = op1Palette()
+    val isLight = palette.tileFlat.luminance() > 0.5f
+    Column(
+        modifier = Modifier
+            .matchParentSize()
+            .background(palette.mediaWell)
+            .op1MicroGrain(if (isLight) 0.055f else 0.042f)
+            .op1TopCatchlight(isLight),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        content = content
+    )
+}
+
+@Composable
+private fun DataLabel(text: String, color: Color? = null) {
+    val palette = op1Palette()
+    val isLight = palette.tileFlat.luminance() > 0.5f
+    Op1RecessedText(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, letterSpacing = 0.9.sp),
+        color = color ?: palette.inkMuted.copy(alpha = if (isLight) 0.78f else 0.72f),
+        fontWeight = FontWeight.Bold,
+        isLight = isLight
+    )
+}
+
+/** Glyph + recessed type word: notes, documents, receipts without a readable total. */
+@Composable
+private fun BoxScope.GlyphBlock(label: String, glyph: @Composable (Color) -> Unit) {
+    val palette = op1Palette()
+    DataBlock {
+        glyph(palette.ink.copy(alpha = 0.72f))
+        Spacer(Modifier.height(3.dp))
+        DataLabel(label)
+    }
+}
+
+/** Receipt total as the tile's readout: `€950` in green Exo 2 with the cents raised small beside it. */
+@Composable
+private fun BoxScope.PriceBlock(total: String, label: String) {
+    val colors = LocalKistColors.current
+    val (main, cents) = splitCents(total)
+    DataBlock {
+        DataLabel(label)
+        Text(
+            text = buildAnnotatedString {
+                append(main)
+                if (cents != null) {
+                    withStyle(SpanStyle(fontSize = 10.sp, baselineShift = BaselineShift(0.55f))) { append(cents) }
+                }
+            },
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = if (main.length > 6) 16.sp else 20.sp, lineHeight = 22.sp),
+            color = colors.ledGreen,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/** `€ 950,09` -> (`€950`, `,09`); amounts without cents stay whole. */
+internal fun splitCents(total: String): Pair<String, String?> {
+    val compact = total.replace(" ", "")
+    val comma = compact.lastIndexOf(',')
+    return if (comma > 0 && compact.length - comma == 3) compact.substring(0, comma) to compact.substring(comma) else compact to null
+}
+
+/** Calendar readout for an event: weekday (or TODAY) over the day number and `DEC 20:00`; orange only while ahead. */
+@Composable
+private fun BoxScope.EventBlock(event: EventDate) {
+    val colors = LocalKistColors.current
+    val palette = op1Palette()
+    val today = KistClock.today()
+    val upcoming = !event.date.isBefore(today)
+    val top = when {
+        event.date == today -> "TODAY"
+        else -> event.date.dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale.ENGLISH).uppercase()
+    }
+    val month = event.date.month.getDisplayName(DateTextStyle.SHORT, Locale.ENGLISH).uppercase()
+    DataBlock {
+        DataLabel(top, color = if (upcoming) colors.signal else null)
+        Text(
+            text = event.date.dayOfMonth.toString(),
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 26.sp, lineHeight = 27.sp),
+            color = if (upcoming) palette.ink else palette.inkMuted,
+            maxLines = 1
+        )
+        // Within the coming year the time helps; further out (a passport expiry) the year matters more.
+        val far = event.date.isAfter(today.plusMonths(11)) || event.date.year < today.year
+        DataLabel(listOfNotNull(month, if (far) event.date.year.toString() else event.time?.toString()).joinToString(" "))
+    }
+}
+
+/** Checklist note: the item count as the readout, or done/total once items are ticked. */
+@Composable
+private fun BoxScope.ListBlock(list: NoteKind.Checklist) {
+    val palette = op1Palette()
+    DataBlock {
+        DataLabel("LIST")
+        Text(
+            text = if (list.done > 0) "${list.done}/${list.items}" else list.items.toString(),
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = if (list.done > 0) 20.sp else 26.sp, lineHeight = 27.sp),
+            color = palette.ink,
+            maxLines = 1
+        )
+        DataLabel(if (list.items == 1) "ITEM" else "ITEMS")
+    }
+}
+
+/** The event a slot shows: a ticket's soonest (or latest past) date, or the next date another memory mentions. */
+private fun slotEvent(record: MemoryRecord): EventDate? =
+    slotEventDate(record) ?: EventDate.upcoming(record.derived.eventDates, KistClock.today()).firstOrNull()
 
 /**
  * Compact inline OLED event badge tucked directly into the slot's top header row (zero extra vertical
@@ -720,32 +632,6 @@ internal fun slotEventDate(record: MemoryRecord, today: LocalDate = KistClock.to
     return EventDate.upcoming(dates, today).firstOrNull() ?: dates.maxOrNull()
 }
 
-/** Stand-in for a thumbnail on file slots: stamped anodized tab with file glyph & recessed extension. */
-@Composable
-private fun FileTile(extension: String?) {
-    val palette = op1Palette()
-    val isLight = palette.tileFlat.luminance() > 0.5f
-    Column(
-        modifier = Modifier
-            .width(80.dp)
-            .fillMaxHeight()
-            .background(palette.mediaWell)
-            .op1MicroGrain(if (isLight) 0.055f else 0.042f)
-            .op1TopCatchlight(isLight),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
-    ) {
-        FileGlyph(color = palette.ink.copy(alpha = 0.80f), size = 20.dp)
-        Op1RecessedText(
-            text = extension?.uppercase() ?: "FILE",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
-            color = palette.inkMuted.copy(alpha = if (isLight) 0.78f else 0.72f),
-            fontWeight = FontWeight.Bold,
-            isLight = isLight
-        )
-    }
-}
-
 /**
  * Slot date: relative while it is recent, the ISO date once it is not. Time only where it helps tell
  * today's and yesterday's entries apart; the inspector always shows the full `YYYY-MM-DD HH:mm`.
@@ -768,16 +654,17 @@ internal fun relativeStamp(date: String, time: String, today: LocalDate = KistCl
  * Quiet slot timestamp for day-grouped tape slots: since `TODAY` / `YESTERDAY` already live on the day track
  * bar above, today and yesterday show just `HH:mm` without repeating the word on every card.
  */
-private fun compactSlotStamp(date: String, time: String, today: LocalDate = KistClock.today()): String {
+internal fun compactSlotStamp(date: String, time: String, today: LocalDate = KistClock.today()): String {
     val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return "$date $time"
-    val days = ChronoUnit.DAYS.between(day, today)
-    return when {
-        days < 0 -> date
-        days == 0L || days == 1L -> time
-        days < 7 -> "${days}D AGO"
-        days < 28 -> "${days / 7}W AGO"
-        else -> date
-    }
+    // The day bar above already says when (TODAY, LAST WEEK, NOVEMBER 2025); the row adds only the detail.
+    return when (reelBucketFor(day, today).key) {
+        "today", "yesterday" -> time
+        "this-week", "last-week" -> "${day.dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale.ENGLISH)} $time"
+        else -> {
+            val dayMonth = "${day.dayOfMonth} ${day.month.getDisplayName(DateTextStyle.SHORT, Locale.ENGLISH)}"
+            if (day.year == today.year) dayMonth else "$dayMonth ${day.year}"
+        }
+    }.uppercase(Locale.ENGLISH)
 }
 
 /** Uniform rack slots preview at most 2 crisp lines; the full text lives in the inspector. */
@@ -823,8 +710,7 @@ private fun PhotoContactCard(
     showTags: Boolean,
     onClick: () -> Unit,
     onOpenMedia: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(5.dp)
+    modifier: Modifier = Modifier
 ) {
     val isAiCaption = CapturePlaceholders.isPlaceholder(record.raw.text) &&
         record.derived.status == EnrichmentStatus.LLM_INDEXED &&
@@ -834,32 +720,26 @@ private fun PhotoContactCard(
     } else null
     MemorySlot(
         record = record,
-        shape = shape,
-        typeLabel = record.mediaType?.let(::shortType) ?: "IMAGE",
         onClick = onClick,
         modifier = modifier,
-        isAiCaption = isAiCaption,
-        fixedHeight = true,
         footer = tagFooter,
-        trailing = if (mediaFile != null) {
-            {
-                Box(
+        lead = {
+            if (mediaFile != null) {
+                LocalMemoryThumbnail(
+                    file = mediaFile,
                     modifier = Modifier
-                        .width(80.dp)
-                        .fillMaxHeight()
+                        .matchParentSize()
                         .clickable(onClick = onOpenMedia ?: onClick)
-                ) {
-                    LocalMemoryThumbnail(
-                        file = mediaFile,
-                        modifier = Modifier.matchParentSize()
-                    )
-                }
+                )
+            } else {
+                GlyphBlock(record.mediaType?.let(::shortType) ?: "IMAGE") { GalleryGlyph(color = it, size = 20.dp) }
             }
-        } else null
+        }
     ) {
         SlotPreviewText(
             text = rememberSlotPreview(imageCardText(record)),
-            maxLines = if (tagFooter != null) 1 else SLOT_TEXT_LINES
+            maxLines = if (tagFooter != null) 1 else SLOT_TEXT_LINES,
+            dimmed = isAiCaption
         )
     }
 }
@@ -872,18 +752,20 @@ private fun PhotoContactCard(
  *   line breaks are present.
  */
 @Composable
-private fun SlotPreviewText(text: String, maxLines: Int) {
-    val colors = LocalKistColors.current
+private fun SlotPreviewText(text: String, maxLines: Int, dimmed: Boolean = false) {
+    val base = LocalKistColors.current
+    // AI-written captions read one step quieter than the user's own words, so no `AI` tag is needed.
+    val colors = if (dimmed) base.copy(ink = base.ink.copy(alpha = 0.74f)) else base
     val nl = text.indexOf('\n')
-    val compactBody = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 20.sp)
+    val compactBody = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.5.sp, fontWeight = FontWeight.Normal)
     when {
         nl in 1 until text.lastIndex -> {
             val annotated = remember(text, colors.ink) {
                 buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Medium, color = colors.ink)) {
+                    withStyle(SpanStyle(color = colors.ink)) {
                         append(text.substring(0, nl))
                     }
-                    withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = colors.ink.copy(alpha = 0.78f))) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = colors.ink.copy(alpha = 0.65f))) {
                         append(text.substring(nl))
                     }
                 }
@@ -899,9 +781,9 @@ private fun SlotPreviewText(text: String, maxLines: Int) {
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 15.5.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Medium
+                    fontSize = 14.sp,
+                    lineHeight = 19.5.sp,
+                    fontWeight = FontWeight.Normal
                 ),
                 color = colors.ink,
                 maxLines = maxLines,
@@ -960,77 +842,83 @@ private fun ReceiptCard(
     val tagFooter: (@Composable () -> Unit)? = if (showTags && record.derived.tags.isNotEmpty()) {
         { SlotTagStrip(record.derived.tags) }
     } else null
+    val (rawFactsLine, total) = splitReceiptTotal(record.derived.structuredFacts ?: record.raw.text)
+    // Store name only: drop the capture date (the day bar shows it) and long reference numbers such as an IBAN.
+    val storeLine = rawFactsLine
+        .split(" · ")
+        .map(String::trim)
+        .filter { it.isNotEmpty() && it != record.raw.capturedDate && !LONG_REFERENCE.matches(it) }
+        .joinToString(" · ")
+        .ifBlank { rawFactsLine }
+    val label = if (record.raw.kind == MemoryKind.FILE) "RCPT·PDF" else "RCPT"
     MemorySlot(
         record = record,
-        typeLabel = if (record.raw.kind == MemoryKind.FILE) "RCPT·PDF" else "RCPT",
         onClick = onClick,
         modifier = modifier,
-        shape = rememberPerforatedReceiptShape(),
-        fixedHeight = true,
-        footer = tagFooter
-    ) {
-        // The total reads off on the right like a till display; store stays cleanly in Geist Sans Medium on the left.
-        val (rawFactsLine, total) = splitReceiptTotal(record.derived.structuredFacts ?: record.raw.text)
-        // Drop redundant capture date suffix (`· 2026-12-18`) when already shown on the day track bar above.
-        val storeLine = rawFactsLine
-            .split(" · ")
-            .map(String::trim)
-            .filter { it.isNotEmpty() && it != record.raw.capturedDate }
-            .joinToString(" · ")
-            .ifBlank { rawFactsLine }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = storeLine,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),
-                color = colors.ink,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (total != null) {
-                Text(
-                    text = total,
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp),
-                    color = colors.ledGreen,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
+        footer = tagFooter,
+        lead = {
+            if (total != null) PriceBlock(total, label) else GlyphBlock(label) { FileGlyph(color = it, size = 20.dp) }
         }
-        val facts = record.derived.structuredFacts
-        if (tagFooter == null && facts != null && record.raw.text.isNotBlank() && !facts.contains(record.raw.text.trim())) {
+    ) {
+        Text(
+            text = storeLine,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.5.sp),
+            color = colors.ink,
+            fontWeight = FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        val note = record.raw.text.takeIf { it.isNotBlank() && !CapturePlaceholders.isPlaceholder(it) }
+            ?: record.derived.summary?.takeIf { it.isNotBlank() }
+        val noteHead = note?.let { splitReceiptTotal(it.trim()).first.trim() }
+        val echoesTitle = noteHead != null &&
+            (noteHead.equals(storeLine, ignoreCase = true) || noteHead.contains(storeLine, ignoreCase = true) ||
+                storeLine.contains(noteHead, ignoreCase = true))
+        if (tagFooter == null && note != null && !echoesTitle) {
             Text(
-                text = remember(record.raw.text) { MemoryMarkdown.preview(record.raw.text) },
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 16.5.sp),
+                text = remember(note) { MemoryMarkdown.preview(note) },
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
                 color = colors.muted,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp)
             )
         }
     }
 }
+
+/** IBANs, card and invoice numbers: long runs of letters and digits that only clutter a receipt slot. */
+private val LONG_REFERENCE = Regex("""^[A-Z]{2}\d{2}[A-Z0-9]{8,}$|^[\d\s-]{10,}$""")
 
 @Composable
 private fun FactIndexCard(
     record: MemoryRecord,
     showTags: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(5.dp)
+    modifier: Modifier = Modifier
 ) {
     val tagFooter: (@Composable () -> Unit)? = if (showTags && record.derived.tags.isNotEmpty()) {
         { SlotTagStrip(record.derived.tags) }
     } else null
-    // Plain notes carry no type code; a note that reads like a recipe shows COOK.
+    val event = slotEvent(record)
+    val noteKind = remember(record.raw.text) { noteKindOf(record.raw.text) }
     MemorySlot(
         record = record,
-        shape = shape,
-        typeLabel = record.mediaType?.let(::shortType),
         onClick = onClick,
         modifier = modifier,
-        fixedHeight = true,
-        footer = tagFooter
+        footer = tagFooter,
+        lead = {
+            when {
+                event != null -> EventBlock(event)
+                record.mediaType == MediaType.RECIPE -> GlyphBlock(shortType(MediaType.RECIPE)) { PotGlyph(color = it, size = 22.dp) }
+                record.mediaType != null -> GlyphBlock(shortType(record.mediaType!!)) { StreamGlyph(color = it, size = 20.dp) }
+                else -> when (val kind = noteKind) {
+                    is NoteKind.Checklist -> ListBlock(kind)
+                    is NoteKind.Link -> GlyphBlock(kind.site) { LinkGlyph(color = it, size = 22.dp) }
+                    NoteKind.Plain -> GlyphBlock("NOTE") { StreamGlyph(color = it, size = 20.dp) }
+                }
+            }
+        }
     ) {
         SlotPreviewText(
             // Slots stay plain: markdown symbols dropped, list lines kept (`· melk`), cut cleanly inside the rack slot.
@@ -1040,35 +928,35 @@ private fun FactIndexCard(
     }
 }
 
-/** PDF / text / Markdown document: file name, then the AI summary or the opening lines of its text. */
+/** PDF / text / Markdown document: the user's note, else the file name and the start of its summary or text. */
 @Composable
 private fun FileIndexCard(
     record: MemoryRecord,
     showTags: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(5.dp)
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalKistColors.current
     val hasUserNote = record.raw.text.isNotBlank() && !CapturePlaceholders.isPlaceholder(record.raw.text)
     val tagFooter: (@Composable () -> Unit)? = if (showTags && record.derived.tags.isNotEmpty()) {
         { SlotTagStrip(record.derived.tags) }
     } else null
+    val event = slotEvent(record)
+    val format = record.raw.mediaExtension?.uppercase() ?: "FILE"
     MemorySlot(
         record = record,
-        shape = shape,
-        typeLabel = listOfNotNull(record.mediaType?.let(::shortType) ?: "DOC", record.raw.mediaExtension?.uppercase())
-            .distinct().joinToString(" · "),
         onClick = onClick,
         modifier = modifier,
-        dogEar = hasDogEar(record),
-        fixedHeight = true,
         footer = tagFooter,
-        trailing = { FileTile(record.raw.mediaExtension) }
+        lead = {
+            if (event != null) {
+                EventBlock(event)
+            } else {
+                GlyphBlock(format) { FileGlyph(color = it, size = 20.dp) }
+            }
+        }
     ) {
         if (hasUserNote) {
-            // User's own description leads cleanly in the uniform 76.dp slot; the PDF tile names the format
-            // and the full raw filename lives in the Inspector.
             SlotPreviewText(
                 text = rememberSlotPreview(record.raw.text),
                 maxLines = if (tagFooter != null) 1 else SLOT_TEXT_LINES
@@ -1077,9 +965,9 @@ private fun FileIndexCard(
             record.raw.mediaName?.let { name ->
                 Text(
                     text = name,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.5.sp),
                     color = colors.ink,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1087,10 +975,11 @@ private fun FileIndexCard(
             if (tagFooter == null) {
                 Text(
                     text = rememberSlotPreview(fileCardText(record)),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.sp),
-                    color = colors.ink.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                    color = colors.muted,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
         }
