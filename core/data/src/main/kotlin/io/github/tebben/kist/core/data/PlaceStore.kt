@@ -2,6 +2,7 @@ package io.github.tebben.kist.core.data
 
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
+import io.github.tebben.kist.core.engine.LocatedMemory
 import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.MemoryLocation
@@ -91,6 +92,35 @@ internal class PlaceStore(private val dbHelper: KistDatabaseHelper) {
             while (c.moveToNext()) points += c.getDouble(0) to c.getDouble(1)
         }
         return points
+    }
+
+    /**
+     * Located memories outside every known place, with their place labels, for nearby search. Memories inside
+     * Home, Work and other known places are left out, like their labels are left out of the search text.
+     */
+    fun locatedForSearch(spaceId: Long?): List<LocatedMemory> {
+        val located = mutableListOf<LocatedMemory>()
+        val sql = buildString {
+            append("SELECT l.memory_id, l.latitude, l.longitude, p.offline_label, p.geocoder_label ")
+            append("FROM memory_locations l LEFT JOIN memory_places p ON p.memory_id = l.memory_id ")
+            if (spaceId != null) append("JOIN derived_enrichments d ON d.memory_id = l.memory_id ")
+            append("WHERE p.known_place_id IS NULL")
+            if (spaceId != null) append(" AND d.space_id = ?")
+        }
+        dbHelper.readableDatabase.rawQuery(sql, spaceId?.let { arrayOf(it.toString()) }).use { c ->
+            while (c.moveToNext()) {
+                val latitude = c.getDouble(1)
+                val longitude = c.getDouble(2)
+                if (!GeoMath.isValid(latitude, longitude)) continue
+                located += LocatedMemory(
+                    memoryId = c.getLong(0),
+                    latitude = latitude,
+                    longitude = longitude,
+                    placeLabels = listOfNotNull(c.getString(3), c.getString(4)).filter { it.isNotBlank() }
+                )
+            }
+        }
+        return located
     }
 
     fun knownPlaces(): List<KnownPlace> {

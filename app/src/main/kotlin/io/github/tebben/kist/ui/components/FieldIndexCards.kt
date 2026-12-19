@@ -3,6 +3,7 @@ package io.github.tebben.kist.ui.components
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.staticCompositionLocalOf
+import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.SearchRank
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.semantics
@@ -388,7 +389,7 @@ internal fun MemorySlot(
                 .op1TopCatchlight(isLight)
                 .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 8.dp)
         ) {
-            if (header != null) header() else SlotHeaderRow(record, palette, isLight)
+            if (header != null) header() else SlotHeaderRow(record, palette, isLight, rank?.distanceMeters)
             Spacer(Modifier.height(6.dp))
             body()
             if (footer != null) {
@@ -399,9 +400,12 @@ internal fun MemorySlot(
     }
 }
 
-/** `22:10  ◎ DEN HAAG` on the left, the Space as a small colour square and its code on the right. */
+/**
+ * `22:10  ◎ DEN HAAG` on the left, the Space as a small colour square and its code on the right. A Vault hit that a
+ * place in the query lifted ("near Den Haag") adds its distance to that place: `◎ LEIDSCHENDAM, NL · 4,2 KM`.
+ */
 @Composable
-private fun SlotHeaderRow(record: MemoryRecord, palette: Op1Palette, isLight: Boolean) {
+private fun SlotHeaderRow(record: MemoryRecord, palette: Op1Palette, isLight: Boolean, distanceMeters: Double? = null) {
     val colors = LocalKistColors.current
     val placeLabel = PlaceLabels.display(record)
     val pinTint = colors.ledGreen.copy(alpha = if (isLight) 0.85f else 0.78f)
@@ -424,6 +428,9 @@ private fun SlotHeaderRow(record: MemoryRecord, palette: Op1Palette, isLight: Bo
                         if (photoEvent == null) append("  ")
                         withStyle(SpanStyle(color = pinTint)) { append("◎ ") }
                         append(placeLabel.uppercase())
+                        if (distanceMeters != null) {
+                            withStyle(SpanStyle(color = pinTint)) { append(" · ${GeoMath.formatDistance(distanceMeters)}") }
+                        }
                     }
                 },
                 style = MetaStyle(),

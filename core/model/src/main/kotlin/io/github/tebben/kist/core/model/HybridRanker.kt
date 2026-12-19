@@ -41,12 +41,17 @@ object HybridRanker {
      * [imageHits] (ADR 0016) are text-to-photo similarities from a multimodal embedder. They count as a third list
      * by rank only: their cosines run lower than text-to-text ones, so mixing them into [vectorHits] by score
      * would bury every photo.
+     *
+     * [nearbyIds] are memories closest first to a place the query named ("near Den Haag"). They add a fourth list,
+     * scaled by [nearbyWeight]: a boost for memories that also match on words or meaning, never a filter.
      */
     fun fuseReciprocalRank(
         ftsIds: List<Long>,
         vectorHits: List<RankedHit>,
         k: Int = 60,
-        imageHits: List<RankedHit> = emptyList()
+        imageHits: List<RankedHit> = emptyList(),
+        nearbyIds: List<Long> = emptyList(),
+        nearbyWeight: Double = 1.0
     ): List<RankedHit> {
         require(k > 0) { "RRF constant k must be positive" }
         val scores = LinkedHashMap<Long, Double>()
@@ -69,6 +74,11 @@ object HybridRanker {
                 val contribution = 1.0 / (k + index + 1)
                 scores[hit.memoryId] = (scores[hit.memoryId] ?: 0.0) + contribution
             }
+
+        nearbyIds.forEachIndexed { index, id ->
+            val contribution = nearbyWeight / (k + index + 1)
+            scores[id] = (scores[id] ?: 0.0) + contribution
+        }
 
         return scores.entries
             .map { (id, score) -> RankedHit(memoryId = id, score = score) }

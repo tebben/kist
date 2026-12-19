@@ -9,13 +9,15 @@ package io.github.tebben.kist.core.model
  * @property keywordMatch the memory matched the query words in the FTS index.
  * @property semanticScore cosine similarity from the vector index, or `null` when it was not a vector hit.
  * @property photoScore query-to-image similarity when the photo itself matched (ADR 0016), else `null`.
+ * @property distanceMeters distance to the place the query named ("near Gent") when that boosted the hit, else `null`.
  */
 data class SearchRank(
     val position: Int,
     val relevance: Double,
     val keywordMatch: Boolean,
     val semanticScore: Double?,
-    val photoScore: Double? = null
+    val photoScore: Double? = null,
+    val distanceMeters: Double? = null
 )
 
 object SearchRanking {
@@ -31,7 +33,10 @@ object SearchRanking {
         vectorHits: List<RankedHit>,
         k: Int = 60,
         /** Photo matches from a multimodal embedder; a third fused list, see [HybridRanker.fuseReciprocalRank]. */
-        imageHits: List<RankedHit> = emptyList()
+        imageHits: List<RankedHit> = emptyList(),
+        /** Memories closest first to a place named in the query, with their distance in metres. */
+        nearby: List<Pair<Long, Double>> = emptyList(),
+        nearbyWeight: Double = 1.0
     ): List<Pair<Long, SearchRank>> {
         val uniqueFts = ftsIds.distinct()
         val uniqueVectors = vectorHits
@@ -40,7 +45,13 @@ object SearchRanking {
         val uniqueImages = imageHits
             .groupBy { it.memoryId }
             .map { (_, hits) -> hits.maxBy { it.score } }
-        val fused = HybridRanker.fuseReciprocalRank(uniqueFts, uniqueVectors, k, uniqueImages)
+        val uniqueNearby = nearby.distinctBy { it.first }
+        val fused = HybridRanker.fuseReciprocalRank(
+            uniqueFts, uniqueVectors, k, uniqueImages,
+            nearbyIds = uniqueNearby.map { it.first },
+            nearbyWeight = nearbyWeight
+        )
+        val distanceById = uniqueNearby.toMap()
         val ftsSet = uniqueFts.toHashSet()
         val cosineById = uniqueVectors.associate { it.memoryId to it.score }
         val photoById = uniqueImages.associate { it.memoryId to it.score }
@@ -51,7 +62,8 @@ object SearchRanking {
                 relevance = (hit.score / bestPossible).coerceIn(0.0, 1.0),
                 keywordMatch = hit.memoryId in ftsSet,
                 semanticScore = cosineById[hit.memoryId],
-                photoScore = photoById[hit.memoryId]
+                photoScore = photoById[hit.memoryId],
+                distanceMeters = distanceById[hit.memoryId]
             )
         }
     }
