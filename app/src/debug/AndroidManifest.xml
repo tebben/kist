@@ -9,5 +9,13 @@
                 <action android:name="io.github.tebben.kist.debug.SEED_DEMO" />
             </intent-filter>
         </receiver>
+        <!-- Debug-only Ask eval with the real models (`just eval`), in its own kist_eval.db; never in release. -->
+        <receiver
+            android:name="io.github.tebben.kist.debug.DebugEvalReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="io.github.tebben.kist.debug.RUN_EVAL" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
