@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Square key LED, like Led() in ui/components/Instrument.kt. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/widget_signal" />
+    <solid android:color="@color/widget_display_dim" />
     <corners android:radius="1dp" />
 </shape>
