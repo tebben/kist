@@ -14,7 +14,9 @@ class DelegatingEmbeddingEngine(
     private val primary: EmbeddingEngine,
     private val fallback: EmbeddingEngine,
     private val ensurePrimaryLoaded: suspend () -> Boolean,
-    private val isPrimaryAvailable: () -> Boolean = { false }
+    private val isPrimaryAvailable: () -> Boolean = { false },
+    /** Marks the primary busy for the length of each call so idle eviction waits for it. */
+    private val useTracker: ModelUseTracker = ModelUseTracker.NONE
 ) : EmbeddingEngine {
 
     private val resolveMutex = Mutex()
@@ -36,27 +38,55 @@ class DelegatingEmbeddingEngine(
         get() = primary.supportsImages && (primary.isReady || isPrimaryAvailable())
 
     override suspend fun embedDocument(text: String): FloatArray =
-        try {
-            resolveActiveEngine().embedDocument(text)
-        } catch (_: IllegalStateException) {
-            fallback.embedDocument(text)
-        }
+        withPrimaryOrFallback({ it.embedDocument(text) }, { fallback.embedDocument(text) })
 
     override suspend fun embedQuery(query: String): FloatArray =
-        try {
-            resolveActiveEngine().embedQuery(query)
-        } catch (_: IllegalStateException) {
-            fallback.embedQuery(query)
-        }
+        withPrimaryOrFallback({ it.embedQuery(query) }, { fallback.embedQuery(query) })
 
     /** `null` when the selected model has no vision encoder or is not available; never a fallback vector. */
-    override suspend fun embedImage(imagePath: String): FloatArray? {
-        val engine = resolveActiveEngine()
-        if (engine === fallback || !engine.supportsImages) return null
-        return try {
-            engine.embedImage(imagePath)
+    override suspend fun embedImage(imagePath: String): FloatArray? = useTracker.inUse(primary.modelId) {
+        suspend fun attempt(): FloatArray? {
+            val engine = resolveActiveEngine()
+            if (engine === fallback || !engine.supportsImages) return null
+            return engine.embedImage(imagePath)
+        }
+        try {
+            attempt()
         } catch (_: IllegalStateException) {
-            null
+            if (primary.isReady) {
+                null
+            } else {
+                try {
+                    attempt()
+                } catch (_: IllegalStateException) {
+                    null
+                }
+            }
+        }
+    }
+
+    /**
+     * Runs [call] on the primary while marked busy. When the primary was unloaded between resolving and running
+     * (idle eviction or memory pressure), loads it once more before falling back, so a batch never mixes in
+     * hash vectors just because the model went idle.
+     */
+    private suspend fun withPrimaryOrFallback(
+        call: suspend (EmbeddingEngine) -> FloatArray,
+        onFallback: suspend () -> FloatArray
+    ): FloatArray = useTracker.inUse(primary.modelId) {
+        val engine = resolveActiveEngine()
+        try {
+            call(engine)
+        } catch (_: IllegalStateException) {
+            if (engine === fallback || primary.isReady) {
+                onFallback()
+            } else {
+                try {
+                    call(resolveActiveEngine())
+                } catch (_: IllegalStateException) {
+                    onFallback()
+                }
+            }
         }
     }
 

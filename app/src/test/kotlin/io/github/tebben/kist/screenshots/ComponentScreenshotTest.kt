@@ -41,10 +41,18 @@ import io.github.tebben.kist.lock.LockTimeout
 import io.github.tebben.kist.core.engine.backup.BackupManifest
 import io.github.tebben.kist.ui.engine.AppLockCard
 import io.github.tebben.kist.ui.engine.RemindersCard
+import io.github.tebben.kist.ui.engine.EngineSection
+import io.github.tebben.kist.ui.engine.ModelMemoryCard
+import io.github.tebben.kist.ui.engine.ModelMemoryRow
+import io.github.tebben.kist.ui.engine.ModelMemoryUiState
+import io.github.tebben.kist.core.data.models.MemorySnapshot
+import io.github.tebben.kist.core.engine.IdleUnloadOption
 import io.github.tebben.kist.ui.engine.RemindersUiState
 import io.github.tebben.kist.core.engine.PlannedReminder
 import io.github.tebben.kist.core.engine.ReminderTiming
 import io.github.tebben.kist.ui.engine.BackupCard
+import io.github.tebben.kist.ui.engine.LastPlainExportInfo
+import io.github.tebben.kist.ui.engine.PlainExportCard
 import io.github.tebben.kist.ui.engine.BackupUiState
 import io.github.tebben.kist.ui.engine.BackupWorkingDialog
 import io.github.tebben.kist.ui.engine.ConfirmRestoreDialog
@@ -237,6 +245,36 @@ open class ComponentScreenshotTest {
     }
 
     @Test
+    fun modelMemory() = render("29_model_memory") {
+        val colors = LocalKistColors.current
+        val gb = 1024L * 1024L * 1024L
+        Column(modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad)) {
+            // Example figures for the layout only; the real ones come from the phone.
+            EngineSection(number = "13", title = "MODEL MEMORY", led = colors.ledGreen, value = "APP 3,3 GB · 2 IN RAM") {
+                ModelMemoryCard(
+                    state = ModelMemoryUiState(
+                        option = IdleUnloadOption.FIVE_MIN,
+                        snapshot = MemorySnapshot(
+                            appPssBytes = 3_300_000_000L,
+                            nativeHeapBytes = 900_000_000L,
+                            graphicsBytes = 1_400_000_000L,
+                            phoneAvailableBytes = 4L * gb,
+                            phoneTotalBytes = 11L * gb,
+                            phoneLowMemory = false
+                        ),
+                        rows = listOf(
+                            ModelMemoryRow("EMBEDDINGGEMMA 2", "IN RAM · IDLE 40 S", inRam = true, lastLoad = "1,8 s · +610 MB · 1× LOADED"),
+                            ModelMemoryRow("GEMMA 4 E2B", "IN USE", inRam = true, lastLoad = "6,4 s · +2,1 GB · 3× LOADED"),
+                            ModelMemoryRow("PADDLEOCR MOBILE", "UNLOADED", inRam = false, lastLoad = null)
+                        )
+                    ),
+                    onSelect = {}
+                )
+            }
+        }
+    }
+
+    @Test
     fun lockScreen() = render("13_lock_screen") {
         LockScreen(state = lockState(locked = true), onUnlock = {}, onLeave = {})
     }
@@ -299,6 +337,29 @@ open class ComponentScreenshotTest {
                 onRestore = {}
             )
         }
+    }
+
+    @Test
+    fun plainExportCard() = render("21b_plain_export_card") {
+        val colors = LocalKistColors.current
+        Column(
+            modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("NEVER EXPORTED", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            PlainExportCard(lastExport = null, busy = false, onExport = {})
+            Text("AFTER AN EXPORT", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            PlainExportCard(
+                lastExport = LastPlainExportInfo("2026-12-19T19:42:08", memoryCount = 312, mediaCount = 148, bytes = 1_180_000_000),
+                busy = false,
+                onExport = {}
+            )
+        }
+    }
+
+    @Test
+    fun plainExportWorking() = render("23b_plain_export_working") {
+        BackupWorkingDialog(BackupUiState.Working("Exporting Markdown", "128 / 312 MEMORIES", 0.41f))
     }
 
     @Test

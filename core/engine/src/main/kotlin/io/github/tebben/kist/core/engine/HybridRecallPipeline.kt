@@ -7,6 +7,7 @@ import io.github.tebben.kist.core.model.HybridRanker
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.RankedHit
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** Observable stages of one Ask request, surfaced live in the Ask UI. */
 sealed interface AskProgress {
@@ -50,6 +51,8 @@ class HybridRecallPipeline(
         topK: Int = 5,
         /** Earlier turns of the active conversation, oldest first; empty for a fresh conversation. */
         history: List<ConversationTurn> = emptyList(),
+        /** Local time of the question for the prompt's "Today" line; null leaves the time out. */
+        now: LocalTime? = null,
         onProgress: (AskProgress) -> Unit = {},
         onPartialAnswer: (String) -> Unit = {}
     ): AskResult {
@@ -87,7 +90,7 @@ class HybridRecallPipeline(
             spending?.let(SpendingAnalyzer::hintLines).orEmpty()
         // "Blof" in the question, "Blöf" in the records: search folds accents, a small model does not link them.
         val promptQuestion = NameSpellingGuard.alignAccents(trimmed, nameSources(trimmed, candidates).drop(1))
-        val prompt = GroundedPromptBuilder.buildPrompt(promptQuestion, today, candidates, dateHints, history)
+        val prompt = GroundedPromptBuilder.buildPrompt(promptQuestion, today, candidates, dateHints, history, now)
         if (!llmEngine.isWarm) {
             onProgress(AskProgress.LoadingModel(llmEngine.targetModelId))
             llmEngine.warmUp()

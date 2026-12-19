@@ -3,12 +3,9 @@ package io.github.tebben.kist.core.data
 import io.github.tebben.kist.core.model.KistClock
 import android.content.ContentValues
 import android.content.Context
-import android.database.Cursor
-import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import io.github.tebben.kist.core.engine.AiSummaryText
 import io.github.tebben.kist.core.engine.EmbeddingDocument
-import io.github.tebben.kist.core.model.MemoryMarkdown
 import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.engine.DateSuggester
 import io.github.tebben.kist.core.engine.EventDateExtractor
@@ -31,15 +28,10 @@ import io.github.tebben.kist.core.engine.SpaceTagging
 import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.DateSuggestion
 import io.github.tebben.kist.core.model.DefaultSpaces
-import io.github.tebben.kist.core.model.DerivedEnrichment
 import io.github.tebben.kist.core.model.DuplicateMatch
-import io.github.tebben.kist.core.model.EnrichmentFailure
 import io.github.tebben.kist.core.model.EnrichmentStage
 import io.github.tebben.kist.core.model.EnrichmentStatus
-import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.EventDate
-import io.github.tebben.kist.core.model.UserEvent
-import io.github.tebben.kist.core.model.FtsRanker
 import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.LocationSource
@@ -49,13 +41,10 @@ import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.PlaceStats
 import io.github.tebben.kist.core.model.PlaceSuggester
 import io.github.tebben.kist.core.model.PlaceSuggestion
-import io.github.tebben.kist.core.model.FlatInt8VectorSet
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
-import io.github.tebben.kist.core.model.QueryTokenizer
 import io.github.tebben.kist.core.model.RankedHit
-import io.github.tebben.kist.core.model.RawMemory
 import io.github.tebben.kist.core.model.SearchMode
 import io.github.tebben.kist.core.model.SearchRank
 import io.github.tebben.kist.core.model.SearchRanking
@@ -82,7 +71,6 @@ import org.json.JSONArray
 import java.io.File
 import java.io.RandomAccessFile
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
@@ -116,20 +104,14 @@ class KistRepository(
         _changes.update { it + 1 }
     }
 
-    /**
-     * Recent query embeddings by "model|query". Every committed write refreshes an open Vault search (and its map),
-     * which re-embedded the same words through EmbeddingGemma 2 on the CPU each time while photos were processing.
-     */
-    private val queryVectorCache = object : LinkedHashMap<String, FloatArray>(QUERY_VECTOR_CACHE_SIZE, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?): Boolean =
-            size > QUERY_VECTOR_CACHE_SIZE
-    }
-
     /** Media folder size, walked again only after a write ([changes] moved on); every refresh used to `stat()` it. */
     @Volatile
     private var mediaBytesCache: Pair<Long, Long>? = null
     private val placeStore = PlaceStore(dbHelper)
     private val mediaTextReader = MediaTextReader(ocrEngine, context.cacheDir)
+    private val recordReader = MemoryRecordReader(dbHelper)
+    private val vectors = VectorStore(dbHelper, embeddingEngine) { _changes.value }
+    private val failures = EnrichmentFailureStore(dbHelper)
 
     /**
      * Instant capture (< 100 ms): persists raw data and initial search entry, then queues enrichment.
@@ -214,7 +196,7 @@ class KistRepository(
             }
             db.insertOrThrow("derived_enrichments", null, derivedValues)
 
-            upsertFtsRow(
+            FtsIndex.upsertRow(
                 db = db,
                 memoryId = insertedId,
                 rawText = listOfNotNull(cleanText, mediaName).joinToString(" "),
@@ -272,11 +254,7 @@ class KistRepository(
 
     /** Local Engine's retry key: [reindexMemory] for every memory with a recorded failure. Returns how many. */
     suspend fun retryFailedMemories(): Int = withContext(ioDispatcher) {
-        val ids = mutableListOf<Long>()
-        dbHelper.readableDatabase.rawQuery("SELECT memory_id FROM enrichment_failures ORDER BY memory_id", null).use { c ->
-            while (c.moveToNext()) ids += c.getLong(0)
-        }
-        enrichInPasses(ids)
+        enrichInPasses(failures.failedIds())
     }
 
     /**
@@ -290,7 +268,7 @@ class KistRepository(
         throw e
     } catch (e: Exception) {
         val stage = if (runLlm && !runOcr) EnrichmentStage.AI else EnrichmentStage.INDEX
-        recordFailure(memoryId, stage, failureReason(e))
+        failures.record(memoryId, stage, EnrichmentFailureStore.reasonOf(e))
         if (stage == EnrichmentStage.INDEX) {
             dbHelper.writableDatabase.update(
                 "derived_enrichments",
@@ -301,42 +279,6 @@ class KistRepository(
         }
         notifyChanged()
         false
-    }
-
-    /** Keeps an INDEX failure over a later AI one: a memory that could not be read is the bigger problem. */
-    private fun recordFailure(memoryId: Long, stage: EnrichmentStage, reason: String) {
-        val db = dbHelper.writableDatabase
-        if (stage == EnrichmentStage.AI) {
-            val hasIndexFailure = db.rawQuery(
-                "SELECT 1 FROM enrichment_failures WHERE memory_id = ? AND stage = ?",
-                arrayOf(memoryId.toString(), EnrichmentStage.INDEX.name)
-            ).use { it.moveToFirst() }
-            if (hasIndexFailure) return
-        }
-        // The memory may have been deleted meanwhile; the foreign key then refuses the row, which is fine.
-        runCatching {
-            db.replaceOrThrow("enrichment_failures", null, ContentValues().apply {
-                put("memory_id", memoryId)
-                put("stage", stage.name)
-                put("reason", reason.take(MAX_FAILURE_REASON))
-                put("failed_at_iso", KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
-            })
-        }
-    }
-
-    private fun clearFailure(db: SQLiteDatabase, memoryId: Long, stages: List<EnrichmentStage>) {
-        if (stages.isEmpty()) return
-        db.delete(
-            "enrichment_failures",
-            "memory_id = ? AND stage IN (${stages.joinToString(",") { "?" }})",
-            arrayOf(memoryId.toString()) + stages.map { it.name }
-        )
-    }
-
-    private fun failureReason(e: Exception): String {
-        val name = e::class.simpleName ?: "Error"
-        val message = e.message?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
-        return if (message != null) "$name: $message" else name
     }
 
     /**
@@ -420,7 +362,7 @@ class KistRepository(
         }
         val llm = (llmOutcome as? LlmEnrichmentOutcome.Enriched)?.enrichment
         if (llmOutcome is LlmEnrichmentOutcome.Failed) {
-            recordFailure(memoryId, EnrichmentStage.AI, llmOutcome.reason)
+            failures.record(memoryId, EnrichmentStage.AI, llmOutcome.reason)
             notifyChanged()
         }
         // An LLM-only pass that produced nothing would just rewrite identical deterministic rows.
@@ -476,7 +418,7 @@ class KistRepository(
         // change, so an AI-only pass only fills a gap). The vector names the model that actually produced it.
         val imageVector = imageFile
             ?.takeIf { embeddingEngine.supportsImages }
-            ?.takeIf { runOcr || !hasVector(memoryId, embeddingEngine.indexModelId, VectorKind.IMAGE) }
+            ?.takeIf { runOcr || !vectors.has(memoryId, embeddingEngine.indexModelId, VectorKind.IMAGE) }
             ?.let { embeddingEngine.embedImage(it.absolutePath) }
         val imageModelId = embeddingEngine.modelId
 
@@ -502,20 +444,20 @@ class KistRepository(
             }
             db.replaceOrThrow("derived_enrichments", null, derivedValues)
 
-            writeVector(db, memoryId, vectorModelId, VectorKind.TEXT, vector)
-            imageVector?.let { writeVector(db, memoryId, imageModelId, VectorKind.IMAGE, it) }
+            vectors.write(db, memoryId, vectorModelId, VectorKind.TEXT, vector)
+            imageVector?.let { vectors.write(db, memoryId, imageModelId, VectorKind.IMAGE, it) }
 
-            upsertFtsRow(
+            FtsIndex.upsertRow(
                 db = db,
                 memoryId = memoryId,
-                rawText = ftsRawText(raw),
+                rawText = FtsIndex.rawText(raw),
                 ocrText = ocrText.orEmpty(),
                 summary = summary.orEmpty(),
                 structuredFacts = structuredFacts.orEmpty(),
                 tags = tags.joinToString(" "),
                 exifLocation = placeText.orEmpty()
             )
-            clearFailure(db, memoryId, listOfNotNull(EnrichmentStage.INDEX.takeIf { runOcr }, EnrichmentStage.AI.takeIf { llm != null }))
+            failures.clear(db, memoryId, listOfNotNull(EnrichmentStage.INDEX.takeIf { runOcr }, EnrichmentStage.AI.takeIf { llm != null }))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -580,17 +522,8 @@ class KistRepository(
         val db = dbHelper.writableDatabase
         db.beginTransaction()
         try {
-            writeVector(db, record.raw.id, embeddingEngine.modelId, VectorKind.TEXT, vector)
-            upsertFtsRow(
-                db = db,
-                memoryId = record.raw.id,
-                rawText = ftsRawText(record.raw),
-                ocrText = record.derived.ocrText.orEmpty(),
-                summary = record.derived.summary.orEmpty(),
-                structuredFacts = record.derived.structuredFacts.orEmpty(),
-                tags = record.derived.tags.joinToString(" "),
-                exifLocation = placeText.orEmpty()
-            )
+            vectors.write(db, record.raw.id, embeddingEngine.modelId, VectorKind.TEXT, vector)
+            FtsIndex.rewriteRow(db, record, placeText = placeText.orEmpty())
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -740,45 +673,6 @@ class KistRepository(
             )
         )
 
-    private fun writeVector(db: SQLiteDatabase, memoryId: Long, modelId: String, kind: VectorKind, vector: FloatArray) {
-        db.replaceOrThrow(KistDatabaseHelper.VECTOR_TABLE, null, ContentValues().apply {
-            put("memory_id", memoryId)
-            put("model_id", modelId)
-            put("kind", kind.name)
-            put("dimensions", vector.size)
-            put("vector_blob", VectorCodec.toBytes(vector))
-        })
-    }
-
-    private fun hasVector(memoryId: Long, modelId: String, kind: VectorKind): Boolean =
-        dbHelper.readableDatabase.rawQuery(
-            "SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE memory_id = ? AND model_id = ? AND kind = ?",
-            arrayOf(memoryId.toString(), modelId, kind.name)
-        ).use { it.moveToFirst() }
-
-    /** Memories that still need a vector from the active model: text for all, image for photos when it reads images. */
-    private fun staleVectorIds(modelId: String, withImages: Boolean): List<Long> {
-        val sql = buildString {
-            append("SELECT r.id FROM raw_memories r JOIN derived_enrichments d ON d.memory_id = r.id ")
-            append("WHERE d.status != ? AND (NOT EXISTS (SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} v ")
-            append("WHERE v.memory_id = r.id AND v.model_id = ? AND v.kind = 'TEXT')")
-            if (withImages) {
-                append(" OR (r.kind IN ($IMAGE_KINDS_SQL) AND r.media_rel_path IS NOT NULL AND NOT EXISTS (")
-                append("SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} v ")
-                append("WHERE v.memory_id = r.id AND v.model_id = ? AND v.kind = 'IMAGE'))")
-            }
-            append(") ORDER BY r.id DESC")
-        }
-        val args = if (withImages) {
-            arrayOf(EnrichmentStatus.PENDING.name, modelId, modelId)
-        } else {
-            arrayOf(EnrichmentStatus.PENDING.name, modelId)
-        }
-        return dbHelper.readableDatabase.rawQuery(sql, args).use { c ->
-            buildList { while (c.moveToNext()) add(c.getLong(0)) }
-        }
-    }
-
     /**
      * Fills in vectors the active embedding model is missing, from stored text and media, without re-running OCR or
      * the LLM: after installing or upgrading EmbeddingGemma 2 this takes minutes where **Re-index vault** takes hours.
@@ -790,17 +684,17 @@ class KistRepository(
         val modelId = embeddingEngine.indexModelId
         if (embeddingEngine.modelId != modelId) return@withContext 0
         val withImages = embeddingEngine.supportsImages
-        val ids = staleVectorIds(modelId, withImages)
+        val ids = vectors.staleIds(modelId, withImages)
         var done = 0
         var updated = 0
         for (id in ids) {
             currentCoroutineContext().ensureActive()
             enrichmentMutex.withLock {
                 val record = getRecordsByIds(listOf(id)).firstOrNull() ?: return@withLock
-                val needsText = !hasVector(id, modelId, VectorKind.TEXT)
+                val needsText = !vectors.has(id, modelId, VectorKind.TEXT)
                 val text = if (needsText) embeddingEngine.embedDocument(storedVectorInput(record)) else null
                 val imageFile = mediaManager.resolveMediaFile(record.raw.mediaRelPath)
-                    ?.takeIf { withImages && record.raw.kind in IMAGE_KINDS && !hasVector(id, modelId, VectorKind.IMAGE) }
+                    ?.takeIf { withImages && record.raw.kind in IMAGE_KINDS && !vectors.has(id, modelId, VectorKind.IMAGE) }
                 val image = imageFile?.let { embeddingEngine.embedImage(it.absolutePath) }
                 // The model was evicted mid-run and the fallback answered: stop instead of storing hash vectors.
                 if (embeddingEngine.modelId != modelId) {
@@ -811,8 +705,8 @@ class KistRepository(
                 val db = dbHelper.writableDatabase
                 db.beginTransaction()
                 try {
-                    text?.let { writeVector(db, id, modelId, VectorKind.TEXT, it) }
-                    image?.let { writeVector(db, id, modelId, VectorKind.IMAGE, it) }
+                    text?.let { vectors.write(db, id, modelId, VectorKind.TEXT, it) }
+                    image?.let { vectors.write(db, id, modelId, VectorKind.IMAGE, it) }
                     db.setTransactionSuccessful()
                 } finally {
                     db.endTransaction()
@@ -827,14 +721,7 @@ class KistRepository(
     }
 
     /** How many memories have text and image vectors from [modelId]. */
-    suspend fun vectorCoverage(modelId: String): VectorCoverage = withContext(ioDispatcher) {
-        dbHelper.readableDatabase.rawQuery(
-            """
-            SELECT SUM(kind = 'TEXT'), SUM(kind = 'IMAGE') FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE model_id = ?
-            """.trimIndent(),
-            arrayOf(modelId)
-        ).use { c -> if (c.moveToFirst()) VectorCoverage(c.getInt(0), c.getInt(1)) else VectorCoverage(0, 0) }
-    }
+    suspend fun vectorCoverage(modelId: String): VectorCoverage = withContext(ioDispatcher) { vectors.coverage(modelId) }
 
     /**
      * Cosine of [queryVector] against every [kind] vector of [modelId], best first. The caller makes sure
@@ -846,76 +733,10 @@ class KistRepository(
         queryVector: FloatArray,
         spaceId: Long?,
         limit: Int
-    ): List<RankedHit> = withContext(ioDispatcher) {
-        if (limit <= 0 || queryVector.isEmpty()) return@withContext emptyList()
-        val bucket = cachedVectors(modelId, kind).forDimensions(queryVector.size)
-            ?: return@withContext emptyList()
-        val inSpace = spaceId?.let(::memoryIdsInSpace)
-        bucket.scoreTopK(
-            queryVector = queryVector,
-            minSimilarity = MIN_VECTOR_SIMILARITY,
-            limit = limit,
-            allowedIds = inSpace
-        )
-    }
-
-    /**
-     * Every [kind] vector of [modelId], kept in flat contiguous int8 arrays (ADR 0020) until the next write
-     * ([changes] moved on). Grouped by dimension so stray widths never mix and drop out cleanly.
-     */
-    private class VectorSet(val stamp: Long, private val buckets: List<FlatInt8VectorSet>) {
-        fun forDimensions(dimensions: Int): FlatInt8VectorSet? =
-            buckets.firstOrNull { it.dimensions == dimensions }
-    }
-
-    private val vectorCache = HashMap<String, VectorSet>()
-
-    /**
-     * Search used to read and decode every vector BLOB on each query, twice with photo search and again for
-     * the map. The compact int8 set is now loaded once directly into flat contiguous memory (~780 B per
-     * 768-dim vector, ~4× smaller than `Array<FloatArray>`) and reused until any write bumps [changes];
-     * the stamp is read before the query, so a write that lands mid-read only causes one extra reload.
-     */
-    private fun cachedVectors(modelId: String, kind: VectorKind): VectorSet {
-        val key = "$modelId|${kind.name}"
-        val stamp = _changes.value
-        synchronized(vectorCache) { vectorCache[key] }?.let { if (it.stamp == stamp) return it }
-        val builders = LinkedHashMap<Int, FlatInt8VectorSet.Builder>()
-        dbHelper.readableDatabase.rawQuery(
-            "SELECT memory_id, dimensions, vector_blob FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE model_id = ? AND kind = ?",
-            arrayOf(modelId, kind.name)
-        ).use { c ->
-            val expectedCount = c.count.coerceAtLeast(0)
-            while (c.moveToNext()) {
-                val id = c.getLong(0)
-                val declaredDims = c.getInt(1).takeIf { it > 0 } ?: -1
-                val blob = c.getBlob(2)
-                val dims = VectorCodec.dimensionsOf(blob, declaredDims)
-                if (dims <= 0) continue
-                val builder = builders.getOrPut(dims) {
-                    val initialCapacity = if (builders.isEmpty()) expectedCount.coerceAtLeast(16) else 16
-                    FlatInt8VectorSet.Builder(dims, initialCapacity = initialCapacity)
-                }
-                builder.add(id) { dest, offset ->
-                    VectorCodec.readQuantizedInto(blob, dims, dest, offset)
-                }
-            }
-        }
-        val set = VectorSet(stamp, builders.values.map { it.build() })
-        synchronized(vectorCache) { vectorCache[key] = set }
-        return set
-    }
-
-    private fun memoryIdsInSpace(spaceId: Long): Set<Long> = dbHelper.readableDatabase.rawQuery(
-        "SELECT memory_id FROM derived_enrichments WHERE space_id = ?",
-        arrayOf(spaceId.toString())
-    ).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
+    ): List<RankedHit> = withContext(ioDispatcher) { vectors.score(modelId, kind, queryVector, spaceId, limit) }
 
     /** Drops in-memory search caches; called when Android reports memory pressure. */
-    fun trimCaches() {
-        synchronized(vectorCache) { vectorCache.clear() }
-        synchronized(queryVectorCache) { queryVectorCache.clear() }
-    }
+    fun trimCaches() = vectors.trimCaches()
 
     // endregion
 
@@ -975,16 +796,7 @@ class KistRepository(
                 "memory_id = ?",
                 arrayOf(memoryId.toString())
             )
-            upsertFtsRow(
-                db = db,
-                memoryId = memoryId,
-                rawText = ftsRawText(current.raw),
-                ocrText = current.derived.ocrText.orEmpty(),
-                summary = current.derived.summary.orEmpty(),
-                structuredFacts = current.derived.structuredFacts.orEmpty(),
-                tags = tags.joinToString(" "),
-                exifLocation = PlaceLabels.searchable(current).orEmpty()
-            )
+            FtsIndex.rewriteRow(db, current, tags = tags)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -1061,7 +873,7 @@ class KistRepository(
     suspend fun setUserEvent(memoryId: Long, start: EventDate?): MemoryRecord? = withContext(ioDispatcher) {
         dbHelper.writableDatabase.replaceOrThrow("memory_user_events", null, ContentValues().apply {
             put("memory_id", memoryId)
-            put("status", if (start == null) USER_EVENT_NONE else USER_EVENT_SET)
+            put("status", if (start == null) MemoryRecordReader.USER_EVENT_NONE else MemoryRecordReader.USER_EVENT_SET)
             put("event_token", start?.token)
             put("set_at_iso", KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
         })
@@ -1128,16 +940,7 @@ class KistRepository(
                 "memory_id = ?",
                 arrayOf(record.raw.id.toString())
             )
-            upsertFtsRow(
-                db = db,
-                memoryId = record.raw.id,
-                rawText = ftsRawText(record.raw),
-                ocrText = ocrText,
-                summary = record.derived.summary.orEmpty(),
-                structuredFacts = facts,
-                tags = record.derived.tags.joinToString(" "),
-                exifLocation = PlaceLabels.searchable(record).orEmpty()
-            )
+            FtsIndex.rewriteRow(db, record, structuredFacts = facts)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -1212,7 +1015,7 @@ class KistRepository(
     }
 
     override suspend fun listReceipts(spaceId: Long?): List<MemoryRecord> = withContext(ioDispatcher) {
-        queryOrderedRecords(spaceId, receiptsOnly = true).filter { it.mediaType == MediaType.RECEIPT }
+        recordReader.ordered(spaceId, receiptsOnly = true).filter { it.mediaType == MediaType.RECEIPT }
     }
 
     /**
@@ -1226,7 +1029,7 @@ class KistRepository(
             val idArg = arrayOf(memoryId.toString())
             db.beginTransaction()
             try {
-                db.delete(KistDatabaseHelper.FTS_TABLE, "docid = ?", idArg)
+                FtsIndex.deleteRow(db, memoryId)
                 db.delete("raw_memories", "id = ?", idArg)
                 db.setTransactionSuccessful()
             } finally {
@@ -1274,7 +1077,7 @@ class KistRepository(
             val inboxId = resolveInboxId(spaces)
             if (target.id == inboxId || target.code == SpaceTagging.INBOX_CODE) return@withLock null
             val inbox = spaces.firstOrNull { it.id == inboxId }
-            val affected = queryOrderedRecords(spaceId)
+            val affected = recordReader.ordered(spaceId)
             val nowIso = KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
 
             val db = dbHelper.writableDatabase
@@ -1293,16 +1096,7 @@ class KistRepository(
                         "memory_id = ?",
                         arrayOf(record.raw.id.toString())
                     )
-                    upsertFtsRow(
-                        db = db,
-                        memoryId = record.raw.id,
-                        rawText = ftsRawText(record.raw),
-                        ocrText = record.derived.ocrText.orEmpty(),
-                        summary = record.derived.summary.orEmpty(),
-                        structuredFacts = record.derived.structuredFacts.orEmpty(),
-                        tags = tags.joinToString(" "),
-                        exifLocation = PlaceLabels.searchable(record).orEmpty()
-                    )
+                    FtsIndex.rewriteRow(db, record, tags = tags)
                 }
                 // chat_space_scopes rows cascade with the Space.
                 db.delete("spaces", "id = ?", arrayOf(spaceId.toString()))
@@ -1404,58 +1198,28 @@ class KistRepository(
         return enriched
     }
 
-    suspend fun listSpaces(): List<Space> = withContext(ioDispatcher) {
-        val spaces = mutableListOf<Space>()
-        dbHelper.readableDatabase.rawQuery(
-            "SELECT id, code, name, description, color_hex FROM spaces ORDER BY id ASC",
-            null
-        ).use { c ->
-            while (c.moveToNext()) {
-                spaces += Space(
-                    id = c.getLong(0),
-                    code = c.getString(1),
-                    name = c.getString(2),
-                    description = c.getString(3),
-                    colorHex = c.getLong(4)
-                )
-            }
-        }
-        spaces
-    }
+    suspend fun listSpaces(): List<Space> = withContext(ioDispatcher) { recordReader.spaces() }
 
     /**
      * Stream window: the newest [limit] memories, newest first. The Stream grows [limit] page by page
      * while scrolling, so a vault with thousands of memories never loads (or re-polls) all of them.
      */
     suspend fun listRecentMemories(limit: Int): List<MemoryRecord> = withContext(ioDispatcher) {
-        queryOrderedRecords(spaceId = null, limit = limit.coerceAtLeast(1))
+        recordReader.ordered(spaceId = null, limit = limit.coerceAtLeast(1))
     }
+
+    /** Every memory, newest first in Stream order, with all user overlays applied: the plain Markdown export. */
+    suspend fun listAllMemories(): List<MemoryRecord> = withContext(ioDispatcher) { recordReader.ordered(spaceId = null) }
 
     /** Memories with coordinates, newest first: the map's context dots while a search narrows the pins. */
     suspend fun listLocatedMemories(spaceId: Long? = null, knownPlaceId: Long? = null): List<MemoryRecord> =
-        withContext(ioDispatcher) { queryOrderedRecords(spaceId, knownPlaceId = knownPlaceId, locatedOnly = true) }
+        withContext(ioDispatcher) { recordReader.ordered(spaceId, knownPlaceId = knownPlaceId, locatedOnly = true) }
 
     /**
      * Where memory [id] sits in the Stream order (0 = newest), or `null` when it is not listed. Lets the
      * Stream grow its window to reach a just-saved memory that sorts far down, e.g. an old photo.
      */
-    suspend fun streamPositionOf(id: Long): Int? = withContext(ioDispatcher) {
-        val db = dbHelper.readableDatabase
-        val (date, time) = db.rawQuery(
-            "SELECT $EFFECTIVE_DATE, $EFFECTIVE_TIME FROM raw_memories r " +
-                "JOIN derived_enrichments d ON d.memory_id = r.id JOIN spaces s ON s.id = d.space_id " +
-                "LEFT JOIN memory_user_dates ud ON ud.memory_id = r.id WHERE r.id = ?",
-            arrayOf(id.toString())
-        ).use { c -> if (c.moveToFirst()) c.getString(0) to c.getString(1) else return@withContext null }
-        db.rawQuery(
-            "SELECT COUNT(*) FROM raw_memories r " +
-                "JOIN derived_enrichments d ON d.memory_id = r.id JOIN spaces s ON s.id = d.space_id " +
-                "LEFT JOIN memory_user_dates ud ON ud.memory_id = r.id " +
-                "WHERE $EFFECTIVE_DATE > ?1 OR ($EFFECTIVE_DATE = ?1 AND $EFFECTIVE_TIME > ?2) " +
-                "OR ($EFFECTIVE_DATE = ?1 AND $EFFECTIVE_TIME = ?2 AND r.id > ?3)",
-            arrayOf(date, time, id.toString())
-        ).use { c -> c.moveToFirst(); c.getInt(0) }
-    }
+    suspend fun streamPositionOf(id: Long): Int? = withContext(ioDispatcher) { recordReader.streamPositionOf(id) }
 
     /**
      * Stream / Vault listing: newest first, or hybrid-ranked for a [query]; narrowed by [filter]. Upcoming dates have
@@ -1490,9 +1254,9 @@ class KistRepository(
         if (query.isBlank()) {
             // Browsing: the database narrows to candidates (and pages when it can); the filter makes the final call.
             if (filter == null) {
-                return@withContext VaultSearchResult(queryOrderedRecords(spaceId, window, knownPlaceId = knownPlaceId))
+                return@withContext VaultSearchResult(recordReader.ordered(spaceId, window, knownPlaceId = knownPlaceId))
             }
-            val candidates = queryOrderedRecords(spaceId, filter = filter, knownPlaceId = knownPlaceId)
+            val candidates = recordReader.ordered(spaceId, filter = filter, knownPlaceId = knownPlaceId)
             val filtered = applyVaultFilter(candidates, filter, today)
             return@withContext VaultSearchResult(if (window != null) filtered.take(window) else filtered)
         }
@@ -1523,7 +1287,7 @@ class KistRepository(
         withContext(ioDispatcher) {
             val trimmed = query.trim()
             val ftsIds = if (mode == SearchMode.MEANING) emptyList() else searchFtsIds(trimmed, spaceId, limit = 30)
-            val queryVector = if (mode == SearchMode.WORDS) null else embedQueryCached(trimmed)
+            val queryVector = if (mode == SearchMode.WORDS) null else vectors.embedQueryCached(trimmed)
             val vecHits = queryVector?.let { scoreAllVectors(it, spaceId, limit = 30) }.orEmpty()
             val imageHits = queryVector?.let { scoreImageVectors(it, spaceId) }.orEmpty()
             val ranked = SearchRanking.rank(ftsIds, vecHits, imageHits = imageHits)
@@ -1532,18 +1296,6 @@ class KistRepository(
             val byId = getRecordsByIds(ranked.map { it.first }).associateBy { it.raw.id }
             ranked.mapNotNull { byId[it.first] } to ranked.toMap()
         }
-
-    /**
-     * The query vector for [query], reused while the same model is warm. A cold model reports the fallback id, so
-     * the first call after an eviction embeds again and the result is stored under the model that made it.
-     */
-    private suspend fun embedQueryCached(query: String): FloatArray {
-        synchronized(queryVectorCache) { queryVectorCache["${embeddingEngine.modelId}|$query"] }?.let { return it }
-        val vector = embeddingEngine.embedQuery(query)
-        val key = "${embeddingEngine.modelId}|$query"
-        synchronized(queryVectorCache) { queryVectorCache[key] = vector }
-        return vector
-    }
 
     private fun mediaBytes(): Long {
         val stamp = _changes.value
@@ -1559,7 +1311,7 @@ class KistRepository(
         // app restart or idle eviction the real model is cold and [EmbeddingEngine.modelId] reports the
         // fallback, which made every vector look stale.
         val activeModelId = embeddingEngine.indexModelId
-        val staleCount = staleVectorIds(activeModelId, embeddingEngine.supportsImages).size
+        val staleCount = vectors.staleIds(activeModelId, embeddingEngine.supportsImages).size
         // Images whose derived model_id lacks the real OCR model: never read, or read only by the stub.
         // Files are excluded: most carry a text layer and never need OCR.
         val pendingImageOcrCount = db.rawQuery(
@@ -1584,8 +1336,7 @@ class KistRepository(
             "SELECT COUNT(*) FROM derived_enrichments WHERE status != ?",
             arrayOf(EnrichmentStatus.LLM_INDEXED.name)
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-        val failedCount = db.rawQuery("SELECT COUNT(*) FROM enrichment_failures", null)
-            .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        val failedCount = failures.count()
         VaultStats(
             memoryCount = count,
             totalSizeBytes = mediaManager.databaseBytes() + mediaBytes(),
@@ -1601,35 +1352,7 @@ class KistRepository(
     }
 
     override suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int): List<Long> =
-        withContext(ioDispatcher) {
-            val tokens = QueryTokenizer.contentTerms(query, minLength = 2)
-                .distinct()
-                .take(8)
-            if (tokens.isEmpty()) return@withContext emptyList()
-
-            val ftsExpr = tokens.joinToString(" OR ") { "$it*" }
-            // FTS4 has no ranking of its own, so a bare LIMIT returned the first rows SQLite found (the oldest
-            // memories). Score every match from its matchinfo and keep the best; recency breaks ties.
-            val sql = buildString {
-                append("SELECT f.docid, matchinfo(${KistDatabaseHelper.FTS_TABLE}, 'pcnx') FROM ${KistDatabaseHelper.FTS_TABLE} f ")
-                if (spaceId != null) append("JOIN derived_enrichments d ON d.memory_id = f.docid ")
-                append("WHERE ${KistDatabaseHelper.FTS_TABLE} MATCH ? ")
-                if (spaceId != null) append("AND d.space_id = ? ")
-            }
-            val args = if (spaceId != null) arrayOf(ftsExpr, spaceId.toString()) else arrayOf(ftsExpr)
-
-            val scored = mutableListOf<Pair<Long, Double>>()
-            runCatching {
-                dbHelper.readableDatabase.rawQuery(sql, args).use { c ->
-                    while (c.moveToNext()) {
-                        scored += c.getLong(0) to FtsRanker.score(FtsRanker.decode(c.getBlob(1)), FTS_COLUMN_WEIGHTS)
-                    }
-                }
-            }
-            scored.sortedWith(compareByDescending<Pair<Long, Double>> { it.second }.thenByDescending { it.first })
-                .take(limit)
-                .map { it.first }
-        }
+        withContext(ioDispatcher) { FtsIndex.searchIds(dbHelper.readableDatabase, query, spaceId, limit) }
 
     override suspend fun scoreAllVectors(
         queryVector: FloatArray,
@@ -1644,17 +1367,7 @@ class KistRepository(
     }
 
     override suspend fun getRecordsByIds(ids: List<Long>): List<MemoryRecord> =
-        withContext(ioDispatcher) {
-            if (ids.isEmpty()) return@withContext emptyList()
-            val placeholders = ids.joinToString(",") { "?" }
-            val sql = "$BASE_RECORD_SELECT WHERE r.id IN ($placeholders)"
-            val args = ids.map { it.toString() }.toTypedArray()
-            val records = mutableListOf<MemoryRecord>()
-            dbHelper.readableDatabase.rawQuery(sql, args).use { c ->
-                while (c.moveToNext()) records += readRecord(c)
-            }
-            records
-        }
+        withContext(ioDispatcher) { recordReader.byIds(ids) }
 
     private fun resolveInboxId(spaces: List<Space>): Long =
         spaces.firstOrNull { it.code == SpaceTagging.INBOX_CODE }?.id ?: DefaultSpaces.Inbox.id
@@ -1671,197 +1384,6 @@ class KistRepository(
         return "$base$index"
     }
 
-    /**
-     * [receiptsOnly] narrows in SQL to rows that can be receipts (detected, picked by the user, or an old RECEIPT
-     * kind); callers still apply [MediaType.effective], which also honours "keep as plain note".
-     */
-    private fun queryOrderedRecords(
-        spaceId: Long?,
-        limit: Int? = null,
-        receiptsOnly: Boolean = false,
-        filter: VaultFilter? = null,
-        knownPlaceId: Long? = null,
-        locatedOnly: Boolean = false
-    ): List<MemoryRecord> {
-        val args = mutableListOf<String>()
-        val where = mutableListOf<String>()
-        if (spaceId != null) {
-            where += "d.space_id = ?"
-            args += spaceId.toString()
-        }
-        if (receiptsOnly) where += typeCandidates(MediaType.RECEIPT)
-        filter?.let { where += filterCandidates(it) }
-        if (knownPlaceId != null) {
-            where += "p.known_place_id = ?"
-            args += knownPlaceId.toString()
-        }
-        if (locatedOnly) where += "loc.latitude IS NOT NULL"
-        val whereSql = if (where.isNotEmpty()) " WHERE ${where.joinToString(" AND ")} " else ""
-        val sql = buildString {
-            append(BASE_RECORD_SELECT)
-            if (limit == null) {
-                append(whereSql)
-            } else {
-                // A day the user picked sorts by an expression the index cannot serve; picking the window's ids first
-                // keeps SQLite from reading every row's OCR text into the sorter just to keep the newest [limit].
-                append(" WHERE r.id IN (SELECT r.id FROM raw_memories r $ORDER_JOINS $whereSql $STREAM_ORDER LIMIT $limit)")
-            }
-            append(" $STREAM_ORDER")
-        }
-        val list = mutableListOf<MemoryRecord>()
-        dbHelper.readableDatabase.rawQuery(sql, args.toTypedArray().ifEmpty { null }).use { c ->
-            while (c.moveToNext()) list += readRecord(c)
-        }
-        return list
-    }
-
-    /**
-     * SQL that keeps every row [filter] could match (a superset), so a filtered Vault reads only candidates instead
-     * of the whole archive; [VaultFilter.matches] still decides, which keeps "keep as plain note" and the kind
-     * fallbacks of [MediaType.effective] in one place.
-     */
-    private fun filterCandidates(filter: VaultFilter): String = when (filter) {
-        // Only notes can end up without a type (see MediaType.resolve).
-        VaultFilter.NOTES -> "r.kind = '${MemoryKind.FACT.name}'"
-        VaultFilter.PHOTOS -> typeCandidates(MediaType.PHOTO)
-        VaultFilter.SCREENSHOTS -> typeCandidates(MediaType.SCREENSHOT)
-        VaultFilter.RECEIPTS -> typeCandidates(MediaType.RECEIPT)
-        VaultFilter.TICKETS -> typeCandidates(MediaType.TICKET)
-        VaultFilter.RECIPES -> typeCandidates(MediaType.RECIPE)
-        VaultFilter.DOCUMENTS -> typeCandidates(MediaType.DOCUMENT)
-    }
-
-    /** Rows whose effective type can be [type]: the user's pick, the detected type, or a kind that defaults to it. */
-    private fun typeCandidates(type: MediaType): String {
-        val defaultKinds = MemoryKind.entries.filter { MediaType.resolve(it, null) == type }
-        val byKind = if (defaultKinds.isEmpty()) "" else
-            " OR r.kind IN (${defaultKinds.joinToString(",") { "'${it.name}'" }})"
-        return "(ut.media_type = '${type.name}' OR d.media_type = '${type.name}'$byKind)"
-    }
-
-    /** `NONE` = "not an event"; `EVENT` with a token = the user's date; anything unreadable = no overlay. */
-    private fun readUserEvent(status: String?, token: String?): UserEvent? = when (status) {
-        USER_EVENT_NONE -> UserEvent(null)
-        USER_EVENT_SET -> token?.let { EventDate.parse(it) }?.let { UserEvent(it) }
-        else -> null
-    }
-
-    private fun readRecord(c: Cursor): MemoryRecord {
-        val id = c.getLong(0)
-        val kind = runCatching { MemoryKind.valueOf(c.getString(1)) }.getOrDefault(MemoryKind.FACT)
-        // ADR 0022: a day the user picked replaces the saved day everywhere; the saved one stays in originalDate.
-        val redated = !c.isNull(38)
-        val raw = RawMemory(
-            id = id,
-            code = EuropeanFormat.formatMemoryCode(id),
-            kind = kind,
-            rawText = c.getString(2),
-            mediaRelPath = c.getString(3),
-            capturedAtIso = c.getString(4),
-            capturedDate = if (redated) c.getString(38) else c.getString(5),
-            capturedTime = if (redated) c.getString(39) else c.getString(6),
-            originalDate = if (redated) c.getString(5) else null,
-            originalTime = if (redated) c.getString(6) else null,
-            mediaModifiedIso = c.getString(40),
-            userEvent = readUserEvent(c.getString(44), c.getString(45)),
-            exifLocation = c.getString(7),
-            editedText = c.getString(22),
-            editedAtIso = c.getString(23),
-            mediaName = c.getString(25),
-            userMediaType = MediaType.fromName(c.getString(28)),
-            userKeepsNote = c.getString(28) == MediaType.USER_TYPE_NOTE
-        )
-        val location = if (c.isNull(29) || c.isNull(30)) {
-            null
-        } else {
-            MemoryLocation(
-                latitude = c.getDouble(29),
-                longitude = c.getDouble(30),
-                accuracyMeters = if (c.isNull(31)) null else c.getDouble(31),
-                source = LocationSource.fromName(c.getString(32)) ?: LocationSource.EXIF
-            )
-        }
-        val place = if (c.isNull(33)) {
-            null
-        } else {
-            MemoryPlace(
-                offlineLabel = c.getString(34),
-                geocoderLabel = c.getString(35),
-                knownPlaceId = if (c.isNull(36)) null else c.getLong(36),
-                knownPlaceName = c.getString(37)
-            )
-        }
-        val tags = parseTagsJson(c.getString(13))
-        val status = runCatching { EnrichmentStatus.valueOf(c.getString(16)) }.getOrDefault(EnrichmentStatus.PENDING)
-        val derived = DerivedEnrichment(
-            memoryId = id,
-            spaceId = c.getLong(8),
-            isSpaceUserLocked = c.getInt(9) != 0,
-            ocrText = c.getString(10),
-            // Rows written before the caption-paraphrase check can hold a reworded copy of the caption.
-            summary = c.getString(11)?.let { if (status == EnrichmentStatus.LLM_INDEXED) AiSummaryText.collapse(it) else it },
-            structuredFacts = c.getString(12),
-            tags = tags,
-            pipelineVersion = c.getInt(14),
-            modelId = c.getString(15),
-            status = status,
-            mediaType = MediaType.fromName(c.getString(24)),
-            mediaSha256 = c.getString(26),
-            eventDates = parseTagsJson(c.getString(27)).mapNotNull { EventDate.parse(it) },
-            failure = EnrichmentStage.fromName(c.getString(41))?.let { stage ->
-                EnrichmentFailure(stage = stage, reason = c.getString(42).orEmpty(), failedAtIso = c.getString(43).orEmpty())
-            }
-        )
-        val space = Space(
-            id = c.getLong(17),
-            code = c.getString(18),
-            name = c.getString(19),
-            description = c.getString(20),
-            colorHex = c.getLong(21)
-        )
-        return MemoryRecord(raw = raw, derived = derived, space = space, location = location, place = place)
-    }
-
-    private fun parseTagsJson(json: String?): List<String> {
-        if (json.isNullOrBlank()) return emptyList()
-        return runCatching {
-            val arr = JSONArray(json)
-            List(arr.length()) { idx -> arr.getString(idx) }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun upsertFtsRow(
-        db: SQLiteDatabase,
-        memoryId: Long,
-        rawText: String,
-        ocrText: String,
-        summary: String,
-        structuredFacts: String,
-        tags: String,
-        exifLocation: String
-    ) {
-        // docid = memory_id (schema v7): a docid lookup, not a scan of the whole full-text table.
-        db.delete(KistDatabaseHelper.FTS_TABLE, "docid = ?", arrayOf(memoryId.toString()))
-        db.insertOrThrow(KistDatabaseHelper.FTS_TABLE, null, ContentValues().apply {
-            put("docid", memoryId)
-            put("memory_id", memoryId)
-            put("raw_text", rawText)
-            put("ocr_text", ocrText)
-            put("summary", summary)
-            put("structured_facts", structuredFacts)
-            put("tags", tags)
-            put("exif_location", exifLocation)
-        })
-    }
-
-
-    /**
-     * FTS `raw_text`: the effective text plus the original file name, so `factuur coolblue` finds the PDF. Markdown
-     * symbols are dropped first ([MemoryMarkdown.toPlainText]) so `**` or `#` never reach the index.
-     */
-    private fun ftsRawText(raw: RawMemory): String =
-        listOfNotNull(MemoryMarkdown.toPlainText(raw.text), raw.mediaName).joinToString(" ")
-
     /** Photo captions lead; the LLM summary follows when it adds information beyond the caption. */
     private fun aiSummary(llm: MemoryLlmEnrichment): String? = AiSummaryText.join(llm.caption, llm.summary)
 
@@ -1877,63 +1399,7 @@ class KistRepository(
 
     companion object {
         private const val MODEL_ID_SEPARATOR = " + "
-        private val IMAGE_KINDS = setOf(MemoryKind.IMAGE, MemoryKind.PHOTO, MemoryKind.RECEIPT)
-        private val IMAGE_KINDS_SQL = IMAGE_KINDS.joinToString(",") { "'${it.name}'" }
-        private const val MIN_VECTOR_SIMILARITY = 0.05f
-        private const val QUERY_VECTOR_CACHE_SIZE = 16
+        private val IMAGE_KINDS = VectorStore.IMAGE_KINDS
         private const val OCR_MODEL_PREFIX = "paddleocr"
-        private const val MAX_FAILURE_REASON = 160
-
-        /**
-         * [FtsRanker] weight per `memory_fts` column: memory_id (not indexed), raw_text, ocr_text, summary,
-         * structured_facts, tags, exif_location. What the user wrote counts most; long OCR text least.
-         */
-        private val FTS_COLUMN_WEIGHTS = doubleArrayOf(0.0, 2.0, 0.8, 1.0, 1.0, 1.5, 1.0)
-        /** The day a memory shows: the user's pick (ADR 0022), otherwise the day it was saved. */
-        private const val USER_EVENT_NONE = "NONE"
-        private const val USER_EVENT_SET = "EVENT"
-        private const val EFFECTIVE_DATE = "COALESCE(ud.captured_date, r.captured_date)"
-        private const val EFFECTIVE_TIME = "COALESCE(ud.captured_time, r.captured_time)"
-
-        /** Stream / Vault order; [streamPositionOf] counts with the same order. */
-        private const val STREAM_ORDER = "ORDER BY $EFFECTIVE_DATE DESC, $EFFECTIVE_TIME DESC, r.id DESC"
-
-        /** Every table a [queryOrderedRecords] filter or the order may name, without the wide columns. */
-        private val ORDER_JOINS = """
-            JOIN derived_enrichments d ON d.memory_id = r.id
-            JOIN spaces s ON s.id = d.space_id
-            LEFT JOIN memory_locations loc ON loc.memory_id = r.id
-            LEFT JOIN memory_places p ON p.memory_id = r.id
-            LEFT JOIN memory_user_types ut ON ut.memory_id = r.id
-            LEFT JOIN memory_user_dates ud ON ud.memory_id = r.id
-        """.trimIndent().replace('\n', ' ')
-
-        private val BASE_RECORD_SELECT = """
-            SELECT
-                r.id, r.kind, r.raw_text, r.media_rel_path,
-                r.captured_at_iso, r.captured_date, r.captured_time, r.exif_location,
-                d.space_id, d.space_user_locked, d.ocr_text, d.summary, d.structured_facts,
-                d.tags_json, d.pipeline_version, d.model_id, d.status,
-                s.id, s.code, s.name, s.description, s.color_hex,
-                e.edited_text, e.edited_at_iso,
-                d.media_type, r.media_name,
-                d.media_sha256, d.event_dates, ut.media_type,
-                loc.latitude, loc.longitude, loc.accuracy_m, loc.source,
-                p.memory_id, p.offline_label, p.geocoder_label, p.known_place_id, kp.name,
-                ud.captured_date, ud.captured_time, r.media_modified_iso,
-                f.stage, f.reason, f.failed_at_iso,
-                ue.status, ue.event_token
-            FROM raw_memories r
-            JOIN derived_enrichments d ON d.memory_id = r.id
-            JOIN spaces s ON s.id = d.space_id
-            LEFT JOIN memory_user_edits e ON e.memory_id = r.id
-            LEFT JOIN memory_user_types ut ON ut.memory_id = r.id
-            LEFT JOIN memory_locations loc ON loc.memory_id = r.id
-            LEFT JOIN memory_places p ON p.memory_id = r.id
-            LEFT JOIN known_places kp ON kp.id = p.known_place_id
-            LEFT JOIN memory_user_dates ud ON ud.memory_id = r.id
-            LEFT JOIN enrichment_failures f ON f.memory_id = r.id
-            LEFT JOIN memory_user_events ue ON ue.memory_id = r.id
-        """.trimIndent()
     }
 }

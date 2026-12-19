@@ -13,6 +13,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.LocalTime
 
 class GroundedSynthesisTest {
 
@@ -207,5 +208,14 @@ class GroundedSynthesisTest {
 
         assertEquals("You had dinner with Marleen at Da Michele [MEM·012].", result.answer)
         assertTrue(GroundedPromptBuilder.buildPrompt("q", today, listOf(rec)).contains(GroundedPromptBuilder.NAME_RULE))
+    }
+
+    @Test
+    fun `today line spells out the weekday and adds the local time when given`() {
+        assertEquals("Today: 2026-12-16 (Wednesday)", GroundedPromptBuilder.todayLine(today))
+        assertEquals("Today: 2026-12-19 (Saturday), 08:05", GroundedPromptBuilder.todayLine(LocalDate.of(2026, 12, 19), LocalTime.of(8, 5, 42)))
+
+        val prompt = GroundedPromptBuilder.buildPrompt("q", today, emptyList(), now = LocalTime.of(20, 20))
+        assertTrue(prompt.lines().contains("Today: 2026-12-16 (Wednesday), 20:20"))
     }
 }

@@ -465,3 +465,69 @@ private fun appLabel(sourceAppId: String, currentAppId: String): String {
     val name = if (sourceAppId.endsWith(".debug")) "KIST DEV" else if (sourceAppId.startsWith("io.github.tebben.kist")) "KIST" else sourceAppId
     return if (sourceAppId == currentAppId) "$name (THIS APP)" else name
 }
+
+/**
+ * Local Engine **Plain export** card (ADR 0024): every memory as a Markdown file with its photo or file next to it,
+ * in a new folder inside one the user picks. Unlike [BackupCard] it is not encrypted and cannot be restored; it is
+ * the way out of Kist into any notes app.
+ */
+@Composable
+fun PlainExportCard(
+    lastExport: LastPlainExportInfo?,
+    busy: Boolean,
+    onExport: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKistColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.card)
+            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("PLAIN EXPORT", style = MaterialTheme.typography.labelSmall, color = colors.ink, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = if (lastExport == null) "NOT EXPORTED YET" else "LAST ${lastExport.atIso.toStamp()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted,
+                    fontWeight = FontWeight.Bold
+                )
+                Led(color = if (lastExport != null) colors.ledGreen else colors.border, blinking = busy)
+            }
+        }
+        Text(
+            text = "Every memory as a Markdown file with its date, space, type, place and tags, and its photo or file " +
+                "next to it. Opens in any notes app or text editor. Kist cannot read it back; use the backup for that.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.muted
+        )
+        KeyCap(
+            color = colors.signal,
+            armed = false,
+            enabled = !busy,
+            onClick = onExport,
+            modifier = Modifier.fillMaxWidth().height(42.dp)
+        ) { ink ->
+            Text("↓ export to folder", style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
+        }
+        if (lastExport != null) {
+            HorizontalDivider(thickness = 1.dp, color = colors.border)
+            Text(
+                text = "${lastExport.memoryCount} MEMORIES · ${lastExport.mediaCount} FILES · " +
+                    EuropeanFormat.formatBytes(lastExport.bytes),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted
+            )
+        }
+        FieldNote("Not encrypted: anyone with the folder can read it.")
+    }
+}

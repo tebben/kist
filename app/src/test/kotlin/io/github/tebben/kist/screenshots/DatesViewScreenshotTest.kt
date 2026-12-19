@@ -56,10 +56,13 @@ open class DatesViewScreenshotTest {
             composeRule.onNodeWithText("DATES").performClick()
             shot("02_dates")
             composeRule.onNodeWithText("Dentist check-up", substring = true).performClick()
+            // NOT AN EVENT and UNDO sit on the first line of the open EVENT picker.
+            composeRule.onNodeWithText("EVENT").performScrollTo().performClick()
             composeRule.onNodeWithText("NOT AN EVENT").performScrollTo()
             shot("03_inspector_event")
             composeRule.onNodeWithText("NOT AN EVENT").performClick()
             shot("04_inspector_not_an_event")
+            composeRule.onNodeWithText("EVENT").performClick()
             composeRule.onNodeWithText("UNDO").performClick()
             composeRule.onNodeWithText("EVENT").performClick()
             composeRule.onNodeWithText("TIME").performScrollTo()

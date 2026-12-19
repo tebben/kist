@@ -14,33 +14,47 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Pure-JVM lifecycle coordinator enforcing Pixel 8 Pro RAM discipline:
  * - Mutual exclusion across [ModelMemoryTier.HEAVY] models (Gemma 4 `E2B` vs `E4B`)
  * - Warm retention for lightweight [ModelMemoryTier.WARM] weights (EmbeddingGemma, PaddleOCR) alongside a heavy VLM
- * - Automatic idle eviction of heavy models after [heavyIdleTimeoutMs]
+ * - Automatic idle eviction after [idleTimeoutMs] per tier (heavy only by default; the app passes the user's
+ *   **Unload after idle** choice for every tier). A model inside an inference ([ModelUseTracker]) or held by
+ *   [evictionHold] (the ingest queue is working) is never evicted; the check runs again a little later.
  * - Explicit memory-pressure trim handling (`BACKGROUND` / `MODERATE` / `CRITICAL`)
+ * - Load cost readout ([loadStats]): duration and the app's RAM before and after each load via [memoryProbe]
  */
 class DefaultModelLifecycleManager(
     private val catalog: List<LocalModelInfo> = ModelCatalog.defaultModels,
     private val storage: ModelStorageBackend,
     private val runtimes: Map<String, ManagedModelRuntime>,
     private val scope: CoroutineScope,
-    private val heavyIdleTimeoutMs: Long = DEFAULT_HEAVY_IDLE_TIMEOUT_MS,
+    heavyIdleTimeoutMs: Long = DEFAULT_HEAVY_IDLE_TIMEOUT_MS,
+    /** Idle time before a loaded model of this tier is unloaded; `0` or less keeps it until memory pressure. */
+    private val idleTimeoutMs: (ModelMemoryTier) -> Long = { tier ->
+        if (tier == ModelMemoryTier.HEAVY) heavyIdleTimeoutMs else 0L
+    },
+    /** True while background ingest still has work; idle eviction waits until it is false. */
+    private val evictionHold: () -> Boolean = { false },
+    /** The app's current RAM use in bytes, or `null`; read just before and after each load. */
+    private val memoryProbe: () -> Long? = { null },
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val delayFn: suspend (Long) -> Unit = { delay(it) },
     initialSelectedByRole: Map<ModelRole, String> = emptyMap()
-) : ModelLifecycleManager {
+) : ModelLifecycleManager, ModelUseTracker {
 
     private val catalogById = catalog.associateBy { it.id }
     private val stateMutex = Mutex()
     private val loadedIds = linkedSetOf<String>()
-    private val lastUsedMs = mutableMapOf<String, Long>()
+    private val lastUsedMs = ConcurrentHashMap<String, Long>()
+    private val inUseCounts = ConcurrentHashMap<String, Int>()
     private val idleJobs = mutableMapOf<String, Job>()
     private val transferProgressById = mutableMapOf<String, ModelTransferProgress>()
     private val errorById = mutableMapOf<String, String>()
@@ -48,6 +62,11 @@ class DefaultModelLifecycleManager(
 
     private val _models = MutableStateFlow(buildSnapshotLocked())
     override val models: StateFlow<List<LocalModelInfo>> = _models.asStateFlow()
+
+    private val _loadStats = MutableStateFlow<Map<String, ModelLoadStats>>(emptyMap())
+
+    /** Per-model load cost and idle-unload history since the app started; keyed by model id. */
+    val loadStats: StateFlow<Map<String, ModelLoadStats>> = _loadStats.asStateFlow()
 
     override suspend fun listModels(): List<LocalModelInfo> = models.value
 
@@ -76,7 +95,10 @@ class DefaultModelLifecycleManager(
             unloadLocked(conflictId)
         }
 
+        val ramBefore = probeMemory()
+        val loadStartedMs = clockMs()
         val ok = runCatching { runtime.load(dirPath) }.getOrDefault(false)
+        val loadedAt = clockMs()
         if (!ok) {
             errorById[modelId] = "Failed to load ${spec.displayName} runtime."
             _models.value = buildSnapshotLocked()
@@ -85,13 +107,41 @@ class DefaultModelLifecycleManager(
 
         loadedIds += modelId
         selectedByRole[spec.role] = modelId
-        lastUsedMs[modelId] = clockMs()
+        lastUsedMs[modelId] = loadedAt
         errorById.remove(modelId)
-        if (spec.memoryTier == ModelMemoryTier.HEAVY && heavyIdleTimeoutMs > 0L) {
-            scheduleIdleEvictionLocked(modelId)
+        val ramAfter = probeMemory()
+        updateStats(modelId) {
+            it.copy(
+                loadCount = it.loadCount + 1,
+                lastLoadDurationMs = loadedAt - loadStartedMs,
+                lastLoadRamDeltaBytes = if (ramBefore != null && ramAfter != null) ramAfter - ramBefore else null,
+                ramAfterLastLoadBytes = ramAfter,
+                loadedAtMs = loadedAt,
+                lastUsedAtMs = loadedAt
+            )
         }
+        scheduleIdleEvictionLocked(modelId)
         _models.value = buildSnapshotLocked()
         true
+    }
+
+    override fun beginUse(modelId: String) {
+        inUseCounts.merge(modelId, 1, Int::plus)
+        markUsed(modelId)
+    }
+
+    override fun endUse(modelId: String) {
+        inUseCounts.computeIfPresent(modelId) { _, count -> (count - 1).takeIf { it > 0 } }
+        markUsed(modelId)
+    }
+
+    /** Re-reads [idleTimeoutMs] for every loaded model, e.g. after the user changed **Unload after idle**. */
+    suspend fun rescheduleIdleEviction() {
+        stateMutex.withLock {
+            for (id in loadedIds.toList()) {
+                scheduleIdleEvictionLocked(id)
+            }
+        }
     }
 
     override suspend fun selectModelForRole(modelId: String): Boolean {
@@ -153,6 +203,7 @@ class DefaultModelLifecycleManager(
                 lastUsedMs[modelId] = clockMs()
             }
         }
+        updateStats(modelId) { it.copy(lastUsedAtMs = clockMs()) }
     }
 
     override suspend fun refreshCatalog() {
@@ -226,40 +277,64 @@ class DefaultModelLifecycleManager(
 
     private suspend fun unloadLocked(modelId: String) {
         idleJobs.remove(modelId)?.cancel()
+        releaseLocked(modelId)
+    }
+
+    /** Unloads without touching [idleJobs]; the idle job itself calls this so it does not cancel its own unload. */
+    private suspend fun releaseLocked(modelId: String) {
         lastUsedMs.remove(modelId)
         loadedIds.remove(modelId)
         runCatching { runtimes[modelId]?.unload() }
+        updateStats(modelId) { it.copy(loadedAtMs = null) }
     }
 
     private fun scheduleIdleEvictionLocked(modelId: String) {
         idleJobs.remove(modelId)?.cancel()
+        val tier = catalogById[modelId]?.memoryTier ?: return
+        if (idleTimeoutMs(tier) <= 0L) return
         idleJobs[modelId] = scope.launch {
             while (currentCoroutineContext().isActive) {
-                val remaining = stateMutex.withLock {
-                    if (modelId !in loadedIds) {
-                        null
-                    } else {
-                        val usedAt = lastUsedMs[modelId]
-                        if (usedAt == null) null else heavyIdleTimeoutMs - (clockMs() - usedAt)
+                val wait = stateMutex.withLock {
+                    val timeout = idleTimeoutMs(tier)
+                    if (modelId !in loadedIds || timeout <= 0L) {
+                        idleJobs.remove(modelId)
+                        return@launch
                     }
-                } ?: return@launch
-
-                if (remaining <= 0L) {
-                    val didUnload = stateMutex.withLock {
-                        val usedAt = lastUsedMs[modelId] ?: return@withLock false
-                        if (modelId in loadedIds && (clockMs() - usedAt) >= heavyIdleTimeoutMs) {
-                            unloadLocked(modelId)
+                    val usedAt = lastUsedMs[modelId] ?: clockMs().also { lastUsedMs[modelId] = it }
+                    val remaining = timeout - (clockMs() - usedAt)
+                    when {
+                        remaining > 0L -> remaining
+                        isInUse(modelId) || runCatching(evictionHold).getOrDefault(false) ->
+                            minOf(timeout, HOLD_RECHECK_MS)
+                        else -> {
+                            idleJobs.remove(modelId)
+                            releaseLocked(modelId)
+                            updateStats(modelId) {
+                                it.copy(idleUnloadCount = it.idleUnloadCount + 1, lastIdleUnloadAtMs = clockMs())
+                            }
                             _models.value = buildSnapshotLocked()
-                            true
-                        } else {
-                            false
+                            return@launch
                         }
                     }
-                    if (didUnload) return@launch
-                } else {
-                    delayFn(remaining)
                 }
+                delayFn(wait)
             }
+        }
+    }
+
+    private fun isInUse(modelId: String): Boolean = (inUseCounts[modelId] ?: 0) > 0
+
+    private fun markUsed(modelId: String) {
+        val now = clockMs()
+        lastUsedMs.computeIfPresent(modelId) { _, _ -> now }
+        updateStats(modelId) { it.copy(lastUsedAtMs = now, inUse = isInUse(modelId)) }
+    }
+
+    private fun probeMemory(): Long? = runCatching(memoryProbe).getOrNull()
+
+    private inline fun updateStats(modelId: String, crossinline change: (ModelLoadStats) -> ModelLoadStats) {
+        _loadStats.update { current ->
+            current + (modelId to change(current[modelId] ?: ModelLoadStats(modelId)))
         }
     }
 
@@ -312,6 +387,9 @@ class DefaultModelLifecycleManager(
 
     companion object {
         const val DEFAULT_HEAVY_IDLE_TIMEOUT_MS = 120_000L
+
+        /** How soon a model that was due to unload but was busy or held gets checked again. */
+        const val HOLD_RECHECK_MS = 30_000L
 
         fun computeStatusPillLabel(models: List<LocalModelInfo>): String {
             if (models.any { it.status == ModelStatus.DOWNLOADING }) {

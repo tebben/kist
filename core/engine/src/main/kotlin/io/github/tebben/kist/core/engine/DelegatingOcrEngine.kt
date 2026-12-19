@@ -11,7 +11,9 @@ class DelegatingOcrEngine(
     private val primary: OcrEngine,
     private val fallback: OcrEngine,
     private val ensurePrimaryLoaded: suspend () -> Boolean,
-    private val onPrimaryUsed: suspend () -> Unit = {}
+    private val onPrimaryUsed: suspend () -> Unit = {},
+    /** Marks the primary busy for the length of each call so idle eviction waits for it. */
+    private val useTracker: ModelUseTracker = ModelUseTracker.NONE
 ) : OcrEngine {
 
     private val resolveMutex = Mutex()
@@ -27,7 +29,7 @@ class DelegatingOcrEngine(
         return if (active === primary) {
             try {
                 onPrimaryUsed()
-                val text = primary.recognizeText(imagePath)
+                val text = useTracker.inUse(primary.modelId) { primary.recognizeText(imagePath) }
                 onPrimaryUsed()
                 text
             } catch (_: IllegalStateException) {

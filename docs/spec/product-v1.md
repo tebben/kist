@@ -28,7 +28,7 @@ Give one primary user (Pixel 8 Pro) a zero-friction, 100% local pocket archive f
    - Renders the K.01 **Ask Instrument Transcript** (ADR 0011): query slips, reply panels with plain-text answers and a one-line footer (cited `MEM` codes that open as K.01 memory slots, model and time), `+ NEW` to reset the active conversation, and `+ SAVE` to save an answer as a memory.
 5. **K.01 Display Header & Local Engine Sheet (ADR 0012):**
    - Top **Display Header** (configurable `STRIP` or `PANEL`) shows a live activity ticker/level meter and engine LED; tapping opens the full-height **Local Engine** sheet.
-   - **Local Engine** manages the model catalog (`Gemma 4 E2B`, `Gemma 4 E4B`, `EmbeddingGemma 2`, `PaddleOCR Mobile`), vault storage stats, **Update search vectors**, **Re-index vault**, **Enrichment Queue**, **Summary language**, **Places**, **App lock**, and local encrypted **Backup** (`.kistbackup` export/restore, ADR 0014).
+   - **Local Engine** manages the model catalog (`Gemma 4 E2B`, `Gemma 4 E4B`, `EmbeddingGemma 2`, `PaddleOCR Mobile`), vault storage stats, **Update search vectors**, **Re-index vault**, **Enrichment Queue**, **Summary language**, **Places**, **App lock**, and local encrypted **Backup** (`.kistbackup` export/restore, ADR 0014) plus a plain **Markdown + media export** to a picked folder (ADR 0024).
 
 ---
 
