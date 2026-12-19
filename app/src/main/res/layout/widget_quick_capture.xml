@@ -105,7 +105,7 @@
                     android:text="MEM·NEW"
                     android:textColor="@color/widget_display_label"
                     android:textSize="9sp"
-                    tools:ignore="HardcodedText" />
+                    tools:ignore="HardcodedText,SmallSp" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -118,7 +118,7 @@
                     android:textColor="@color/widget_signal"
                     android:textSize="9sp"
                     android:textStyle="bold"
-                    tools:ignore="HardcodedText" />
+                    tools:ignore="HardcodedText,SmallSp" />
             </LinearLayout>
 
             <TextView
@@ -126,6 +126,7 @@
                 android:layout_height="0dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
+                tools:ignore="NestedWeights"
                 android:fontFamily="@font/geist_sans"
                 android:gravity="center_vertical"
                 android:importantForAccessibility="no"
