@@ -15,7 +15,9 @@ class DelegatingLlmEngine(
     private val fallback: LlmEngine,
     private val selectedPrimaryId: () -> String?,
     private val ensurePrimaryLoaded: suspend (modelId: String) -> Boolean,
-    private val onPrimaryUsed: suspend (modelId: String) -> Unit = {}
+    private val onPrimaryUsed: suspend (modelId: String) -> Unit = {},
+    /** Marks the primary busy for the length of each call so idle eviction waits for it. */
+    private val useTracker: ModelUseTracker = ModelUseTracker.NONE
 ) : LlmEngine {
 
     private val resolveMutex = Mutex()
@@ -87,7 +89,7 @@ class DelegatingLlmEngine(
         val engine = readyPrimary() ?: resolveMutex.withLock {
             readyPrimary() ?: loadSelectedPrimary()
         }
-        return engine?.let { TrackedLlmEngine(it, onPrimaryUsed) }
+        return engine?.let { TrackedLlmEngine(it, onPrimaryUsed, useTracker) }
     }
 
     private suspend fun loadSelectedPrimary(): LlmEngine? {
@@ -101,10 +103,11 @@ class DelegatingLlmEngine(
         return primaries[id]?.takeIf { it.isReady }
     }
 
-    /** Touches the lifecycle idle timer before and after each inference on [delegate]. */
+    /** Touches the lifecycle idle timer before and after each inference on [delegate] and marks it busy meanwhile. */
     private class TrackedLlmEngine(
         private val delegate: LlmEngine,
-        private val onUsed: suspend (String) -> Unit
+        private val onUsed: suspend (String) -> Unit,
+        private val tracker: ModelUseTracker
     ) : LlmEngine {
         override val modelId: String get() = delegate.modelId
         override val isReady: Boolean get() = delegate.isReady
@@ -122,7 +125,7 @@ class DelegatingLlmEngine(
 
         private suspend fun <T> tracked(block: suspend () -> T): T {
             onUsed(delegate.modelId)
-            val result = block()
+            val result = tracker.inUse(delegate.modelId) { block() }
             onUsed(delegate.modelId)
             return result
         }
