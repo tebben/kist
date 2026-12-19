@@ -112,6 +112,8 @@ fun LocalEngineSheet(
     onSelectSummaryLanguage: (SummaryLanguage) -> Unit = {},
     /** Encrypted backup (ADR 0014), drawn by the caller, which owns the file pickers and dialogs. */
     backupSection: (@Composable () -> Unit)? = null,
+    /** Local reminders for memory events, drawn by the caller with the [number] it is given; after Backup. */
+    remindersSection: (@Composable (number: String) -> Unit)? = null,
     /** ADR 0016: embed-only pass for vectors the search model is missing; `null` progress when idle. */
     vectorUpdateProgress: Pair<Int, Int>? = null,
     onUpdateSearchVectors: () -> Unit = {}
@@ -329,8 +331,11 @@ fun LocalEngineSheet(
                     // 10 BACKUP (roadmap 4.2): drawn by the caller, after Places.
                     backupSection?.invoke()
 
+                    val beforeReminders = 8 + listOfNotNull(securitySection, placesSection, backupSection).size
+                    remindersSection?.invoke("%02d".format(beforeReminders))
+
                     EngineSection(
-                        number = "%02d".format(8 + listOfNotNull(securitySection, placesSection, backupSection).size),
+                        number = "%02d".format(beforeReminders + if (remindersSection != null) 1 else 0),
                         title = "ARCHIVE INDEX",
                         led = if (isReindexing) colors.signal else colors.ledGreen,
                         value = if (isReindexing) "RE-INDEXING" else "${stats.memoryCount} MEM · V${stats.pipelineVersion}",

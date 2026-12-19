@@ -40,6 +40,10 @@ import io.github.tebben.kist.lock.LockScreen
 import io.github.tebben.kist.lock.LockTimeout
 import io.github.tebben.kist.core.engine.backup.BackupManifest
 import io.github.tebben.kist.ui.engine.AppLockCard
+import io.github.tebben.kist.ui.engine.RemindersCard
+import io.github.tebben.kist.ui.engine.RemindersUiState
+import io.github.tebben.kist.core.engine.PlannedReminder
+import io.github.tebben.kist.core.engine.ReminderTiming
 import io.github.tebben.kist.ui.engine.BackupCard
 import io.github.tebben.kist.ui.engine.BackupUiState
 import io.github.tebben.kist.ui.engine.BackupWorkingDialog
@@ -191,6 +195,45 @@ open class ComponentScreenshotTest {
             repo.captureQuickMemory("Kees's birthday is 2027-03-04, likes single malt", scheduleAsyncEnrichment = false)
         }
         ActivityScenario.launch(MainActivity::class.java).use { shot("12_stream_processing") }
+    }
+
+    @Test
+    fun remindersSettings() = render("21_reminders_card") {
+        val colors = LocalKistColors.current
+        fun reminder(id: Long, at: String, title: String) =
+            PlannedReminder(id, java.time.LocalDateTime.parse(at), title, "")
+        Column(
+            modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            RemindersCard(
+                state = RemindersUiState(
+                    enabled = true,
+                    upcoming = listOf(
+                        reminder(1, "2026-12-17T19:00", "Concert Froukje, Paard Den Haag"),
+                        reminder(2, "2026-12-19T08:00", "Verjaardag oma"),
+                        reminder(3, "2026-12-27T08:00", "Energierekening Vattenfall € 112,40")
+                    ),
+                    mutedCount = 2
+                ),
+                onSetEnabled = {}, onSetTiming = {}, onOpenNotificationSettings = {}, onAllowExactTiming = {}, onUnmuteAll = {}
+            )
+            RemindersCard(
+                state = RemindersUiState(enabled = true, timing = ReminderTiming.EVENING_AND_DAY, canNotify = false, exactTiming = false),
+                onSetEnabled = {}, onSetTiming = {}, onOpenNotificationSettings = {}, onAllowExactTiming = {}, onUnmuteAll = {}
+            )
+        }
+    }
+
+    @Test
+    fun remindersOff() = render("22_reminders_card_off") {
+        val colors = LocalKistColors.current
+        Column(modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad)) {
+            RemindersCard(
+                state = RemindersUiState(),
+                onSetEnabled = {}, onSetTiming = {}, onOpenNotificationSettings = {}, onAllowExactTiming = {}, onUnmuteAll = {}
+            )
+        }
     }
 
     @Test

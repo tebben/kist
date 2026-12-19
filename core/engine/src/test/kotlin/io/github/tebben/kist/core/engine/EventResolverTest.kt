@@ -123,4 +123,15 @@ class EventResolverTest {
     fun `italian month abbreviations without a year are ignored`() {
         assertNull(resolve("Bestel 2 set handdoeken voor de vakantie"))
     }
+
+    @Test
+    fun `over N dagen and in N weeks count from the save day`() {
+        // Saved Thursday 17 Dec.
+        assertEquals(LocalDate.of(2026, 12, 20), resolve("over 3 dagen tandarts")!!.start.date)
+        assertEquals(LocalDate.of(2026, 12, 31), resolve("Over twee weken vergadering 10:00")!!.start.date)
+        assertEquals(LocalTime.of(10, 0), resolve("Over twee weken vergadering 10:00")!!.start.time)
+        assertEquals(LocalDate.of(2026, 12, 22), resolve("dinner with Sam in 5 days")!!.start.date)
+        assertEquals(LocalDate.of(2026, 12, 24), resolve("in a week: pick up the bike")!!.start.date)
+        assertNull(resolve("over 90 dagen is de garantie voorbij"))
+    }
 }
