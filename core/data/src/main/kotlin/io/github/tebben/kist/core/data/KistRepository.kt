@@ -1435,8 +1435,8 @@ class KistRepository(
     }
 
     /**
-     * Stream / Vault listing: newest first, or hybrid-ranked for a [query]; narrowed by [filter]. The
-     * [VaultFilter.UPCOMING] filter sorts by the soonest mentioned date instead.
+     * Stream / Vault listing: newest first, or hybrid-ranked for a [query]; narrowed by [filter]. Upcoming dates have
+     * their own Vault view (DATES, see `EventAgenda`).
      */
     suspend fun listMemories(
         query: String = "",
@@ -1484,18 +1484,12 @@ class KistRepository(
         VaultSearchResult(
             records = applyVaultFilter(records, filter, today),
             ranks = ranks,
-            // UPCOMING re-sorts by date, so rank numbers would no longer read top-down.
-            rankedByRelevance = filter != VaultFilter.UPCOMING && ranks.isNotEmpty()
+            rankedByRelevance = ranks.isNotEmpty()
         )
     }
 
     private fun applyVaultFilter(records: List<MemoryRecord>, filter: VaultFilter, today: LocalDate): List<MemoryRecord> {
-        val filtered = records.filter { filter.matches(it, today) }
-        return if (filter == VaultFilter.UPCOMING) {
-            filtered.sortedBy { EventDate.upcoming(it.derived.eventDates, today).first() }
-        } else {
-            filtered
-        }
+        return records.filter { filter.matches(it, today) }
     }
 
     private suspend fun rankedSearch(
@@ -1712,7 +1706,6 @@ class KistRepository(
         VaultFilter.TICKETS -> typeCandidates(MediaType.TICKET)
         VaultFilter.RECIPES -> typeCandidates(MediaType.RECIPE)
         VaultFilter.DOCUMENTS -> typeCandidates(MediaType.DOCUMENT)
-        VaultFilter.UPCOMING -> "(d.event_dates IS NOT NULL AND d.event_dates != '[]')"
     }
 
     /** Rows whose effective type can be [type]: the user's pick, the detected type, or a kind that defaults to it. */

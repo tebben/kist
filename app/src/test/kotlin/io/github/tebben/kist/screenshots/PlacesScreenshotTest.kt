@@ -90,7 +90,8 @@ class PlacesScreenshotTest {
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.onNodeWithContentDescription("Vault").performClick()
-            composeRule.onNodeWithContentDescription("Show map").performClick()
+            composeRule.onNodeWithContentDescription("View: list").performClick()
+            composeRule.onNodeWithText("MAP").performClick()
             repeat(6) {
                 Thread.sleep(250)
                 composeRule.mainClock.advanceTimeBy(500)

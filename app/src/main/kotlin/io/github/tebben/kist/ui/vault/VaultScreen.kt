@@ -126,10 +126,11 @@ fun VaultScreen(
     knownPlaces: List<KnownPlace> = emptyList(),
     selectedKnownPlaceId: Long? = null,
     onSelectKnownPlace: (Long?) -> Unit = {},
-    /** LIST or MAP (ADR 0017): the map shows the same filters and search by place. */
-    isMapView: Boolean = false,
-    onToggleMapView: (() -> Unit)? = null,
+    /** LIST, MAP (ADR 0017) or DATES: the map and the dates show the same filters and search. */
+    view: VaultView = VaultView.LIST,
+    onSelectView: ((VaultView) -> Unit)? = null,
     mapPane: (@Composable (Modifier) -> Unit)? = null,
+    datesPane: (@Composable (Modifier) -> Unit)? = null,
     /** Reports 0..1 scroll progress so the right aluminum tape rail playhead tracks Vault scrolling live. */
     onScrollProgressChange: (Float) -> Unit = {},
     /** True while debounce + hybrid FTS/Vector/Photo search is actively running. */
@@ -144,6 +145,7 @@ fun VaultScreen(
     var editingSpace by remember { mutableStateOf<Space?>(null) }
     // The dock shows two filter keys; the chips of one of them fold out above the keys while it is open.
     var openFilter by remember { mutableStateOf<DockFilter?>(null) }
+    val isMapView = view == VaultView.MAP
     val selectedSpace = spaces.firstOrNull { it.id == selectedSpaceId }
     val dismissKeyboard = rememberKeyboardDismiss()
     var isSearchFocused by remember { mutableStateOf(false) }
@@ -195,6 +197,8 @@ fun VaultScreen(
         }
         if (isMapView && mapPane != null) {
             mapPane(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(Op1TileCorner)))
+        } else if (view == VaultView.DATES && datesPane != null) {
+            datesPane(Modifier.weight(1f).fillMaxWidth().nestedScroll(scrollDismissConnection))
         } else LazyColumn(
             state = listState,
             modifier = Modifier
@@ -318,6 +322,29 @@ fun VaultScreen(
                 )
             }
 
+            if (openFilter == DockFilter.VIEW && onSelectView != null) Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Op1TileCorner))
+                    .background(palette.tileFlat)
+                    .op1TopCatchlight(isLightTile)
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VaultView.entries.forEach { option ->
+                    SpaceFilterChip(
+                        label = option.label,
+                        dotColor = null,
+                        selected = option == view,
+                        onClick = {
+                            haptics.tick()
+                            onSelectView(option)
+                            openFilter = null
+                        }
+                    )
+                }
+            }
+
             if (openFilter == DockFilter.TYPES) Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -379,8 +406,12 @@ fun VaultScreen(
                     onClick = { openFilter = if (openFilter == DockFilter.TYPES) null else DockFilter.TYPES },
                     modifier = Modifier.weight(1f)
                 )
-                if (onToggleMapView != null) {
-                    ListMapSwitch(isMapView = isMapView, onToggle = onToggleMapView)
+                if (onSelectView != null) {
+                    ViewKey(
+                        view = view,
+                        open = openFilter == DockFilter.VIEW,
+                        onClick = { openFilter = if (openFilter == DockFilter.VIEW) null else DockFilter.VIEW }
+                    )
                 }
             }
 
@@ -604,7 +635,7 @@ internal fun SearchModeKey(mode: SearchMode, onClick: () -> Unit) {
     }
 }
 
-private enum class DockFilter { SPACES, TYPES }
+private enum class DockFilter { SPACES, TYPES, VIEW }
 
 /**
  * Filter pill in the OP-1 Vault deck: folds its chips out above the aluminum bezel.
@@ -638,30 +669,6 @@ internal fun FilterKey(
             modifier = Modifier.weight(1f, fill = false)
         )
         Text(text = if (open) "▴" else "▾", style = MaterialTheme.typography.labelSmall, color = ink)
-    }
-}
-
-/** LIST / MAP neumorphic toggle tile inside the Vault deck. */
-@Composable
-private fun ListMapSwitch(isMapView: Boolean, onToggle: () -> Unit) {
-    val colors = LocalKistColors.current
-    Op1PillKey(
-        onClick = onToggle,
-        dotColor = colors.find,
-        dotBright = isMapView,
-        height = 40.dp,
-        pillHeight = 30.dp,
-        contentDescriptionText = if (isMapView) "Show list" else "Show map",
-        onHaptic = { it.toggle(!isMapView) },
-        modifier = Modifier.width(72.dp)
-    ) { ink ->
-        Text(
-            text = if (isMapView) "MAP" else "LIST",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-            fontWeight = FontWeight.Bold,
-            color = if (isMapView) colors.find else ink,
-            maxLines = 1
-        )
     }
 }
 

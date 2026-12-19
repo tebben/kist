@@ -567,6 +567,7 @@ private fun BoxScope.EventBlock(event: EventDate) {
     val colors = LocalKistColors.current
     val palette = op1Palette()
     val today = KistClock.today()
+    val openDay = LocalOpenEventDay.current
     val upcoming = !event.date.isBefore(today)
     val top = when {
         event.date == today -> "TODAY"
@@ -585,7 +586,14 @@ private fun BoxScope.EventBlock(event: EventDate) {
         val far = event.date.isAfter(today.plusMonths(11)) || event.date.year < today.year
         DataLabel(listOfNotNull(month, if (far) event.date.year.toString() else event.time?.toString()).joinToString(" "))
     }
+    if (openDay != null) {
+        // The calendar tile opens that day in the Vault DATES view; the rest of the slot still opens the memory.
+        Box(Modifier.matchParentSize().clickable(onClickLabel = "Show in dates") { openDay(event.date) })
+    }
 }
+
+/** Opens the Vault DATES view at a day; set by the app so a slot's calendar tile can jump there. */
+val LocalOpenEventDay = androidx.compose.runtime.staticCompositionLocalOf<((LocalDate) -> Unit)?> { null }
 
 /** Checklist note: the item count as the readout, or done/total once items are ticked. */
 @Composable
@@ -997,6 +1005,13 @@ private fun FileIndexCard(
             }
         }
     }
+}
+
+/** What a slot's body says for [record], whatever its type: the note, else the AI caption or the file's first lines. */
+internal fun slotBodyText(record: MemoryRecord): String = when (record.raw.kind) {
+    MemoryKind.FACT -> record.raw.text
+    MemoryKind.FILE -> fileCardText(record)
+    else -> imageCardText(record)
 }
 
 private fun fileCardText(record: MemoryRecord): String {

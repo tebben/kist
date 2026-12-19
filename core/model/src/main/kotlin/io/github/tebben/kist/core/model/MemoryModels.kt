@@ -316,10 +316,7 @@ enum class VaultFilter(val label: String) {
     RECEIPTS("RECEIPTS"),
     TICKETS("TICKETS"),
     RECIPES("RECIPES"),
-    DOCUMENTS("DOCUMENTS"),
-
-    /** Memories mentioning a date from today on, soonest first. */
-    UPCOMING("UPCOMING");
+    DOCUMENTS("DOCUMENTS");
 
     fun matches(record: MemoryRecord, today: java.time.LocalDate): Boolean = when (this) {
         NOTES -> record.mediaType == null
@@ -329,7 +326,6 @@ enum class VaultFilter(val label: String) {
         TICKETS -> record.mediaType == MediaType.TICKET
         RECIPES -> record.mediaType == MediaType.RECIPE
         DOCUMENTS -> record.mediaType == MediaType.DOCUMENT
-        UPCOMING -> EventDate.upcoming(record.derived.eventDates, today).isNotEmpty()
     }
 }
 

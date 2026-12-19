@@ -100,6 +100,12 @@ import io.github.tebben.kist.ui.components.op1MicroGrain
 import io.github.tebben.kist.ui.components.op1Palette
 import io.github.tebben.kist.ui.components.op1RecessedBezel
 import io.github.tebben.kist.core.model.EventDate
+import io.github.tebben.kist.core.engine.AgendaSection
+import io.github.tebben.kist.core.engine.EventAgenda
+import io.github.tebben.kist.core.engine.EventResolver
+import io.github.tebben.kist.ui.components.LocalOpenEventDay
+import io.github.tebben.kist.ui.vault.DatesPane
+import io.github.tebben.kist.ui.vault.VaultView
 import io.github.tebben.kist.ui.components.ComposerTouchZone
 import io.github.tebben.kist.ui.components.LocalAiPassState
 import io.github.tebben.kist.ui.components.LocalComposerTouchZone
@@ -131,6 +137,8 @@ import io.github.tebben.kist.widget.QuickCaptureRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 
 private const val CHANGE_REFRESH_GAP_MS = 300L
 private const val VAULT_SEARCH_DEBOUNCE_MS = 180L
@@ -150,11 +158,13 @@ enum class KistTab(val label: String) {
 private fun streamTicker(memories: List<MemoryRecord>): TickerLine {
     val today = KistClock.today()
     val next = memories
-        .flatMap { record -> EventDate.upcoming(record.derived.eventDates, today).map { it to record } }
+        .mapNotNull { record ->
+            EventResolver.resolve(record, today)?.takeIf { it.isUpcoming(today) }?.let { it.start to record }
+        }
         .minByOrNull { it.first }
     if (next != null) {
         val (date, record) = next
-        val days = java.time.temporal.ChronoUnit.DAYS.between(today, date.date)
+        val days = java.time.temporal.ChronoUnit.DAYS.between(today, date.date).coerceAtLeast(0)
         val whenLabel = when (days) {
             0L -> "today"
             1L -> "tomorrow"
@@ -270,8 +280,13 @@ fun KistApp(
     var locationAskMemoryId by remember { mutableStateOf<Long?>(null) }
     var locationPermissionMemoryId by remember { mutableStateOf<Long?>(null) }
     var vaultSearchMode by remember { mutableStateOf(SearchMode.MIX) }
-    // Vault LIST / MAP (ADR 0017). The map loads every match, not just the list's paged window.
-    var vaultMapView by rememberSaveable { mutableStateOf(false) }
+    // Vault LIST / MAP (ADR 0017) / DATES. The map and the dates load every match, not just the list's paged window.
+    var vaultView by rememberSaveable { mutableStateOf(VaultView.LIST) }
+    val vaultMapView = vaultView == VaultView.MAP
+    var vaultDates by remember { mutableStateOf<List<AgendaSection>>(emptyList()) }
+    val vaultDatesListState = rememberLazyListState()
+    var vaultDatesFocusDay by remember { mutableStateOf<LocalDate?>(null) }
+    var vaultDatesTodaySignal by remember { mutableIntStateOf(0) }
     var vaultMapData by remember { mutableStateOf(VaultMapData()) }
     var vaultMapFocusId by remember { mutableStateOf<Long?>(null) }
     var vaultUserLocation by remember {
@@ -377,6 +392,22 @@ fun KistApp(
         vaultMapData = VaultMapData(records = results.records, others = others, isSearching = searching)
     }
 
+    /** Events for the Vault DATES view: every match of the current filters and search, as agenda sections. */
+    suspend fun loadVaultDates() {
+        val results = container.repository.searchVault(
+            query = vaultSearchQuery,
+            spaceId = vaultSelectedSpaceId,
+            filter = vaultFilter,
+            limit = null,
+            mode = vaultSearchMode,
+            knownPlaceId = vaultKnownPlaceId
+        )
+        val today = KistClock.today()
+        vaultDates = withContext(Dispatchers.Default) {
+            EventAgenda.sections(EventAgenda.resolveAll(results.records, today), today)
+        }
+    }
+
     /** [includeVault] = false skips the Vault list, for the pending poll while it is off screen. */
     suspend fun refreshVaultData(includeVault: Boolean = true) {
         spaces = container.repository.listSpaces()
@@ -391,6 +422,7 @@ fun KistApp(
         if (includeVault) {
             loadVault()
             if (vaultMapView) loadVaultMap()
+            if (vaultView == VaultView.DATES) loadVaultDates()
         }
         vaultStats = container.repository.getVaultStats()
     }
@@ -476,6 +508,7 @@ fun KistApp(
             if (isNewSearch) vaultLimit = StreamPaging.PAGE_SIZE
             loadVault()
             if (vaultMapView) loadVaultMap()
+            if (vaultView == VaultView.DATES) loadVaultDates()
             if (isNewSearch) vaultSearchVersion++
             vaultLastSearchKey = searchKey
         } finally {
@@ -488,6 +521,10 @@ fun KistApp(
         if (vaultSearchVersion > 0 && !vaultMapView) {
             vaultListState.scrollToItem(0)
         }
+    }
+
+    LaunchedEffect(vaultView) {
+        if (vaultView == VaultView.DATES) loadVaultDates()
     }
 
     LaunchedEffect(vaultMapView) {
@@ -561,7 +598,11 @@ fun KistApp(
         if (tab == activeTab) {
             when (tab) {
                 KistTab.STREAM -> streamScrollToTopSignal++
-                KistTab.VAULT -> if (!vaultMapView) vaultScrollToTopSignal++
+                KistTab.VAULT -> when (vaultView) {
+                    VaultView.LIST -> vaultScrollToTopSignal++
+                    VaultView.DATES -> vaultDatesTodaySignal++
+                    VaultView.MAP -> Unit
+                }
                 KistTab.ASK -> Unit
             }
             return
@@ -577,13 +618,23 @@ fun KistApp(
         }
         activeTab = tab
     }
+    /** Vault DATES view at today, or at [day] (a Stream slot's calendar tile), with the current filters cleared. */
+    fun openDates(day: LocalDate?) {
+        vaultSearchQuery = ""
+        vaultFilter = null
+        vaultSelectedSpaceId = null
+        vaultKnownPlaceId = null
+        vaultView = VaultView.DATES
+        vaultDatesFocusDay = day ?: KistClock.today()
+        navigateToTab(KistTab.VAULT)
+    }
     BackHandler(enabled = activeTab != KistTab.STREAM) {
         if (composerTouchZone.isFocused) {
             composerTouchZone.isFocused = false
             dismissKeyboard()
         }
-        if (activeTab == KistTab.VAULT && vaultMapView) {
-            vaultMapView = false
+        if (activeTab == KistTab.VAULT && vaultView != VaultView.LIST) {
+            vaultView = VaultView.LIST
         } else {
             val prev = tabHistory.lastOrNull() ?: KistTab.STREAM
             tabHistory = if (tabHistory.isNotEmpty()) tabHistory.dropLast(1) else emptyList()
@@ -595,7 +646,8 @@ fun KistApp(
             memoryIds = aiInFlight,
             sweepRunning = isEnrichingNow || heavyQueueState == HeavyQueueState.RUNNING
         ),
-        LocalComposerTouchZone provides composerTouchZone
+        LocalComposerTouchZone provides composerTouchZone,
+        LocalOpenEventDay provides { day -> openDates(day) }
     ) {
         val palette = op1Palette()
         val density = LocalDensity.current
@@ -717,6 +769,11 @@ fun KistApp(
                     compact = headerStyle == HeaderStyle.STRIP,
                     onOpenEngine = { showEngineSheet = true },
                     onToggleStyle = toggleHeader,
+                    onTickerClick = if (activeTab == KistTab.STREAM && ticker.key == "NEXT") {
+                        { openDates(null) }
+                    } else {
+                        null
+                    },
                     scrollProgress = { if (activeTab == KistTab.STREAM) streamScrollProgress.value else 0f }
                 )
               Box(Modifier.weight(1f)) {
@@ -846,10 +903,22 @@ fun KistApp(
                         resolveMediaFile = container::mediaFileFor,
                         onScrollProgressChange = { vaultScrollProgress.value = it },
                         scrollToTopSignal = vaultScrollToTopSignal,
-                        isMapView = vaultMapView,
-                        onToggleMapView = {
-                            if (vaultMapView) vaultMapFocusId = null
-                            vaultMapView = !vaultMapView
+                        view = vaultView,
+                        onSelectView = { picked ->
+                            if (picked != VaultView.MAP) vaultMapFocusId = null
+                            vaultView = picked
+                        },
+                        datesPane = { paneModifier ->
+                            DatesPane(
+                                sections = vaultDates,
+                                isSearching = vaultSearchQuery.isNotBlank(),
+                                listState = vaultDatesListState,
+                                onSelectMemory = { inspectedMemory = it },
+                                modifier = paneModifier,
+                                focusDay = vaultDatesFocusDay,
+                                onFocusConsumed = { vaultDatesFocusDay = null },
+                                scrollToTodaySignal = vaultDatesTodaySignal
+                            )
                         },
                         mapPane = { paneModifier ->
                             val offline by container.offlineAreas.state.collectAsStateWithLifecycle()
@@ -864,7 +933,7 @@ fun KistApp(
                                 fitKey = "$vaultSearchQuery|$vaultSelectedSpaceId|$vaultFilter|$vaultSearchMode|$vaultKnownPlaceId",
                                 onOpenMemory = { inspectedMemory = it },
                                 onOpenMedia = ::openMedia,
-                                onShowList = { vaultMapView = false },
+                                onShowList = { vaultView = VaultView.LIST },
                                 resolveMediaFile = container::mediaFileFor,
                                 modifier = paneModifier,
                                 controller = vaultMapController,
@@ -1220,7 +1289,7 @@ fun KistApp(
                 vaultSelectedSpaceId = null
                 vaultKnownPlaceId = null
                 vaultMapFocusId = shown.raw.id
-                vaultMapView = true
+                vaultView = VaultView.MAP
                 navigateToTab(KistTab.VAULT)
             }
         )

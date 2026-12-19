@@ -140,9 +140,7 @@ class KistRepositoryPerfTest {
         for (filter in VaultFilter.entries) {
             val expected = all.filter { filter.matches(it, today) }.map { it.raw.id }
             val actual = repo.searchVault(filter = filter, today = today).records.map { it.raw.id }
-            // UPCOMING re-sorts by date; the rest keep the newest-first order.
-            if (filter == VaultFilter.UPCOMING) assertEquals(filter.name, expected.sorted(), actual.sorted())
-            else assertEquals(filter.name, expected, actual)
+            assertEquals(filter.name, expected, actual)
         }
         assertTrue(picked in repo.searchVault(filter = VaultFilter.RECEIPTS, today = today).records.map { it.raw.id })
         assertTrue(kept in repo.searchVault(filter = VaultFilter.NOTES, today = today).records.map { it.raw.id })
