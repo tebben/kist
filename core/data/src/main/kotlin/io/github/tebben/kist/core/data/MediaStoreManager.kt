@@ -5,13 +5,16 @@ import android.content.Context
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import android.provider.OpenableColumns
 import io.github.tebben.kist.core.model.MemoryKind
 import java.io.File
 import java.io.IOException
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
@@ -21,7 +24,9 @@ data class MediaAttachment(
     /** Vault file extension (`jpg`, `png`, `webp`, `pdf`, `txt`, `md`). */
     val extension: String,
     /** Original display name, e.g. `factuur-2026-1234.pdf`, when the provider exposes one. */
-    val displayName: String?
+    val displayName: String?,
+    /** The file's last-modified time as the sharing app reports it, local `YYYY-MM-DDTHH:mm:ss`, when known. */
+    val modifiedIso: String? = null
 )
 
 /** Manages immutable user media inside app-private `filesDir/media/`. */
@@ -51,8 +56,28 @@ class MediaStoreManager(
             mime == "text/plain" || nameExt == "txt" -> MemoryKind.FILE to "txt"
             else -> return null
         }
-        return MediaAttachment(kind, ext, name)
+        return MediaAttachment(kind, ext, name, queryLastModified(uri))
     }
+
+    /**
+     * Last-modified time of [uri] (ADR 0022), only used to suggest a date for the memory. Documents providers report
+     * `last_modified` in milliseconds, MediaStore `date_modified` in seconds; most share targets report neither.
+     */
+    private fun queryLastModified(uri: Uri): String? {
+        val millis = when (uri.scheme) {
+            "file" -> uri.path?.let { File(it).lastModified() }?.takeIf { it > 0 }
+            else -> queryLong(uri, DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                ?: queryLong(uri, MediaStore.MediaColumns.DATE_MODIFIED)?.let { it * 1000 }
+        } ?: return null
+        val time = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault())
+        return time.takeIf { it.year >= 1990 }?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)?.take(19)
+    }
+
+    private fun queryLong(uri: Uri, column: String): Long? = runCatching {
+        context.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).takeIf { it > 0 } else null
+        }
+    }.getOrNull()
 
     private fun queryDisplayName(uri: Uri): String? = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
