@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.vault
 
+import io.github.tebben.kist.ui.components.reelBucketFor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.CompositionLocalProvider
@@ -88,7 +89,6 @@ import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import java.io.File
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -718,21 +718,12 @@ private fun buildVaultSections(memories: List<MemoryRecord>, today: LocalDate): 
     val buckets = linkedMapOf<String, Bucket>()
     memories.forEach { rec ->
         val day = runCatching { LocalDate.parse(rec.raw.capturedDate) }.getOrNull()
-        val days = if (day != null) ChronoUnit.DAYS.between(day, today) else 999L
-        val (k, title, live) = when {
-            days == 0L -> Triple("today", "TODAY · ${rec.raw.capturedDate}", true)
-            days == 1L -> Triple("yesterday", "YESTERDAY · ${rec.raw.capturedDate}", false)
-            days in 2L..6L -> Triple("week", "THIS WEEK", false)
-            day != null -> {
-                val ym = rec.raw.capturedDate.take(7)
-                Triple("ym-$ym", "ARCHIVE · $ym", false)
-            }
-            else -> Triple("other", "ARCHIVE", false)
-        }
+        val (k, title, live) = reelBucketFor(day, today)
         buckets.getOrPut(k) { Bucket(k, title, live) }.records.add(rec)
     }
     return buckets.values.map { bucket ->
-        val trailing = "${bucket.records.size} ${if (bucket.records.size == 1) "SLOT" else "SLOTS"}"
+        // No slot counts or LIVE REEL on day bars: they carried no meaning and competed with the memories.
+        val trailing = ""
         VaultReelSection(
             key = bucket.key,
             title = bucket.title,

@@ -1,5 +1,6 @@
 package io.github.tebben.kist.screenshots
 
+import android.graphics.Bitmap
 import androidx.work.testing.WorkManagerTestInitHelper
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.core.data.MediaStoreManager
@@ -22,6 +23,13 @@ class ScreenshotKistApplication : KistApplication() {
         val files = AtomicInteger()
         MediaStoreManager.newFileSuffix = { "%06d".format(files.incrementAndGet()) }
         WorkManagerTestInitHelper.initializeTestWorkManager(this)
+        // Load native graphics on the main thread first: when a pool thread (thumbnail decode, demo
+        // seeding) makes the first JNI lookup it cannot resolve java.nio classes and aborts the JVM.
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
+            copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))
+            compress(Bitmap.CompressFormat.JPEG, 80, java.io.ByteArrayOutputStream())
+            recycle()
+        }
         super.onCreate()
     }
 
