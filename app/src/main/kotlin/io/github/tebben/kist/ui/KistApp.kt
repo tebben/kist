@@ -115,6 +115,7 @@ import io.github.tebben.kist.ui.components.VaultGlyph
 import io.github.tebben.kist.ui.components.dismissFocusOnTapOutside
 import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
 import io.github.tebben.kist.ui.engine.RemindersSection
+import io.github.tebben.kist.ui.engine.ModelMemorySection
 import io.github.tebben.kist.ui.engine.EngineSection
 import io.github.tebben.kist.ui.engine.AppLockCard
 import io.github.tebben.kist.ui.engine.BackupCard
@@ -1221,7 +1222,9 @@ fun KistApp(
                     )
                 }
             },
-            remindersSection = { number -> RemindersSection(container = container, number = number) }
+            remindersSection = { number -> RemindersSection(container = container, number = number) },
+            idleUnloadLabel = container.modelIdleSetting.option.collectAsState().value.label,
+            modelMemorySection = { number -> ModelMemorySection(container = container, number = number) }
         )
     }
 

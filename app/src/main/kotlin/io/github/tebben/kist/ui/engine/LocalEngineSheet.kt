@@ -116,7 +116,11 @@ fun LocalEngineSheet(
     remindersSection: (@Composable (number: String) -> Unit)? = null,
     /** ADR 0016: embed-only pass for vectors the search model is missing; `null` progress when idle. */
     vectorUpdateProgress: Pair<Int, Int>? = null,
-    onUpdateSearchVectors: () -> Unit = {}
+    onUpdateSearchVectors: () -> Unit = {},
+    /** **Unload after idle** choice, for the note under the display (e.g. `5 min`, `never`). */
+    idleUnloadLabel: String = "5 min",
+    /** Model memory readout and idle setting, drawn by the caller with the [number] it is given; last section. */
+    modelMemorySection: (@Composable (number: String) -> Unit)? = null
 ) {
     val colors = LocalKistColors.current
     var pendingImportModelId by remember { mutableStateOf<String?>(null) }
@@ -212,7 +216,11 @@ fun LocalEngineSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FieldNote(
-                            text = "Works offline with built-in fallbacks. Heavy models unload after 2 min idle.",
+                            text = if (idleUnloadLabel == "never") {
+                                "Works offline with built-in fallbacks. Models stay loaded until Android needs the RAM."
+                            } else {
+                                "Works offline with built-in fallbacks. Models unload after $idleUnloadLabel idle."
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         ModelActionButton(
@@ -334,8 +342,9 @@ fun LocalEngineSheet(
                     val beforeReminders = 8 + listOfNotNull(securitySection, placesSection, backupSection).size
                     remindersSection?.invoke("%02d".format(beforeReminders))
 
+                    val archiveNumber = beforeReminders + if (remindersSection != null) 1 else 0
                     EngineSection(
-                        number = "%02d".format(beforeReminders + if (remindersSection != null) 1 else 0),
+                        number = "%02d".format(archiveNumber),
                         title = "ARCHIVE INDEX",
                         led = if (isReindexing) colors.signal else colors.ledGreen,
                         value = if (isReindexing) "RE-INDEXING" else "${stats.memoryCount} MEM · V${stats.pipelineVersion}",
@@ -450,6 +459,9 @@ fun LocalEngineSheet(
                             )
                         }
                     }
+
+                    // Last: model RAM readout and the Unload after idle keys, drawn by the caller.
+                    modelMemorySection?.invoke("%02d".format(archiveNumber + 1))
                     }
                     }
                 }
@@ -552,7 +564,7 @@ private fun EngineDisplay(
 }
 
 @Composable
-private fun MetricRow(label: String, value: String, highlight: Boolean = false) {
+internal fun MetricRow(label: String, value: String, highlight: Boolean = false) {
     val colors = LocalKistColors.current
     val border = colors.border
     Row(

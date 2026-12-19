@@ -86,4 +86,42 @@ class DelegatingEmbeddingEngineTest {
         val engine = LocalHeuristicEmbeddingEngine()
         assertEquals(engine.modelId, engine.indexModelId)
     }
+
+    @Test
+    fun `a primary unloaded mid batch is loaded again instead of writing a fallback vector`() = runBlocking {
+        var loads = 0
+        var failNext = true
+        val primary = object : EmbeddingEngine {
+            var ready = true
+            override val modelId: String = ModelCatalog.EMBEDDING_GEMMA_2_ID
+            override val dimensions: Int = 768
+            override val isReady: Boolean get() = ready
+            override suspend fun embedDocument(text: String): FloatArray {
+                if (failNext) {
+                    // Idle eviction landed between resolving the engine and running it.
+                    failNext = false
+                    ready = false
+                    throw IllegalStateException("not loaded")
+                }
+                return FloatArray(dimensions) { 1f }
+            }
+            override suspend fun embedQuery(query: String): FloatArray = embedDocument(query)
+        }
+        val used = mutableListOf<String>()
+        val engine = DelegatingEmbeddingEngine(
+            primary = primary,
+            fallback = LocalHeuristicEmbeddingEngine(),
+            ensurePrimaryLoaded = { loads++; primary.ready = true; true },
+            isPrimaryAvailable = { true },
+            useTracker = object : ModelUseTracker {
+                override fun beginUse(modelId: String) { used += "begin" }
+                override fun endUse(modelId: String) { used += "end" }
+            }
+        )
+
+        val vector = engine.embedDocument("boodschappen")
+        assertEquals(768, vector.size)
+        assertEquals(1, loads)
+        assertEquals(listOf("begin", "end"), used)
+    }
 }

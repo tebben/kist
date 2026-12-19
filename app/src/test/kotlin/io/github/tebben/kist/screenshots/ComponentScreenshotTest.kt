@@ -41,6 +41,12 @@ import io.github.tebben.kist.lock.LockTimeout
 import io.github.tebben.kist.core.engine.backup.BackupManifest
 import io.github.tebben.kist.ui.engine.AppLockCard
 import io.github.tebben.kist.ui.engine.RemindersCard
+import io.github.tebben.kist.ui.engine.EngineSection
+import io.github.tebben.kist.ui.engine.ModelMemoryCard
+import io.github.tebben.kist.ui.engine.ModelMemoryRow
+import io.github.tebben.kist.ui.engine.ModelMemoryUiState
+import io.github.tebben.kist.core.data.models.MemorySnapshot
+import io.github.tebben.kist.core.engine.IdleUnloadOption
 import io.github.tebben.kist.ui.engine.RemindersUiState
 import io.github.tebben.kist.core.engine.PlannedReminder
 import io.github.tebben.kist.core.engine.ReminderTiming
@@ -235,6 +241,36 @@ open class ComponentScreenshotTest {
                 state = RemindersUiState(),
                 onSetEnabled = {}, onSetTiming = {}, onOpenNotificationSettings = {}, onAllowExactTiming = {}, onUnmuteAll = {}
             )
+        }
+    }
+
+    @Test
+    fun modelMemory() = render("29_model_memory") {
+        val colors = LocalKistColors.current
+        val gb = 1024L * 1024L * 1024L
+        Column(modifier = Modifier.fillMaxSize().background(colors.canvas).padding(KistSpacing.screenPad)) {
+            // Example figures for the layout only; the real ones come from the phone.
+            EngineSection(number = "13", title = "MODEL MEMORY", led = colors.ledGreen, value = "APP 3,3 GB · 2 IN RAM") {
+                ModelMemoryCard(
+                    state = ModelMemoryUiState(
+                        option = IdleUnloadOption.FIVE_MIN,
+                        snapshot = MemorySnapshot(
+                            appPssBytes = 3_300_000_000L,
+                            nativeHeapBytes = 900_000_000L,
+                            graphicsBytes = 1_400_000_000L,
+                            phoneAvailableBytes = 4L * gb,
+                            phoneTotalBytes = 11L * gb,
+                            phoneLowMemory = false
+                        ),
+                        rows = listOf(
+                            ModelMemoryRow("EMBEDDINGGEMMA 2", "IN RAM · IDLE 40 S", inRam = true, lastLoad = "1,8 s · +610 MB · 1× LOADED"),
+                            ModelMemoryRow("GEMMA 4 E2B", "IN USE", inRam = true, lastLoad = "6,4 s · +2,1 GB · 3× LOADED"),
+                            ModelMemoryRow("PADDLEOCR MOBILE", "UNLOADED", inRam = false, lastLoad = null)
+                        )
+                    ),
+                    onSelect = {}
+                )
+            }
         }
     }
 

@@ -21,6 +21,8 @@ import io.github.tebben.kist.core.data.models.LiteRtEmbeddingGemma2Engine
 import io.github.tebben.kist.core.data.models.LiteRtLmEngine
 import io.github.tebben.kist.core.data.models.MemoryTrimMapper
 import io.github.tebben.kist.core.data.models.ModelFileStore
+import io.github.tebben.kist.core.data.models.ModelIdleSetting
+import io.github.tebben.kist.core.data.models.ProcessMemory
 import io.github.tebben.kist.core.data.models.ModelManager
 import io.github.tebben.kist.core.data.models.OnnxPaddleOcrEngine
 import io.github.tebben.kist.core.engine.DefaultModelLifecycleManager
@@ -66,9 +68,11 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import io.github.tebben.kist.reminders.ReminderScheduler
 import io.github.tebben.kist.reminders.ReminderSettings
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -153,10 +157,20 @@ class KistContainer(context: Context) {
             }
         }
 
+    /** Local Engine **Unload after idle**: how long any model may sit unused before its RAM is freed. */
+    val modelIdleSetting = ModelIdleSetting(appContext)
+    val processMemory = ProcessMemory(appContext)
+
+    /** Set while the ingest queue runs (see [EnrichmentQueue.isWorking]); idle eviction waits for it. */
+    private val ingestWorking = AtomicBoolean(false)
+
     val modelLifecycleManager = DefaultModelLifecycleManager(
         storage = modelFileStore,
         runtimes = managedRuntimes,
         scope = appScope,
+        idleTimeoutMs = { modelIdleSetting.current.timeoutMs },
+        evictionHold = { ingestWorking.get() },
+        memoryProbe = { processMemory.appPssBytes() },
         initialSelectedByRole = ModelManager.readSavedSelections(appContext)
     )
 
@@ -172,14 +186,16 @@ class KistContainer(context: Context) {
         primary = embeddingGemma2Engine,
         fallback = heuristicEmbeddingEngine,
         ensurePrimaryLoaded = { modelManager.ensureAutoLoaded(ModelCatalog.EMBEDDING_GEMMA_2_ID) },
-        isPrimaryAvailable = { modelManager.canAutoLoad(ModelCatalog.EMBEDDING_GEMMA_2_ID) }
+        isPrimaryAvailable = { modelManager.canAutoLoad(ModelCatalog.EMBEDDING_GEMMA_2_ID) },
+        useTracker = modelLifecycleManager
     )
 
     val ocrEngine: OcrEngine = DelegatingOcrEngine(
         primary = onnxOcrEngine,
         fallback = stubOcrEngine,
         ensurePrimaryLoaded = { modelManager.ensureAutoLoaded(ModelCatalog.PADDLE_OCR_ID) },
-        onPrimaryUsed = { modelLifecycleManager.touchModel(ModelCatalog.PADDLE_OCR_ID) }
+        onPrimaryUsed = { modelLifecycleManager.touchModel(ModelCatalog.PADDLE_OCR_ID) },
+        useTracker = modelLifecycleManager
     )
 
     val llmEngine = DelegatingLlmEngine(
@@ -187,7 +203,8 @@ class KistContainer(context: Context) {
         fallback = stubLlmEngine,
         selectedPrimaryId = { modelLifecycleManager.selectedModelId(ModelRole.LLM_VISION) },
         ensurePrimaryLoaded = { id -> modelManager.ensureAutoLoaded(id) },
-        onPrimaryUsed = { id -> modelLifecycleManager.touchModel(id) }
+        onPrimaryUsed = { id -> modelLifecycleManager.touchModel(id) },
+        useTracker = modelLifecycleManager
     )
 
     val spaceClassifier = EmbeddingSpaceClassifier(embeddingEngine)
@@ -242,6 +259,16 @@ class KistContainer(context: Context) {
         isLlmAvailable = { llmEngine.hasSelectedPrimary },
         scope = appScope
     )
+
+    private val ingestWatch = appScope.launch {
+        enrichmentQueue.isWorking.collect { working -> ingestWorking.set(working) }
+    }
+
+    private val idleSettingWatch = appScope.launch {
+        modelIdleSetting.option.drop(1).collect {
+            modelLifecycleManager.rescheduleIdleEviction()
+        }
+    }
 
     /** Backlog "App Lock": on by default in the release "Kist", off in the debug "Kist Dev" so ADB testing stays easy. */
     val appLock = AppLock(
@@ -348,7 +375,7 @@ class KistContainer(context: Context) {
     /**
      * Loads EmbeddingGemma and the selected Gemma ahead of the first question while the Ask screen is open. A
      * no-op when a load is already running, the model is warm, or no Gemma is installed and selected; the
-     * heavy model is evicted as usual after 2 min without use.
+     * models are evicted as usual once idle for the **Unload after idle** time.
      */
     fun prewarmAsk() {
         if (askPrewarm.get()?.isActive == true) return
