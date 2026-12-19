@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Inlaid OLED glass (op1OledGlass): pitch black, faint top sheen, 1 dp glass rim; the rim arms orange while pressed. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <layer-list>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/widget_display" />
+            <corners android:radius="2dp" />
+        </shape>
+    </item>
+    <item android:height="12dp" android:gravity="top">
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="@color/widget_display_sheen" android:endColor="#00FFFFFF" />
+            <corners android:topLeftRadius="2dp" android:topRightRadius="2dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <stroke android:width="1dp" android:color="@color/widget_signal" />
+            <corners android:radius="2dp" />
+        </shape>
+    </item>
+</layer-list>
+    </item>
+    <item>
+        <layer-list>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/widget_display" />
+            <corners android:radius="2dp" />
+        </shape>
+    </item>
+    <item android:height="12dp" android:gravity="top">
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="@color/widget_display_sheen" android:endColor="#00FFFFFF" />
+            <corners android:topLeftRadius="2dp" android:topRightRadius="2dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <stroke android:width="1dp" android:color="@color/widget_display_rim" />
+            <corners android:radius="2dp" />
+        </shape>
+    </item>
+</layer-list>
+    </item>
+</selector>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Matte OP-1 circle key (neumorphicCap, ADR 0019) for a 46 dp square view: a 34 dp cap in a machined moat,
+  a soft light bloom top-left and a feathered cast shadow bottom-right. Pressed sinks into a concave dish.
+  The view sets duplicateParentState so the tile's press reaches it.
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <layer-list>
+            <item android:left="4.8dp" android:top="4.8dp" android:right="4.8dp" android:bottom="4.8dp">
+                <shape android:shape="oval">
+                    <solid android:color="@color/widget_cap_moat" />
+                </shape>
+            </item>
+            <item android:left="6dp" android:top="6dp" android:right="6dp" android:bottom="6dp">
+                <shape android:shape="oval">
+                    <gradient android:angle="315" android:startColor="@color/widget_cap_pressed_hi" android:endColor="@color/widget_cap_pressed_lo" />
+                </shape>
+            </item>
+            <item android:left="6dp" android:top="6dp" android:right="6dp" android:bottom="6dp">
+                <shape android:shape="oval">
+                    <stroke android:width="1.5dp" android:color="@color/widget_cap_moat" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <item android:left="0dp" android:top="0dp" android:right="7dp" android:bottom="7dp">
+                <shape android:shape="oval">
+                    <gradient android:type="radial" android:gradientRadius="50%" android:startColor="@color/widget_cap_light" android:centerColor="@color/widget_cap_light" android:endColor="#00FFFFFF" />
+                </shape>
+            </item>
+            <item android:left="7dp" android:top="8dp" android:right="0dp" android:bottom="0dp">
+                <shape android:shape="oval">
+                    <gradient android:type="radial" android:gradientRadius="50%" android:startColor="@color/widget_cap_shadow" android:centerColor="@color/widget_cap_shadow" android:endColor="#00000000" />
+                </shape>
+            </item>
+            <item android:left="4.8dp" android:top="4.8dp" android:right="4.8dp" android:bottom="4.8dp">
+                <shape android:shape="oval">
+                    <solid android:color="@color/widget_cap_moat" />
+                </shape>
+            </item>
+            <item android:left="6dp" android:top="6dp" android:right="6dp" android:bottom="6dp">
+                <shape android:shape="oval">
+                    <gradient android:angle="315" android:startColor="@color/widget_cap_hi" android:centerColor="@color/widget_cap_mid" android:endColor="@color/widget_cap_lo" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</selector>
