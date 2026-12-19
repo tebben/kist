@@ -50,7 +50,7 @@ just seed-demo
 1. **Pure FOSS & Offline Only:** Never add `com.google.android.gms.*`, Google ML Kit, Firebase, closed-source SDK blobs, or cloud LLM calls.
 2. **Immutable Raw vs. Re-indexable Derived:** Never overwrite `raw_memories` or user edits during OCR/AI enrichment; derived tables (`derived_enrichments`, `memory_vectors`) carry `pipeline_version` and `model_id` and must stay safely rebuildable.
 3. **Minimal Dependencies:** Do not add Hilt/Dagger, Room/KSP, `material-icons-extended`, AppCompat, or XML Material unless backed by a new ADR in `docs/decisions/`.
-4. **K·01 Instrument UI & v1 Scope:** Unbroken `1,5 dp` modular seam grid (**no colored left-border stripes**, no orange processing card outlines), icon-only 3-key matte neumorphic keybed (`Stream`, `Vault`, `Ask`) + inlaid `5×7` dot-matrix OLED header (`3×3` Memory Matrix, `AI OCR GPS LOCK` status words, circular `ENG` key → `Local Engine`, ADR 0019), uniform `80 dp` unified-plate memory slots with inset machined groove, terminal block cursor OLED composers, colour = function (ADR 0012), Ask transcript of query slips + reply panels (no rounded chat bubbles, ADR 0011), **no voice/microphone buttons**, **no cloud backup/sync UI** (the encrypted local file export of ADR 0014 is allowed), European/metric formats (`YYYY-MM-DD`, `HH:mm`, decimal comma).
+4. **K·01 Instrument UI & v1 Scope:** Unbroken `1,5 dp` modular seam grid (**no colored left-border stripes**, no orange processing card outlines), icon-only 3-key matte neumorphic keybed (`Stream`, `Vault`, `Ask`) + inlaid `5×7` dot-matrix OLED header (`3×3` Memory Matrix, `AI OCR GPS LOCK` status words, circular `ENG` key → `Local Engine`, ADR 0019), uniform `80 dp` memory slots of a square lead tile (photo or bead-blasted data block) + plate with one header row (ADR 0021), terminal block cursor OLED composers, colour = function (ADR 0012), Ask transcript of query slips + reply panels (no rounded chat bubbles, ADR 0011), **no voice/microphone buttons**, **no cloud backup/sync UI** (the encrypted local file export of ADR 0014 is allowed), European/metric formats (`YYYY-MM-DD`, `HH:mm`, decimal comma).
 5. **Git Commit, PR Title & Branch Prefixes:** Use Conventional Commits (`type(scope?): subject` with `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, `ci`, `perf`, `revert`) and matching lowercase kebab-case branch prefixes (`feat/`, `fix/`, `docs/`, `refactor/`, `test/`, `chore/`). PR titles must also follow Conventional Commits (enforced in CI, squash-merged into `main`, read by `release-please`). See [docs/rules/git-conventions.md](docs/rules/git-conventions.md).
 
 ---
@@ -83,6 +83,7 @@ just seed-demo
   - [docs/decisions/0018-segment-lcd-header.md](docs/decisions/0018-segment-lcd-header.md)
   - [docs/decisions/0019-unibody-op1-instrument-deck.md](docs/decisions/0019-unibody-op1-instrument-deck.md)
   - [docs/decisions/0020-int8-vector-quantization-and-flat-index.md](docs/decisions/0020-int8-vector-quantization-and-flat-index.md)
+  - [docs/decisions/0021-data-block-memory-slots.md](docs/decisions/0021-data-block-memory-slots.md)
 - **Specs & Design:**
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)

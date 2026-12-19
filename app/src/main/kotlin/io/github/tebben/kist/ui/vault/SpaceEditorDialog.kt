@@ -90,21 +90,24 @@ fun SpaceEditorDialog(
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             FieldLabel("MARKER COLOR")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SpaceColorPalette.options.forEach { hex ->
-                    val isSelected = selectedColorHex == hex
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(hex))
-                            .border(
-                                width = if (isSelected) 2.dp else 1.dp,
-                                color = if (isSelected) colors.ink else colors.border,
-                                shape = RoundedCornerShape(6.dp)
-                            )
-                            .clickable { selectedColorHex = hex }
-                    )
+            // Two rows of six swatches so twelve colours fit the dialog width.
+            SpaceColorPalette.options.chunked(6).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { hex ->
+                        val isSelected = selectedColorHex == hex
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(hex))
+                                .border(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (isSelected) colors.ink else colors.border,
+                                    shape = RoundedCornerShape(6.dp)
+                                )
+                                .clickable { selectedColorHex = hex }
+                        )
+                    }
                 }
             }
         }
