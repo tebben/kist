@@ -1,0 +1,114 @@
+package io.github.tebben.kist.ui.ask
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.tebben.kist.core.data.KistRepository
+import io.github.tebben.kist.core.engine.AskConversation
+import io.github.tebben.kist.core.engine.HybridRecallPipeline
+import io.github.tebben.kist.core.model.KistClock
+import io.github.tebben.kist.core.model.Space
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * The Ask tab: the one active conversation (kept in [store] so it survives leaving the app and process death, and
+ * reset after 30 min idle), the composer text, the Space scope and the question in flight.
+ */
+@Stable
+internal class AskState(
+    private val store: AskSessionStore,
+    private val repository: KistRepository,
+    private val recallPipeline: HybridRecallPipeline,
+    private val scope: CoroutineScope,
+    /** Called after an answer was saved as a memory. */
+    private val onSaved: suspend () -> Unit
+) {
+    var session by mutableStateOf(store.load().freshIfIdle(KistClock.millis()))
+        private set
+    val answers: List<AnsweredAsk> get() = session.answers
+    var scopeSpace by mutableStateOf<Space?>(null)
+    var queryText by mutableStateOf("")
+    var isQuerying by mutableStateOf(false)
+        private set
+    var pendingAsk by mutableStateOf<PendingAsk?>(null)
+        private set
+
+    private fun update(next: AskSession) {
+        session = next
+        store.save(next)
+    }
+
+    fun expireIfIdle() {
+        val fresh = session.freshIfIdle(KistClock.millis())
+        if (fresh !== session) update(fresh)
+    }
+
+    /** Leaving and coming back: an idle conversation resets, unless a question is still being answered. */
+    fun onResume() {
+        if (pendingAsk == null) expireIfIdle()
+    }
+
+    /** Follows a renamed or recoloured Space, and drops the scope when it was deleted. */
+    fun syncScope(spaces: List<Space>) {
+        scopeSpace = scopeSpace?.let { scoped -> spaces.firstOrNull { it.id == scoped.id } }
+    }
+
+    fun newConversation() {
+        if (!isQuerying) update(AskSession())
+    }
+
+    fun submit(question: String) {
+        val trimmed = question.trim()
+        if (trimmed.isEmpty() || isQuerying) return
+        expireIfIdle()
+        queryText = ""
+        isQuerying = true
+        pendingAsk = PendingAsk.start(trimmed)
+        val history = session.answers.map { it.toTurn() }
+        scope.launch {
+            try {
+                val res = recallPipeline.ask(
+                    question = trimmed,
+                    today = KistClock.today(),
+                    now = KistClock.time(),
+                    spaceId = scopeSpace?.id,
+                    history = history,
+                    onProgress = { stage -> pendingAsk = pendingAsk?.advance(stage) },
+                    onPartialAnswer = { text -> pendingAsk = pendingAsk?.copy(partialAnswer = text) }
+                )
+                val answered = pendingAsk?.complete(res) ?: AnsweredAsk(res)
+                update(AskSession(session.answers + answered, KistClock.millis()))
+            } finally {
+                pendingAsk = null
+                isQuerying = false
+            }
+        }
+    }
+
+    /** SAVE on a reply panel: keeps the answer and its sources as a normal memory in the scoped Space. */
+    fun saveAnswer(index: Int) {
+        val target = answers.getOrNull(index)
+        if (target == null || target.savedAs != null) return
+        scope.launch {
+            val text = AskConversation.answerMemoryText(
+                target.result.question,
+                target.result.answer,
+                target.result.citations.map { it.memoryCode to it.title }
+            )
+            val saved = repository.captureQuickMemory(rawText = text, spaceHintId = scopeSpace?.id)
+            if (saved != null) {
+                val current = session
+                update(
+                    current.copy(
+                        answers = current.answers.mapIndexed { i, a ->
+                            if (i == index && a.result == target.result) a.copy(savedAs = saved.raw.code) else a
+                        }
+                    )
+                )
+                onSaved()
+            }
+        }
+    }
+}
