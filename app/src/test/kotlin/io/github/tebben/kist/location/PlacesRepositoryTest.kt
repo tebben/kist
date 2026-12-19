@@ -83,6 +83,32 @@ class PlacesRepositoryTest {
     }
 
     @Test
+    fun `near Den Bosch lifts memories in Rosmalen, keeps notes without GPS and skips Home`() = runBlocking {
+        val rosmalen = note("Nieuwe tegels uitgezocht")
+        val quote = note("Offerte tegelzetter Den Bosch badkamer")
+        val home = note("Tegels over van de keuken")
+        val gent = note("Tegels in de winkel gezien")
+        repo.attachDeviceLocation(rosmalen, MemoryLocation(51.7167, 5.3650, 10.0))
+        repo.attachDeviceLocation(home, MemoryLocation(51.6990, 5.3040, 10.0))
+        repo.attachDeviceLocation(gent, korenmarkt)
+        repo.addKnownPlace("Home", 51.6990, 5.3040, 150)
+        repo.resolvePlaces(recheckKnownPlaces = true)
+
+        val result = repo.searchVault("tegels near Den Bosch")
+        val ids = result.records.map { it.raw.id }
+        // Rosmalen never says Den Bosch, yet it ranks first; the GPS-less quote is still found by its words.
+        assertEquals(rosmalen, ids.first())
+        assertTrue(quote in ids)
+        val distance = result.ranks.getValue(rosmalen).distanceMeters!!
+        assertTrue(distance in 3_000.0..6_000.0)
+        // Home stays out of the boost, Gent is too far: both rank on words only.
+        assertNull(result.ranks[home]?.distanceMeters)
+        assertNull(result.ranks[gent]?.distanceMeters)
+        // A shop after "bij" is not a place.
+        assertNull(repo.nearbyMatch("tegels bij de Lidl", null))
+    }
+
+    @Test
     fun `geocoded street name is stored once and indexed`() = runBlocking {
         val id = note("Bought flowers")
         repo.attachDeviceLocation(id, korenmarkt)

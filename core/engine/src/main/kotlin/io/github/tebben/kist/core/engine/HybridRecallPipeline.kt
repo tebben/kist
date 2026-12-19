@@ -3,6 +3,7 @@ package io.github.tebben.kist.core.engine
 import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.AskResult
 import io.github.tebben.kist.core.model.DateMath
+import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.HybridRanker
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.RankedHit
@@ -30,6 +31,12 @@ interface MemorySearchSource {
 
     /** Every memory whose effective type is receipt, for exact spending sums ([SpendingAnalyzer]). */
     suspend fun listReceipts(spaceId: Long?): List<MemoryRecord> = emptyList()
+
+    /**
+     * The place a query names ("near Den Bosch") and the memories around it, closest first, or `null` when the
+     * query names no place the user has memories near ([NearbyPlaceSearch]). Used as a ranking boost only.
+     */
+    suspend fun nearbyMatch(query: String, spaceId: Long?): NearbyMatch? = null
 }
 
 /**
@@ -64,8 +71,8 @@ class HybridRecallPipeline(
         val carriedIds = AskConversation.carriedMemoryIds(trimmed, history)
         val carried = if (carriedIds.isEmpty()) emptyList() else searchSource.getRecordsByIds(carriedIds)
             .filter { spaceId == null || it.space.id == spaceId }
-        val retrieved = (carried + retrieveTopCandidates(AskConversation.retrievalQuery(trimmed, history), spaceId, topK))
-            .distinctBy { it.raw.id }
+        val retrieval = retrieve(AskConversation.retrievalQuery(trimmed, history), spaceId, topK)
+        val retrieved = (carried + retrieval.records).distinctBy { it.raw.id }
         val spending = SpendingAnalyzer.parse(trimmed, today)?.let { q ->
             SpendingAnalyzer.summarize(q, searchSource.listReceipts(spaceId).mapNotNull(SpendingAnalyzer::fromRecord))
         }
@@ -90,7 +97,8 @@ class HybridRecallPipeline(
             spending?.let(SpendingAnalyzer::hintLines).orEmpty()
         // "Blof" in the question, "Blöf" in the records: search folds accents, a small model does not link them.
         val promptQuestion = NameSpellingGuard.alignAccents(trimmed, nameSources(trimmed, candidates).drop(1))
-        val prompt = GroundedPromptBuilder.buildPrompt(promptQuestion, today, candidates, dateHints, history, now)
+        val promptHints = dateHints + nearbyHints(retrieval.nearby, candidates)
+        val prompt = GroundedPromptBuilder.buildPrompt(promptQuestion, today, candidates, promptHints, history, now)
         if (!llmEngine.isWarm) {
             onProgress(AskProgress.LoadingModel(llmEngine.targetModelId))
             llmEngine.warmUp()
@@ -126,18 +134,42 @@ class HybridRecallPipeline(
         query: String,
         spaceId: Long?,
         topK: Int
-    ): List<MemoryRecord> {
+    ): List<MemoryRecord> = retrieve(query, spaceId, topK).records
+
+    private class Retrieval(val records: List<MemoryRecord>, val nearby: NearbyMatch?)
+
+    private suspend fun retrieve(query: String, spaceId: Long?, topK: Int): Retrieval {
         val queryVec = embeddingEngine.embedQuery(query)
         val ftsIds = searchSource.searchFtsIds(query, spaceId, limit = topK * 3)
         val vectorHits = searchSource.scoreAllVectors(queryVec, spaceId, limit = topK * 3)
         val imageHits = searchSource.scoreImageVectors(queryVec, spaceId)
-        val fusedIds = HybridRanker.fuseReciprocalRank(ftsIds, vectorHits, imageHits = imageHits)
+        val nearby = searchSource.nearbyMatch(query, spaceId)
+        val fusedIds = HybridRanker.fuseReciprocalRank(
+            ftsIds,
+            vectorHits,
+            imageHits = imageHits,
+            nearbyIds = nearby?.memoryIds?.take(topK * 3).orEmpty(),
+            nearbyWeight = NearbyPlaceSearch.FUSION_WEIGHT
+        )
             .take(topK)
             .map { it.memoryId }
 
-        if (fusedIds.isEmpty()) return emptyList()
+        if (fusedIds.isEmpty()) return Retrieval(emptyList(), nearby)
         val fetched = searchSource.getRecordsByIds(fusedIds).associateBy { it.raw.id }
-        return fusedIds.mapNotNull { fetched[it] }
+        return Retrieval(fusedIds.mapNotNull { fetched[it] }, nearby)
+    }
+
+    /**
+     * "Saved 4,2 km from 's-Hertogenbosch" for records near the place the question named, so a small model links a
+     * memory labelled Rosmalen or Vught to a question about Den Bosch. Records without GPS get no line.
+     */
+    private fun nearbyHints(nearby: NearbyMatch?, candidates: List<MemoryRecord>): List<String> {
+        nearby ?: return emptyList()
+        return candidates.mapNotNull { rec ->
+            nearby.distances[rec.raw.id]?.let { meters ->
+                "[${rec.raw.code}] saved ${GeoMath.formatDistance(meters).lowercase()} from ${nearby.placeName}"
+            }
+        }
     }
 
     private fun computeDateHints(

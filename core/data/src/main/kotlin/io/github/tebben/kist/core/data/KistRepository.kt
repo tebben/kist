@@ -18,6 +18,8 @@ import io.github.tebben.kist.core.engine.MemoryLlmEnricher
 import io.github.tebben.kist.core.engine.MemoryLlmEnrichment
 import io.github.tebben.kist.core.engine.MemorySearchSource
 import io.github.tebben.kist.core.engine.ModelCatalog
+import io.github.tebben.kist.core.engine.NearbyMatch
+import io.github.tebben.kist.core.engine.NearbyPlaceSearch
 import io.github.tebben.kist.core.engine.OfflinePlaceIndex
 import io.github.tebben.kist.core.engine.OcrEngine
 import io.github.tebben.kist.core.engine.ReceiptFactExtractor
@@ -1290,7 +1292,15 @@ class KistRepository(
             val queryVector = if (mode == SearchMode.WORDS) null else vectors.embedQueryCached(trimmed)
             val vecHits = queryVector?.let { scoreAllVectors(it, spaceId, limit = 30) }.orEmpty()
             val imageHits = queryVector?.let { scoreImageVectors(it, spaceId) }.orEmpty()
-            val ranked = SearchRanking.rank(ftsIds, vecHits, imageHits = imageHits)
+            // A named place ("near Den Bosch") lifts memories close to it; it never removes any (MIX mode only).
+            val nearby = if (mode == SearchMode.MIX) nearbyMatch(trimmed, spaceId) else null
+            val ranked = SearchRanking.rank(
+                ftsIds,
+                vecHits,
+                imageHits = imageHits,
+                nearby = nearby?.memoryIds?.map { it to nearby.distances.getValue(it) }.orEmpty(),
+                nearbyWeight = NearbyPlaceSearch.FUSION_WEIGHT
+            )
             if (ranked.isEmpty()) return@withContext emptyList<MemoryRecord>() to emptyMap()
 
             val byId = getRecordsByIds(ranked.map { it.first }).associateBy { it.raw.id }
@@ -1364,6 +1374,17 @@ class KistRepository(
         if (!embeddingEngine.supportsImages) return emptyList()
         val hits = scoreVectors(embeddingEngine.modelId, VectorKind.IMAGE, queryVector, spaceId, PhotoHitFilter.MAX_HITS * 4)
         return PhotoHitFilter.keep(hits)
+    }
+
+    override suspend fun nearbyMatch(query: String, spaceId: Long?): NearbyMatch? = withContext(ioDispatcher) {
+        // Most queries name no place: skip the database and the town index entirely.
+        if (NearbyPlaceSearch.mentions(query).isEmpty()) return@withContext null
+        NearbyPlaceSearch.match(
+            query = query,
+            located = placeStore.locatedForSearch(spaceId),
+            lookup = offlinePlaces?.invoke(),
+            knownPlaceNames = placeStore.knownPlaces().map { it.name }
+        )
     }
 
     override suspend fun getRecordsByIds(ids: List<Long>): List<MemoryRecord> =
