@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.stream
 
+import io.github.tebben.kist.ui.components.reelBucketFor
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -90,7 +91,6 @@ import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
 import io.github.tebben.kist.ui.components.rememberKistHaptics
 import io.github.tebben.kist.ui.components.rememberScrollToDismissConnection
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import io.github.tebben.kist.ui.theme.KistSpacing
 import io.github.tebben.kist.ui.theme.LocalKistColors
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -765,17 +765,7 @@ private fun buildStreamReelSections(memories: List<MemoryRecord>, today: LocalDa
     val buckets = linkedMapOf<String, Bucket>()
     memories.forEach { rec ->
         val day = runCatching { LocalDate.parse(rec.raw.capturedDate) }.getOrNull()
-        val days = if (day != null) ChronoUnit.DAYS.between(day, today) else 999L
-        val (k, title, live) = when {
-            days == 0L -> Triple("today", "TODAY · ${rec.raw.capturedDate}", true)
-            days == 1L -> Triple("yesterday", "YESTERDAY · ${rec.raw.capturedDate}", false)
-            days in 2L..6L -> Triple("week", "THIS WEEK", false)
-            day != null -> {
-                val ym = rec.raw.capturedDate.take(7)
-                Triple("ym-$ym", "ARCHIVE · $ym", false)
-            }
-            else -> Triple("other", "ARCHIVE", false)
-        }
+        val (k, title, live) = reelBucketFor(day, today)
         buckets.getOrPut(k) { Bucket(k, title, live) }.records.add(rec)
     }
     return buckets.values.map { bucket ->

@@ -263,72 +263,6 @@ fun MemoryCardView(
     }
 }
 
-/** Documents (PDF, text, Markdown) that are not a ticket or recipe get the folded page corner. */
-internal fun hasDogEar(record: MemoryRecord): Boolean =
-    record.raw.kind == MemoryKind.FILE && record.mediaType != MediaType.TICKET &&
-        record.mediaType != MediaType.RECIPE && record.mediaType != MediaType.RECEIPT
-
-private val DOG_EAR = 13.dp
-
-/** Page with its top-right corner folded over: the corner is cut on the diagonal, [DogEarFold] draws the flap. */
-@Composable
-fun rememberDogEarShape(fold: Dp = DOG_EAR, corner: Dp = 5.dp): Shape {
-    val density = LocalDensity.current
-    return remember(density, fold, corner) {
-        val f = with(density) { fold.toPx() }
-        val c = with(density) { corner.toPx() }
-        object : Shape {
-            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-                val body = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(c))) }
-                val cut = Path().apply {
-                    moveTo(size.width - f, 0f)
-                    lineTo(size.width, 0f)
-                    lineTo(size.width, f)
-                    close()
-                }
-                return Outline.Generic(Path.combine(PathOperation.Difference, body, cut))
-            }
-        }
-    }
-}
-
-/** The folded flap of a dog-eared slot: a small filled triangle with hairline edges in the cut corner. */
-@Composable
-private fun DogEarFold(modifier: Modifier = Modifier) {
-    val colors = LocalKistColors.current
-    Canvas(modifier.size(DOG_EAR)) {
-        val flap = Path().apply {
-            moveTo(0f, 0f)
-            lineTo(0f, size.height)
-            lineTo(size.width, size.height)
-            close()
-        }
-        drawPath(flap, colors.card)
-        drawPath(flap, colors.border, style = Stroke(width = 1.dp.toPx()))
-    }
-}
-
-/** Recipe card: two half-round ring-binder holes punched into the left edge. */
-@Composable
-fun rememberBinderShape(holeRadius: Dp = 4.dp, inset: Dp = 16.dp, corner: Dp = 5.dp): Shape {
-    val density = LocalDensity.current
-    return remember(density, holeRadius, inset, corner) {
-        val r = with(density) { holeRadius.toPx() }
-        val y = with(density) { inset.toPx() }
-        val c = with(density) { corner.toPx() }
-        object : Shape {
-            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-                val body = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(c))) }
-                val holes = Path().apply {
-                    addOval(Rect(center = Offset(0f, y), radius = r))
-                    addOval(Rect(center = Offset(0f, size.height - y), radius = r))
-                }
-                return Outline.Generic(Path.combine(PathOperation.Difference, body, holes))
-            }
-        }
-    }
-}
-
 /**
  * Ticket stub: a 5.dp rounded slot with two half-circle notches punched into the top and bottom edges,
  * lined up with the hairline between the number column and the content, like a tear-off ticket.
@@ -576,14 +510,13 @@ private fun DataLabel(text: String, color: Color? = null) {
 
 /** Glyph + recessed type word: notes, documents, receipts without a readable total. */
 @Composable
-private fun BoxScope.GlyphBlock(label: String, dogEar: Boolean = false, glyph: @Composable (Color) -> Unit) {
+private fun BoxScope.GlyphBlock(label: String, glyph: @Composable (Color) -> Unit) {
     val palette = op1Palette()
     DataBlock {
         glyph(palette.ink.copy(alpha = 0.72f))
         Spacer(Modifier.height(3.dp))
         DataLabel(label)
     }
-    if (dogEar) DogEarFold(Modifier.align(Alignment.TopEnd))
 }
 
 /** Receipt total as the tile's readout: `€950` in green Exo 2 with the cents raised small beside it. */
@@ -995,7 +928,7 @@ private fun FileIndexCard(
             if (event != null) {
                 EventBlock(event)
             } else {
-                GlyphBlock(format, dogEar = hasDogEar(record)) { FileGlyph(color = it, size = 20.dp) }
+                GlyphBlock(format) { FileGlyph(color = it, size = 20.dp) }
             }
         }
     ) {
