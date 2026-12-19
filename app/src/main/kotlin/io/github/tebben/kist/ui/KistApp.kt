@@ -114,6 +114,7 @@ import io.github.tebben.kist.ui.components.StreamGlyph
 import io.github.tebben.kist.ui.components.VaultGlyph
 import io.github.tebben.kist.ui.components.dismissFocusOnTapOutside
 import io.github.tebben.kist.ui.components.rememberKeyboardDismiss
+import io.github.tebben.kist.ui.engine.RemindersSection
 import io.github.tebben.kist.ui.engine.EngineSection
 import io.github.tebben.kist.ui.engine.AppLockCard
 import io.github.tebben.kist.ui.engine.BackupCard
@@ -240,7 +241,10 @@ internal fun Keybed(activeTab: KistTab, onSelect: (KistTab) -> Unit) {
 fun KistApp(
     container: KistContainer,
     quickCapture: QuickCaptureRequest? = null,
-    onConsumeQuickCapture: () -> Unit = {}
+    onConsumeQuickCapture: () -> Unit = {},
+    /** A reminder notification was tapped: open this memory in the inspector. */
+    openMemoryId: Long? = null,
+    onConsumeOpenMemory: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val scope = rememberCoroutineScope()
@@ -590,6 +594,17 @@ fun KistApp(
             showEngineSheet = false
             inspectedMemory = null
             viewerMemory = null
+        }
+    }
+
+    LaunchedEffect(openMemoryId) {
+        val id = openMemoryId ?: return@LaunchedEffect
+        val record = container.repository.getRecordsByIds(listOf(id)).firstOrNull()
+        onConsumeOpenMemory()
+        if (record != null) {
+            showEngineSheet = false
+            viewerMemory = null
+            inspectedMemory = record
         }
     }
 
@@ -1191,7 +1206,8 @@ fun KistApp(
                         onRestore = { backupRestoreLauncher.launch(arrayOf("*/*")) }
                     )
                 }
-            }
+            },
+            remindersSection = { number -> RemindersSection(container = container, number = number) }
         )
     }
 

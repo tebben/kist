@@ -60,6 +60,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import io.github.tebben.kist.reminders.ReminderScheduler
+import io.github.tebben.kist.reminders.ReminderSettings
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
@@ -89,7 +95,12 @@ class KistContainer(context: Context) {
                 LocationSettings.KEY_ASKED,
                 LocationSettings.KEY_GEOCODER
             ),
-            MapSettings.PREFS_NAME to setOf(MapSettings.KEY_ONLINE_TILES)
+            MapSettings.PREFS_NAME to setOf(MapSettings.KEY_ONLINE_TILES),
+            ReminderSettings.PREFS_NAME to setOf(
+                ReminderSettings.KEY_ENABLED,
+                ReminderSettings.KEY_TIMING,
+                ReminderSettings.KEY_MUTED
+            )
         ),
         appVersion = BuildConfig.VERSION_NAME
     ).also { it.cleanUpLeftovers() }
@@ -237,6 +248,19 @@ class KistContainer(context: Context) {
         isDeviceSecure = { DeviceAuth.isDeviceSecure(appContext) }
     )
 
+    /** Local reminders for memory events: plans again after every vault or setting change (debounced). */
+    val reminderScheduler = ReminderScheduler(appContext, repository, ReminderSettings(appContext))
+
+    @OptIn(FlowPreview::class)
+    private val reminderReplan = appScope.launch(Dispatchers.IO) {
+        combine(repository.changes, reminderScheduler.settings.state) { version, state -> version to state }
+            .debounce(REMINDER_REPLAN_DEBOUNCE_MS)
+            .collectLatest {
+                runCatching { reminderScheduler.run() }
+                    .onFailure { e -> android.util.Log.w("Kist", "Reminder planning failed", e) }
+            }
+    }
+
     private val uiPrefs = appContext.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
     private val _themeMode = MutableStateFlow(ThemeMode.fromKey(uiPrefs.getString(KEY_THEME_MODE, null)))
 
@@ -374,5 +398,6 @@ class KistContainer(context: Context) {
 
     companion object {
         const val OFFLINE_PLACES_ASSET = "geo/places.kpl"
+        private const val REMINDER_REPLAN_DEBOUNCE_MS = 1_500L
     }
 }
