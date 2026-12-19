@@ -1209,7 +1209,7 @@ class KistRepository(
     }
 
     /** Every memory, newest first in Stream order, with all user overlays applied: the plain Markdown export. */
-    suspend fun listAllMemories(): List<MemoryRecord> = withContext(ioDispatcher) { queryOrderedRecords(spaceId = null) }
+    suspend fun listAllMemories(): List<MemoryRecord> = withContext(ioDispatcher) { recordReader.ordered(spaceId = null) }
 
     /** Memories with coordinates, newest first: the map's context dots while a search narrows the pins. */
     suspend fun listLocatedMemories(spaceId: Long? = null, knownPlaceId: Long? = null): List<MemoryRecord> =

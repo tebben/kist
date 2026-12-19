@@ -200,6 +200,8 @@ class MemoryInspectorSheetTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("SET BY YOU").assertIsDisplayed()
+        // RESET sits on the first line of the open TYPE picker.
+        composeRule.onNodeWithText("TYPE").performClick()
         composeRule.onNodeWithText("RESET").performScrollTo().performClick()
         assertEquals(null to false, lastSetType)
 
