@@ -757,15 +757,15 @@ private fun SlotPreviewText(text: String, maxLines: Int, dimmed: Boolean = false
     // AI-written captions read one step quieter than the user's own words, so no `AI` tag is needed.
     val colors = if (dimmed) base.copy(ink = base.ink.copy(alpha = 0.74f)) else base
     val nl = text.indexOf('\n')
-    val compactBody = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 19.5.sp, fontWeight = FontWeight.Medium)
+    val compactBody = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.5.sp, fontWeight = FontWeight.Normal)
     when {
         nl in 1 until text.lastIndex -> {
             val annotated = remember(text, colors.ink) {
                 buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Medium, color = colors.ink)) {
+                    withStyle(SpanStyle(color = colors.ink)) {
                         append(text.substring(0, nl))
                     }
-                    withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = colors.ink.copy(alpha = 0.78f))) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = colors.ink.copy(alpha = 0.65f))) {
                         append(text.substring(nl))
                     }
                 }
@@ -781,9 +781,9 @@ private fun SlotPreviewText(text: String, maxLines: Int, dimmed: Boolean = false
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 15.5.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Medium
+                    fontSize = 14.sp,
+                    lineHeight = 19.5.sp,
+                    fontWeight = FontWeight.Normal
                 ),
                 color = colors.ink,
                 maxLines = maxLines,
@@ -862,9 +862,9 @@ private fun ReceiptCard(
     ) {
         Text(
             text = storeLine,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 19.5.sp),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.5.sp),
             color = colors.ink,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -965,9 +965,9 @@ private fun FileIndexCard(
             record.raw.mediaName?.let { name ->
                 Text(
                     text = name,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 19.5.sp),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.5.sp),
                     color = colors.ink,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
