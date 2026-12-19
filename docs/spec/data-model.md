@@ -1,4 +1,4 @@
-# Data Model & SQLite Schema (`kist.db` · v11)
+# Data Model & SQLite Schema (`kist.db` · v12)
 
 Implemented in `core/data/.../KistDatabaseHelper.kt`.
 
@@ -23,7 +23,8 @@ CREATE TABLE raw_memories (
     captured_date TEXT NOT NULL,    -- 'YYYY-MM-DD'
     captured_time TEXT NOT NULL,    -- 'HH:mm'
     exif_location TEXT,             -- e.g. 'NAPOLI, IT' or '40,8498° N, 14,2633° E'
-    media_name TEXT                 -- v4: original attachment file name, e.g. 'factuur-2026-1234.pdf'
+    media_name TEXT,                -- v4: original attachment file name, e.g. 'factuur-2026-1234.pdf'
+    media_modified_iso TEXT         -- v12: last-modified time the sharing app reported for the file, if any
 );
 
 -- v3: user-authored text overlay; written only by explicit user edits, never by enrichment/re-index
@@ -37,6 +38,14 @@ CREATE TABLE memory_user_edits (
 CREATE TABLE memory_user_types (
     memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
     media_type TEXT NOT NULL,       -- 'PHOTO' | 'SCREENSHOT' | 'RECEIPT' | 'TICKET' | 'RECIPE' | 'DOCUMENT' (files: RECEIPT | TICKET | RECIPE | DOCUMENT; notes: RECIPE | 'NOTE' = keep plain)
+    set_at_iso TEXT NOT NULL
+);
+
+-- v12 (ADR 0022): day the user moved a memory to; written only from the Inspector, never by enrichment/re-index
+CREATE TABLE memory_user_dates (
+    memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+    captured_date TEXT NOT NULL,    -- 'YYYY-MM-DD'; raw_memories.captured_date keeps the day it was saved
+    captured_time TEXT NOT NULL,    -- copied from raw_memories.captured_time
     set_at_iso TEXT NOT NULL
 );
 
@@ -144,3 +153,4 @@ CREATE TABLE chat_space_scopes (
 12. **Vectors per model** (ADR 0016, v8): search only reads the selected model's vectors; another model's rows stay until the memory is deleted. **Update search vectors** (`KistRepository.updateSearchVectors`) embeds what the selected model is missing from stored text and media without OCR or the LLM. A model that reads images (EmbeddingGemma 2) adds an `IMAGE` row per photo, fused into search as its own ranked list.
 13. **Facts are receipt-only** (v9): `structured_facts` holds what `ReceiptFactExtractor` parsed from a receipt's OCR (store, total, date, serials). Other memories leave it `NULL` (the v9 upgrade cleared the old note/OCR excerpts there and in `memory_fts`); Ask names those sources by their own text, summary or OCR.
 14. **Compact int8 search vectors** (v11, ADR 0020): `memory_vectors.vector_blob` stores a 7-byte header (`'K'`, `'Q'`, `0x01`, little-endian float32 per-vector `scale`) plus `dimensions` signed int8 bytes (`775 B` for 768 dims, `~4×` smaller on disk and in `.kistbackup`). Upgrade from v10 compacts legacy float32 rows (`dimensions * 4` bytes) in-place in 256-row batches without re-embedding or touching `raw_memories`, and `VectorCodec` continues to read legacy float32 BLOBs transparently. In RAM, `KistRepository` caches each `(model_id, kind, dimensions)` slice in a flat contiguous `FlatInt8VectorSet` (`~780 B` per 768-dim vector).
+15. **Moved dates** (ADR 0022, v12) live in `memory_user_dates`. Records read the picked day as `captured_date` (original in `RawMemory.originalDate`); Stream / Vault order and `streamPositionOf` use `COALESCE(ud.captured_date, r.captured_date)`. RESET, or picking the saved day, deletes the row.

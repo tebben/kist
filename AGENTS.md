@@ -84,6 +84,7 @@ just seed-demo
   - [docs/decisions/0019-unibody-op1-instrument-deck.md](docs/decisions/0019-unibody-op1-instrument-deck.md)
   - [docs/decisions/0020-int8-vector-quantization-and-flat-index.md](docs/decisions/0020-int8-vector-quantization-and-flat-index.md)
   - [docs/decisions/0021-data-block-memory-slots.md](docs/decisions/0021-data-block-memory-slots.md)
+  - [docs/decisions/0022-user-date-overlay-and-date-suggestions.md](docs/decisions/0022-user-date-overlay-and-date-suggestions.md)
 - **Specs & Design:**
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)
