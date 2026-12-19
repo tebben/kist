@@ -256,7 +256,13 @@ object SpaceColorPalette {
         0xFF2E6F4EL,
         0xFFB58318L,
         0xFF7B4B94L,
-        0xFF62605AL
+        0xFF62605AL,
+        0xFFC2407AL,
+        0xFF2A8C88L,
+        0xFF4A7FD0L,
+        0xFF8FA126L,
+        0xFF9A5B36L,
+        0xFF5B5FC7L
     )
 }
 

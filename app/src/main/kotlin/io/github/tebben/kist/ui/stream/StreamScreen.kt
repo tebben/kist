@@ -779,7 +779,8 @@ private fun buildStreamReelSections(memories: List<MemoryRecord>, today: LocalDa
         buckets.getOrPut(k) { Bucket(k, title, live) }.records.add(rec)
     }
     return buckets.values.map { bucket ->
-        val trailing = if (bucket.live) "LIVE REEL" else "${bucket.records.size} ${if (bucket.records.size == 1) "SLOT" else "SLOTS"}"
+        // No slot counts or LIVE REEL on day bars: they carried no meaning and competed with the memories.
+        val trailing = ""
         StreamReelSection(
             key = bucket.key,
             title = bucket.title,
