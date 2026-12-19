@@ -172,10 +172,10 @@ class HybridRecallPipeline(
         candidates: List<MemoryRecord>
     ): List<String> {
         if (!TimeQuestion.isAboutTime(question)) return emptyList()
-        return candidates.filter { it.derived.eventDates.isNotEmpty() }
+        return candidates.filter { GroundedPromptBuilder.datesFor(it).isNotEmpty() }
             .take(EVENT_HINT_RECORDS)
             .map { rec ->
-                val dates = rec.derived.eventDates.take(GroundedPromptBuilder.MAX_DATES_PER_RECORD)
+                val dates = GroundedPromptBuilder.datesFor(rec).take(GroundedPromptBuilder.MAX_DATES_PER_RECORD)
                     .joinToString(", ") { GroundedPromptBuilder.describeDate(it, today) }
                 "[${rec.raw.code}] date named in the record: $dates; saved in Kist on ${rec.raw.capturedDate}"
             }
@@ -193,7 +193,7 @@ class HybridRecallPipeline(
         }
         val detail = top.derived.summary?.takeIf { it.isNotBlank() } ?: top.raw.text
         // A date the record names (the concert, the appointment) answers "when" better than the save date.
-        val eventOrSaved = top.derived.eventDates.firstOrNull()?.label ?: top.raw.capturedDate
+        val eventOrSaved = GroundedPromptBuilder.datesFor(top).firstOrNull()?.label ?: top.raw.capturedDate
         val date = if (TimeQuestion.shouldAddCaptureDate(question, detail)) " ($eventOrSaved)" else ""
         return "$detail$date [${top.raw.code}]"
     }

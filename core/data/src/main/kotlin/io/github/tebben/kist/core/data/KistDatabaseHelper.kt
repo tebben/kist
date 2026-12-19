@@ -122,6 +122,7 @@ class KistDatabaseHelper(context: Context) :
         createUserEditsTable(db)
         createUserTypesTable(db)
         createUserDatesTable(db)
+        createUserEventsTable(db)
         createEnrichmentFailuresTable(db)
         createLocationTables(db)
 
@@ -226,6 +227,10 @@ class KistDatabaseHelper(context: Context) :
                 // v13: failed reads / AI passes are recorded instead of swallowed; nothing to backfill.
                 createEnrichmentFailuresTable(db)
             }
+            if (oldVersion < 14) {
+                // v14 (ADR 0023): the user can fix a memory's event (another date, or "not an event").
+                createUserEventsTable(db)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -283,6 +288,24 @@ class KistDatabaseHelper(context: Context) :
                 memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
                 captured_date TEXT NOT NULL,
                 captured_time TEXT NOT NULL,
+                set_at_iso TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    /**
+     * The user's fix of a memory's event in the Vault DATES view (ADR 0023): `status` `EVENT` with `event_token`
+     * (`2027-01-09` or `2027-01-09T20:00`), or `NONE` for "not an event". Written only by the user; enrichment and
+     * **Re-index vault** never touch it.
+     */
+    private fun createUserEventsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS memory_user_events (
+                memory_id INTEGER PRIMARY KEY REFERENCES raw_memories(id) ON DELETE CASCADE,
+                status TEXT NOT NULL,
+                event_token TEXT,
                 set_at_iso TEXT NOT NULL
             )
             """.trimIndent()
@@ -553,7 +576,7 @@ class KistDatabaseHelper(context: Context) :
         /** A restore swap is renames plus one open; anything waiting longer gives up with an exception. */
         private const val SWAP_WAIT_SECONDS = 60L
         private const val VECTOR_COMPACT_BATCH = 256
-        const val DATABASE_VERSION = 13
+        const val DATABASE_VERSION = 14
         const val FTS_TABLE = "memory_fts"
         const val VECTOR_TABLE = "memory_vectors"
         const val PIPELINE_VERSION = 5

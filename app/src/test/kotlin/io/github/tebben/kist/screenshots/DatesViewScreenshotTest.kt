@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -54,6 +55,15 @@ open class DatesViewScreenshotTest {
             shot("01_view_key_open")
             composeRule.onNodeWithText("DATES").performClick()
             shot("02_dates")
+            composeRule.onNodeWithText("Dentist check-up", substring = true).performClick()
+            composeRule.onNodeWithText("NOT AN EVENT").performScrollTo()
+            shot("03_inspector_event")
+            composeRule.onNodeWithText("NOT AN EVENT").performClick()
+            shot("04_inspector_not_an_event")
+            composeRule.onNodeWithText("UNDO").performClick()
+            composeRule.onNodeWithText("EVENT").performClick()
+            composeRule.onNodeWithText("TIME").performScrollTo()
+            shot("05_event_date_picker")
         }
     }
 }

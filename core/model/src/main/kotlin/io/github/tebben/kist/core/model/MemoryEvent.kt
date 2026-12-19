@@ -15,7 +15,9 @@ data class MemoryEvent(
     /** True for a payment deadline (vervaldatum, due date): the tile reads DUE instead of the weekday. */
     val isDue: Boolean = false,
     /** Where it happens, when the text names it (`Locatie: Paard, Den Haag`); never the place it was saved. */
-    val venue: String? = null
+    val venue: String? = null,
+    /** True when the user picked this date (`memory_user_events`) instead of Kist finding it. */
+    val isSetByUser: Boolean = false
 ) {
     val lastDate: LocalDate get() = endDate ?: start.date
 
@@ -24,4 +26,12 @@ data class MemoryEvent(
 
     /** True when the event has not ended before [today]. */
     fun isUpcoming(today: LocalDate): Boolean = !lastDate.isBefore(today)
+}
+
+/**
+ * The user's own call on a memory's event, kept in the `memory_user_events` overlay (ADR 0023) and never touched by
+ * enrichment or re-index: a date ([start]), or "not an event" ([start] = `null`).
+ */
+data class UserEvent(val start: EventDate?) {
+    val isNotEvent: Boolean get() = start == null
 }

@@ -65,7 +65,9 @@ internal fun MemoryDatePicker(
     /** Caption of [saved] beside the SET key. */
     savedLabel: String = "SAVED",
     /** Drawn just above the SET row, e.g. a time field. */
-    beforeSet: (@Composable () -> Unit)? = null
+    beforeSet: (@Composable () -> Unit)? = null,
+    /** SET is lit from the start (the event picker also sets the time, which [current] alone does not show). */
+    alwaysSettable: Boolean = false
 ) {
     val colors = LocalKistColors.current
     val palette = op1Palette()
@@ -154,7 +156,7 @@ internal fun MemoryDatePicker(
                 color = palette.inkMuted,
                 modifier = Modifier.weight(1f)
             )
-            val canSet = selected != current
+            val canSet = alwaysSettable || selected != current
             Surface(
                 modifier = Modifier
                     .alpha(if (canSet) 1f else 0.45f)

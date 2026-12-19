@@ -38,6 +38,7 @@ import io.github.tebben.kist.core.model.EnrichmentStage
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.EventDate
+import io.github.tebben.kist.core.model.UserEvent
 import io.github.tebben.kist.core.model.FtsRanker
 import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.KnownPlace
@@ -1054,6 +1055,28 @@ class KistRepository(
     }
 
     /**
+     * The user's fix of [memoryId]'s event (ADR 0023), kept in `memory_user_events`: [start] is the event's date (and
+     * time), `null` marks it "not an event". Raw text and derived dates stay as they are.
+     */
+    suspend fun setUserEvent(memoryId: Long, start: EventDate?): MemoryRecord? = withContext(ioDispatcher) {
+        dbHelper.writableDatabase.replaceOrThrow("memory_user_events", null, ContentValues().apply {
+            put("memory_id", memoryId)
+            put("status", if (start == null) USER_EVENT_NONE else USER_EVENT_SET)
+            put("event_token", start?.token)
+            put("set_at_iso", KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
+        })
+        notifyChanged()
+        getRecordsByIds(listOf(memoryId)).firstOrNull()
+    }
+
+    /** Drops the user's event fix of [memoryId], so Kist decides again from the text (the undo of [setUserEvent]). */
+    suspend fun resetUserEvent(memoryId: Long): MemoryRecord? = withContext(ioDispatcher) {
+        dbHelper.writableDatabase.delete("memory_user_events", "memory_id = ?", arrayOf(memoryId.toString()))
+        notifyChanged()
+        getRecordsByIds(listOf(memoryId)).firstOrNull()
+    }
+
+    /**
      * Moves [memoryId] to [date] (ADR 0022), keeping its time of day: stored in the `memory_user_dates` overlay, never
      * in `raw_memories`. `null`, or the day it was saved, removes the overlay. Stream, Vault and Ask follow the new
      * day. A receipt whose facts fell back to the saved day gets them rebuilt; an AI caption is kept.
@@ -1716,6 +1739,13 @@ class KistRepository(
         return "(ut.media_type = '${type.name}' OR d.media_type = '${type.name}'$byKind)"
     }
 
+    /** `NONE` = "not an event"; `EVENT` with a token = the user's date; anything unreadable = no overlay. */
+    private fun readUserEvent(status: String?, token: String?): UserEvent? = when (status) {
+        USER_EVENT_NONE -> UserEvent(null)
+        USER_EVENT_SET -> token?.let { EventDate.parse(it) }?.let { UserEvent(it) }
+        else -> null
+    }
+
     private fun readRecord(c: Cursor): MemoryRecord {
         val id = c.getLong(0)
         val kind = runCatching { MemoryKind.valueOf(c.getString(1)) }.getOrDefault(MemoryKind.FACT)
@@ -1733,6 +1763,7 @@ class KistRepository(
             originalDate = if (redated) c.getString(5) else null,
             originalTime = if (redated) c.getString(6) else null,
             mediaModifiedIso = c.getString(40),
+            userEvent = readUserEvent(c.getString(44), c.getString(45)),
             exifLocation = c.getString(7),
             editedText = c.getString(22),
             editedAtIso = c.getString(23),
@@ -1859,6 +1890,8 @@ class KistRepository(
          */
         private val FTS_COLUMN_WEIGHTS = doubleArrayOf(0.0, 2.0, 0.8, 1.0, 1.0, 1.5, 1.0)
         /** The day a memory shows: the user's pick (ADR 0022), otherwise the day it was saved. */
+        private const val USER_EVENT_NONE = "NONE"
+        private const val USER_EVENT_SET = "EVENT"
         private const val EFFECTIVE_DATE = "COALESCE(ud.captured_date, r.captured_date)"
         private const val EFFECTIVE_TIME = "COALESCE(ud.captured_time, r.captured_time)"
 
@@ -1888,7 +1921,8 @@ class KistRepository(
                 loc.latitude, loc.longitude, loc.accuracy_m, loc.source,
                 p.memory_id, p.offline_label, p.geocoder_label, p.known_place_id, kp.name,
                 ud.captured_date, ud.captured_time, r.media_modified_iso,
-                f.stage, f.reason, f.failed_at_iso
+                f.stage, f.reason, f.failed_at_iso,
+                ue.status, ue.event_token
             FROM raw_memories r
             JOIN derived_enrichments d ON d.memory_id = r.id
             JOIN spaces s ON s.id = d.space_id
@@ -1899,6 +1933,7 @@ class KistRepository(
             LEFT JOIN known_places kp ON kp.id = p.known_place_id
             LEFT JOIN memory_user_dates ud ON ud.memory_id = r.id
             LEFT JOIN enrichment_failures f ON f.memory_id = r.id
+            LEFT JOIN memory_user_events ue ON ue.memory_id = r.id
         """.trimIndent()
     }
 }
