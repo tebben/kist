@@ -1224,6 +1224,7 @@ fun KistApp(
         currentAppId = context.packageName
     )
 
+    val reminderSettings by container.reminderScheduler.settings.state.collectAsStateWithLifecycle()
     inspectedMemory?.let { record ->
         MemoryInspectorSheet(
             record = record,
@@ -1296,6 +1297,11 @@ fun KistApp(
                     }
                     refreshVaultData()
                 }
+            },
+            remind = reminderSettings.takeIf { it.enabled }?.let { record.raw.id !in it.muted },
+            onSetRemind = { on ->
+                container.reminderScheduler.settings.setMuted(record.raw.id, !on)
+                if (!on) container.reminderScheduler.dismiss(record.raw.id)
             },
             onSetDate = { date ->
                 scope.launch {
