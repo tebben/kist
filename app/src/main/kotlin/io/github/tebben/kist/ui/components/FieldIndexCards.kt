@@ -330,12 +330,14 @@ private val UNIFORM_SLOT_HEIGHT = 80.dp
  * inspector shows it. [footer] (Vault tags) sits on the plate's bottom edge.
  */
 @Composable
-private fun MemorySlot(
+internal fun MemorySlot(
     record: MemoryRecord,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     lead: @Composable BoxScope.() -> Unit,
     footer: (@Composable () -> Unit)? = null,
+    /** Replaces the default `HH:mm  ◎ PLACE · SPACE` header row. */
+    header: (@Composable () -> Unit)? = null,
     body: @Composable () -> Unit
 ) {
     val palette = op1Palette()
@@ -386,7 +388,7 @@ private fun MemorySlot(
                 .op1TopCatchlight(isLight)
                 .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 8.dp)
         ) {
-            SlotHeaderRow(record, palette, isLight)
+            if (header != null) header() else SlotHeaderRow(record, palette, isLight)
             Spacer(Modifier.height(6.dp))
             body()
             if (footer != null) {
@@ -446,7 +448,7 @@ private fun SlotHeaderRow(record: MemoryRecord, palette: Op1Palette, isLight: Bo
 
 /** Space as a 5.dp colour square plus its code in quiet ink; Inbox shows only the word. */
 @Composable
-private fun SpaceMark(space: Space, palette: Op1Palette) {
+internal fun SpaceMark(space: Space, palette: Op1Palette) {
     val isInbox = space.code.equals("INBOX", ignoreCase = true)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         if (!isInbox) {
@@ -491,7 +493,7 @@ private fun BoxScope.ProcessingVeil(label: String) {
 
 /** Bead-blasted anodized data block that fills the lead tile; children sit centred like a stamped readout. */
 @Composable
-private fun BoxScope.DataBlock(content: @Composable ColumnScope.() -> Unit) {
+internal fun BoxScope.DataBlock(content: @Composable ColumnScope.() -> Unit) {
     val palette = op1Palette()
     val isLight = palette.tileFlat.luminance() > 0.5f
     Column(
@@ -507,7 +509,7 @@ private fun BoxScope.DataBlock(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun DataLabel(text: String, color: Color? = null) {
+internal fun DataLabel(text: String, color: Color? = null) {
     val palette = op1Palette()
     val isLight = palette.tileFlat.luminance() > 0.5f
     Op1RecessedText(
@@ -565,6 +567,7 @@ private fun BoxScope.EventBlock(event: EventDate) {
     val colors = LocalKistColors.current
     val palette = op1Palette()
     val today = KistClock.today()
+    val openDay = LocalOpenEventDay.current
     val upcoming = !event.date.isBefore(today)
     val top = when {
         event.date == today -> "TODAY"
@@ -583,7 +586,14 @@ private fun BoxScope.EventBlock(event: EventDate) {
         val far = event.date.isAfter(today.plusMonths(11)) || event.date.year < today.year
         DataLabel(listOfNotNull(month, if (far) event.date.year.toString() else event.time?.toString()).joinToString(" "))
     }
+    if (openDay != null) {
+        // The calendar tile opens that day in the Vault DATES view; the rest of the slot still opens the memory.
+        Box(Modifier.matchParentSize().clickable(onClickLabel = "Show in dates") { openDay(event.date) })
+    }
 }
+
+/** Opens the Vault DATES view at a day; set by the app so a slot's calendar tile can jump there. */
+val LocalOpenEventDay = androidx.compose.runtime.staticCompositionLocalOf<((LocalDate) -> Unit)?> { null }
 
 /** Checklist note: the item count as the readout, or done/total once items are ticked. */
 @Composable
@@ -699,7 +709,7 @@ internal fun slotPreview(text: String): String {
 
 /** Slot meta line: smaller than labels, all caps (`■ INBOX  TODAY 19:36 · PHOTO`). */
 @Composable
-private fun MetaStyle(): TextStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.7.sp)
+internal fun MetaStyle(): TextStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.7.sp)
 
 /** Four-to-five letter type codes for the slot column, like labels on a hardware panel. */
 internal fun shortType(type: MediaType): String = when (type) {
@@ -763,7 +773,7 @@ private fun PhotoContactCard(
  *   line breaks are present.
  */
 @Composable
-private fun SlotPreviewText(text: String, maxLines: Int, dimmed: Boolean = false) {
+internal fun SlotPreviewText(text: String, maxLines: Int, dimmed: Boolean = false) {
     val base = LocalKistColors.current
     // AI-written captions read one step quieter than the user's own words, so no `AI` tag is needed.
     val colors = if (dimmed) base.copy(ink = base.ink.copy(alpha = 0.74f)) else base
@@ -995,6 +1005,13 @@ private fun FileIndexCard(
             }
         }
     }
+}
+
+/** What a slot's body says for [record], whatever its type: the note, else the AI caption or the file's first lines. */
+internal fun slotBodyText(record: MemoryRecord): String = when (record.raw.kind) {
+    MemoryKind.FACT -> record.raw.text
+    MemoryKind.FILE -> fileCardText(record)
+    else -> imageCardText(record)
 }
 
 private fun fileCardText(record: MemoryRecord): String {

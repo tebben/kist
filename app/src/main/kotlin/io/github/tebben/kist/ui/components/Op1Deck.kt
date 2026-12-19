@@ -802,11 +802,18 @@ fun Op1UnibodyHeader(
     onOpenEngine: () -> Unit,
     onToggleStyle: () -> Unit,
     scrollProgress: () -> Float = { 0f },
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Tapping the ticker line (e.g. `NEXT …` opens the Vault DATES view); `null` leaves it inert. */
+    onTickerClick: (() -> Unit)? = null
 ) {
     val colors = LocalKistColors.current
     val palette = op1Palette()
     val haptics = rememberKistHaptics()
+    val tickerTap = if (onTickerClick != null && !busy) {
+        Modifier.clickable(onClickLabel = "Open") { haptics.tick(); onTickerClick() }
+    } else {
+        Modifier
+    }
     val animatedModeColor by animateColorAsState(modeColor, tween(220), label = "oled-mode-color")
     val oledShape = RoundedCornerShape(topStart = 4.dp, topEnd = Op1TileCorner, bottomStart = Op1TileCorner, bottomEnd = Op1TileCorner)
 
@@ -847,7 +854,7 @@ fun Op1UnibodyHeader(
                     )
                     Box(Modifier.width(1.dp).height(16.dp).background(colors.displayDim))
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).then(tickerTap),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -929,7 +936,7 @@ fun Op1UnibodyHeader(
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(colors.displayDim))
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(16.dp).then(tickerTap),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {

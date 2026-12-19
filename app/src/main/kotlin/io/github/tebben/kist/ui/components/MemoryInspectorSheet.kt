@@ -98,7 +98,7 @@ private const val SHEET_SCRIM_ALPHA = 0.72f
 
 /** Machined anodized top handle bar of the sheet with subtle detent ticks and top bevel sheen. */
 @Composable
-private fun SheetLid(palette: Op1Palette) {
+internal fun SheetLid(palette: Op1Palette) {
     Column(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.chassisTopHighlight))
         Box(
@@ -178,7 +178,9 @@ fun MemoryInspectorSheet(
     /** True while [onReindex] runs for this memory. */
     reindexing: Boolean = false,
     /** Opens with the DETAILS fold unfolded (screenshots). */
-    initiallyOpenDetails: Boolean = false
+    initiallyOpenDetails: Boolean = false,
+    /** Spec row for the memory's event, given its row number; replaces the `N UPCOMING` dates fold. */
+    eventRow: (@Composable (number: String) -> Unit)? = null
 ) {
     val colors = LocalKistColors.current
     val context = LocalContext.current
@@ -354,7 +356,7 @@ fun MemoryInspectorSheet(
                     // Numbers are fixed up front: a counter bumped while composing would drift on recomposition.
                     val typeNumber = 3
                     val datesNumber = if (hasType) 4 else 3
-                    val detailsNumber = datesNumber + if (upcoming.size > 1) 1 else 0
+                    val detailsNumber = datesNumber + if (eventRow != null || upcoming.size > 1) 1 else 0
                     val typeUserSet = record.raw.userMediaType != null || record.raw.userKeepsNote
 
                     SpecIndexCard(palette = palette) {
@@ -421,7 +423,10 @@ fun MemoryInspectorSheet(
                                 }
                             }
                         }
-                        if (upcoming.size > 1) {
+                        if (eventRow != null) {
+                            SpecRule()
+                            eventRow("%02d".format(datesNumber))
+                        } else if (upcoming.size > 1) {
                             SpecRule()
                             SpecIndexRow(
                                 number = "%02d".format(datesNumber),
@@ -450,7 +455,7 @@ fun MemoryInspectorSheet(
                 if (!isEditing) {
                     InspectorActionBar(
                         hasMedia = mediaFile != null,
-                        hasUpcoming = upcoming.isNotEmpty(),
+                        hasUpcoming = eventRow == null && upcoming.isNotEmpty(),
                         copied = copied,
                         onEdit = { isEditing = true },
                         onOpenMedia = onOpenMedia,
@@ -1218,7 +1223,7 @@ private fun SpecIndexCard(palette: Op1Palette, content: @Composable ColumnScope.
 }
 
 @Composable
-private fun SpecRule() {
+internal fun SpecRule() {
     HorizontalDivider(thickness = 1.dp, color = op1Palette().seam)
 }
 
@@ -1227,7 +1232,7 @@ private fun SpecRule() {
  * row; opening it shows [content] (the chips to pick from, or the details). [onToggle] `null` keeps it open.
  */
 @Composable
-private fun SpecIndexRow(
+internal fun SpecIndexRow(
     number: String,
     label: String,
     led: Color,
@@ -1346,7 +1351,7 @@ private fun DuplicatesCard(duplicates: List<DuplicateMatch>, onOpenMemory: (Memo
 }
 
 @Composable
-private fun InspectorChip(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun InspectorChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = LocalKistColors.current
     val palette = op1Palette()
     val haptics = rememberKistHaptics()
