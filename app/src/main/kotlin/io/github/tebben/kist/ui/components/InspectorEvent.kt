@@ -97,4 +97,5 @@ internal fun eventValue(event: MemoryEvent): String {
     return listOfNotNull("$lead $month$year", event.start.time?.toString()).joinToString(" ")
 }
 
-private val EVENT_TIME = Regex("""^([01]?\d|2[0-3])[:.]?([0-5]\d)$""")
+// `[\:` not `[:`: Android's ICU regex reads `[:` as a POSIX property (`[:alpha:]`) and throws on device.
+private val EVENT_TIME = Regex("""^([01]?\d|2[0-3])[\:.]?([0-5]\d)$""")

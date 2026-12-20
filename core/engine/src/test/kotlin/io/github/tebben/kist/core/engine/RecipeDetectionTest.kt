@@ -342,8 +342,15 @@ class RecipeDetectionTest {
 
     @Test
     fun `ingredient lines need a kitchen unit and no price`() {
-        val evidence = RecipeEvidence.from("200 g bloem\nbloem 200 g\n2 el olie\n2 eieren\nBLOEM 1 KG 1,15\n4 grote uien")
-        assertEquals(3, evidence.ingredientLines)
+        val evidence = RecipeEvidence.from("200 g bloem\nbloem 200 g\nBloem: 200 g\n2 el olie\n2 eieren\nBLOEM 1 KG 1,15\n4 grote uien")
+        assertEquals(4, evidence.ingredientLines)
+    }
+
+    @Test
+    fun `uppercase accented cooking verbs and recipe word match case-insensitively`() {
+        val evidence = RecipeEvidence.from("RECEPT\nÉPLUCHEZ les pommes, RÜHREN, MÉLANGEZ, SAUTÉ et AÑADE.")
+        assertTrue(evidence.hasRecipeWord)
+        assertEquals(5, evidence.cookingVerbs)
     }
 
     @Test
@@ -355,7 +362,7 @@ class RecipeDetectionTest {
 
     @Test
     fun `servings forms`() {
-        listOf("4 personen", "Serves 6", "Servings: 4", "voor 2 pers.", "für 4 Personen", "6 porties", "pour 4 personnes")
+        listOf("4 personen", "Serves 6", "Servings: 4", "Yields: 2", "voor 2 pers.", "für 4 Personen", "6 porties", "pour 4 personnes")
             .forEach { assertTrue(it, RecipeEvidence.from(it).hasServings) }
     }
 

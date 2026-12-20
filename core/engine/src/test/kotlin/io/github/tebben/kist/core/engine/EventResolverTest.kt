@@ -120,6 +120,17 @@ class EventResolverTest {
     }
 
     @Test
+    fun `dotted time, colon time, and full-width colon venue`() {
+        val dotted = resolve("Concert 2027-01-09 20.15\nLocatie：W2", kind = MemoryKind.FILE, type = MediaType.TICKET)!!
+        assertEquals(EventDate(LocalDate.of(2027, 1, 9), LocalTime.of(20, 15)), dotted.start)
+        assertEquals("W2", dotted.venue)
+
+        val colon = resolve("Concert 2027-01-09 20:15\nLocatie：W2", kind = MemoryKind.FILE, type = MediaType.TICKET)!!
+        assertEquals(EventDate(LocalDate.of(2027, 1, 9), LocalTime.of(20, 15)), colon.start)
+        assertEquals("W2", colon.venue)
+    }
+
+    @Test
     fun `italian month abbreviations without a year are ignored`() {
         assertNull(resolve("Bestel 2 set handdoeken voor de vakantie"))
     }
