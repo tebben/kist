@@ -11,11 +11,13 @@ data class MemoryLlmEnrichment(
     val modelId: String
 )
 
-/** Parsed `SUMMARY / TAGS / SPACE` block before the caption and model ID are attached. */
+/** Parsed `CAPTION / SUMMARY / TAGS / SPACE` block before the model ID is attached. */
 data class ParsedEnrichmentBlock(
     val summary: String?,
     val tags: List<String>,
-    val spaceCode: String?
+    val spaceCode: String?,
+    /** Only filled by the single-pass image reply ([parseImageEnrichment]). */
+    val caption: String? = null
 )
 
 /**
@@ -121,6 +123,26 @@ object LlmEnrichmentParser {
             .trim()
         if (token.lowercase() in noneValues) return null
         return allowedSpaceCodes.firstOrNull { it.equals(token, ignoreCase = true) }
+    }
+
+    /**
+     * Parses the single-pass image reply: `CAPTION:`, `TAGS:` and `SPACE:` lines. When the model skipped the
+     * `CAPTION:` label and just wrote the description, the first unlabelled line is taken as the caption.
+     */
+    fun parseImageEnrichment(raw: String, allowedSpaceCodes: Set<String>): ParsedEnrichmentBlock {
+        val cleaned = cleanModelText(raw)
+        val block = parseEnrichment(cleaned, allowedSpaceCodes)
+        val labelled = cleaned.lines().firstNotNullOfOrNull { line ->
+            fieldLine.find(line)
+                ?.takeIf { it.groupValues[1].equals("caption", ignoreCase = true) }
+                ?.groupValues?.get(2)
+                ?.let(::cleanCaption)
+        }
+        val caption = labelled ?: cleaned.lines()
+            .map { it.trim() }
+            .firstOrNull { it.isNotBlank() && fieldLine.find(it) == null }
+            ?.let(::cleanCaption)
+        return block.copy(summary = null, caption = caption?.takeUnless { it.lowercase() in noneValues })
     }
 
     /** One plain sentence: stray `**bold**` or `` `code` `` from the model is unwrapped, never stored. */

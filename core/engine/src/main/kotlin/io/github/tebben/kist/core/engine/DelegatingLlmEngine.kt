@@ -80,6 +80,17 @@ class DelegatingLlmEngine(
         }
     }
 
+    override suspend fun describeImage(imagePath: String, prompt: String, maxTokens: Int): String {
+        val primary = acquirePrimary() ?: return fallback.describeImage(imagePath, prompt, maxTokens)
+        return try {
+            primary.describeImage(imagePath, prompt, maxTokens)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IllegalStateException) {
+            fallback.describeImage(imagePath, prompt, maxTokens)
+        }
+    }
+
     override suspend fun unload() {
         primaries.values.forEach { it.unload() }
         fallback.unload()
@@ -130,6 +141,9 @@ class DelegatingLlmEngine(
 
         override suspend fun describeImage(imagePath: String, prompt: String): String =
             tracked { delegate.describeImage(imagePath, prompt) }
+
+        override suspend fun describeImage(imagePath: String, prompt: String, maxTokens: Int): String =
+            tracked { delegate.describeImage(imagePath, prompt, maxTokens) }
 
         override suspend fun unload() = delegate.unload()
 

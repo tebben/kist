@@ -7,8 +7,8 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import androidx.exifinterface.media.ExifInterface
 import io.github.tebben.kist.core.engine.OcrQuad
+import io.github.tebben.kist.core.engine.RecognitionBatcher
 import java.io.File
-import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 
@@ -65,6 +65,13 @@ internal object PaddleOcrImagePrep {
         }
     }
 
+    /** A copy of [source] turned 180°, for the upside-down retry ([io.github.tebben.kist.core.engine.OcrOrientationPolicy]). */
+    fun rotate180(source: Bitmap): Bitmap? = try {
+        Bitmap.createBitmap(source, 0, 0, source.width, source.height, Matrix().apply { postRotate(180f) }, true)
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+
     /** Builds a `[1, 3, detH, detW]` BGR CHW float tensor normalized with ImageNet BGR stats. */
     fun buildDetInputTensor(source: Bitmap, detW: Int, detH: Int): FloatArray {
         val scaled = if (source.width == detW && source.height == detH) {
@@ -97,7 +104,8 @@ internal object PaddleOcrImagePrep {
 
     /**
      * Perspective-warps [quad] from [source] to fixed height [recH], preserves aspect ratio up to
-     * [maxRecW], right-pads with `0f` up to [minRecW], and returns `(bgrChwTensor, tensorW)`.
+     * [maxRecW], right-pads with `0f` up to [minRecW], and returns `(bgrChwTensor, tensorW)`. For a batch,
+     * pass the batch's shared width as [minRecW] so every crop pads to the same size.
      */
     fun buildRecInputTensor(
         source: Bitmap,
@@ -115,13 +123,8 @@ internal object PaddleOcrImagePrep {
             hypot(quad.br.x - quad.tr.x, quad.br.y - quad.tr.y)
         )
 
-        val isVertical = edgeH > 1.5f * edgeW
-        val aspect = if (isVertical) {
-            edgeH / edgeW.coerceAtLeast(1f)
-        } else {
-            edgeW / edgeH.coerceAtLeast(1f)
-        }
-        val resizedW = ceil((recH * aspect).toDouble()).toInt().coerceIn(1, maxRecW)
+        val isVertical = RecognitionBatcher.isVertical(edgeW, edgeH)
+        val resizedW = RecognitionBatcher.resizedWidth(RecognitionBatcher.aspectRatio(quad), recH, maxRecW)
         val tensorW = max(minRecW, resizedW)
 
         val srcPts = if (isVertical) {

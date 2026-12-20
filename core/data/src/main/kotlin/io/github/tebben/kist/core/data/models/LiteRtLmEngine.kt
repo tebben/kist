@@ -164,10 +164,13 @@ class LiteRtLmEngine(
         }
     }
 
-    override suspend fun describeImage(imagePath: String, prompt: String): String {
+    override suspend fun describeImage(imagePath: String, prompt: String): String =
+        describeImage(imagePath, prompt, CAPTION_MAX_TOKENS)
+
+    override suspend fun describeImage(imagePath: String, prompt: String, maxTokens: Int): String {
         val jpeg = VisionImagePrep.encodeJpeg(imagePath)
             ?: throw IllegalStateException("Unable to decode image for captioning")
-        return runConversation(CAPTION_MAX_TOKENS) {
+        return runConversation(maxTokens) {
             Contents.of(Content.ImageBytes(jpeg), Content.Text(prompt))
         }
     }

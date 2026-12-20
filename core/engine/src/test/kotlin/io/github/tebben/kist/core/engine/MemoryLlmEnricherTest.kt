@@ -16,15 +16,18 @@ class MemoryLlmEnricherTest {
     private val home = Space(2L, "HOME", "Home & Gear", "Appliances, warranties", 0xFF2B5B84L)
 
     private class ScriptedLlm(
-        private val caption: String = "A plate of spaghetti alle vongole on a terrace.",
+        private val imageReply: String =
+            "CAPTION: A plate of spaghetti alle vongole on a terrace.\nTAGS: pasta, napoli\nSPACE: TRAVEL",
         private val reply: String = "SUMMARY: Dinner at Da Michele in Napoli.\nTAGS: pasta, napoli\nSPACE: TRAVEL",
-        private val fail: Boolean = false
+        private val fail: Boolean = false,
+        private val imageReplies: List<String> = emptyList()
     ) : LlmEngine {
         override val modelId: String = ModelCatalog.GEMMA_4_E2B_ID
         override val isReady: Boolean = true
         val prompts = mutableListOf<String>()
         var imageCalls = 0
         val imagePrompts = mutableListOf<String>()
+        val imageBudgets = mutableListOf<Int>()
 
         override suspend fun generate(prompt: String, maxTokens: Int): String {
             if (fail) throw IllegalStateException("native failure")
@@ -32,10 +35,15 @@ class MemoryLlmEnricherTest {
             return reply
         }
 
-        override suspend fun describeImage(imagePath: String, prompt: String): String {
+        override suspend fun describeImage(imagePath: String, prompt: String): String =
+            error("enrichment must pass an output budget")
+
+        override suspend fun describeImage(imagePath: String, prompt: String, maxTokens: Int): String {
+            if (fail) throw IllegalStateException("native failure")
             imageCalls++
             imagePrompts += prompt
-            return caption
+            imageBudgets += maxTokens
+            return imageReplies.getOrNull(imageCalls - 1) ?: imageReply
         }
 
         override suspend fun unload() = Unit
@@ -54,21 +62,62 @@ class MemoryLlmEnricherTest {
         )
 
     @Test
-    fun `photo pass captions the image and feeds the caption into one extraction call`() = runBlocking {
+    fun `photo takes one vision pass for caption, tags and space and no text pass`() = runBlocking {
         val llm = ScriptedLlm()
         val enricher = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true })
 
         val result = enricher.enrich(input(MemoryKind.PHOTO, imagePath = "/vault/media/p.jpg"))!!
 
         assertEquals(1, llm.imageCalls)
-        assertEquals(1, llm.prompts.size)
-        assertTrue(llm.prompts.single().contains("Photo: A plate of spaghetti alle vongole"))
-        assertTrue(llm.prompts.single().contains("- TRAVEL: Travel — Trips, restaurants abroad, hotels"))
+        assertEquals(0, llm.prompts.size)
+        assertEquals(listOf(192), llm.imageBudgets)
+        val prompt = llm.imagePrompts.single()
+        assertTrue(prompt.contains("CAPTION: " + LlmEnrichmentPrompts.PHOTO_CAPTION_PROMPT))
+        assertTrue(prompt.contains("- TRAVEL: Travel — Trips, restaurants abroad, hotels"))
+        assertTrue(prompt.contains("User's note (already saved, do not repeat it in the CAPTION): Dinner in Napoli"))
+        assertTrue(prompt.contains("Location: NAPOLI, IT"))
         assertEquals("A plate of spaghetti alle vongole on a terrace.", result.caption)
-        assertEquals("Dinner at Da Michele in Napoli.", result.summary)
+        assertNull(result.summary)
         assertEquals(listOf("#pasta", "#napoli"), result.tags)
         assertEquals("TRAVEL", result.spaceCode)
         assertEquals(ModelCatalog.GEMMA_4_E2B_ID, result.modelId)
+    }
+
+    @Test
+    fun `unlabelled vision reply still yields a caption`() = runBlocking {
+        val llm = ScriptedLlm(imageReply = "**A plate of pasta on a terrace.**\nTAGS: pasta\nSPACE: NONE")
+        val result = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true })
+            .enrich(input(MemoryKind.PHOTO, imagePath = "/vault/media/p.jpg"))!!
+
+        assertEquals("A plate of pasta on a terrace.", result.caption)
+        assertEquals(listOf("#pasta"), result.tags)
+        assertNull(result.spaceCode)
+    }
+
+    @Test
+    fun `caption in the wrong language gets one retry`() = runBlocking {
+        val dutch = "CAPTION: Een bord spaghetti met vongole op een terras aan de haven van de stad.\nTAGS: pasta"
+        val english = "CAPTION: A plate of spaghetti with clams on a terrace by the harbour of the city.\nTAGS: pasta"
+        val llm = ScriptedLlm(imageReplies = listOf(dutch, english))
+        val enricher = MemoryLlmEnricher(
+            acquireEngine = { llm },
+            isEngineAvailable = { true },
+            summaryLanguage = { SummaryLanguage.Fixed(SummaryLanguages.ENGLISH) }
+        )
+
+        val result = enricher.enrich(input(MemoryKind.PHOTO, imagePath = "/vault/media/p.jpg"))!!
+
+        assertEquals(2, llm.imageCalls)
+        assertTrue(llm.imagePrompts.last().contains(SummaryLanguagePrompts.imageRetryInstruction(SummaryLanguages.ENGLISH)))
+        assertEquals("A plate of spaghetti with clams on a terrace by the harbour of the city.", result.caption)
+    }
+
+    @Test
+    fun `empty vision reply is a failure on this memory`() = runBlocking {
+        val llm = ScriptedLlm(imageReply = "TAGS:\nSPACE: NONE")
+        val outcome = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true })
+            .enrichOutcome(input(MemoryKind.PHOTO, imagePath = "/vault/media/p.jpg"))
+        assertEquals(LlmEnrichmentOutcome.Failed("AI gave no usable text"), outcome)
     }
 
     @Test
@@ -114,17 +163,14 @@ class MemoryLlmEnricherTest {
     @Test
     fun `prompt truncates long OCR text`() {
         val longOcr = "X".repeat(LlmEnrichmentPrompts.MAX_OCR_CHARS + 500)
-        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(
-            input(MemoryKind.RECEIPT).copy(ocrText = longOcr),
-            caption = null
-        )
+        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(input(MemoryKind.RECEIPT).copy(ocrText = longOcr))
         val ocrLine = prompt.lines().single { it.startsWith("OCR: ") }
         assertEquals(LlmEnrichmentPrompts.MAX_OCR_CHARS, ocrLine.removePrefix("OCR: ").length)
     }
 
     @Test
-    fun `screenshot caption uses the screenshot prompt with OCR text and labels the caption`() = runBlocking {
-        val llm = ScriptedLlm(caption = "WhatsApp chat with Anna planning a Saturday market visit at 10:00.")
+    fun `screenshot prompt carries OCR text and the screenshot caption rule`() = runBlocking {
+        val llm = ScriptedLlm(imageReply = "CAPTION: WhatsApp chat with Anna planning a Saturday market visit at 10:00.\nTAGS: market")
         val enricher = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true })
 
         val screenshot = input(MemoryKind.IMAGE, imagePath = "/vault/media/s.png")
@@ -132,12 +178,11 @@ class MemoryLlmEnricherTest {
         val result = enricher.enrich(screenshot)!!
 
         val visionPrompt = llm.imagePrompts.single()
-        assertTrue(visionPrompt.startsWith(LlmEnrichmentPrompts.SCREENSHOT_CAPTION_PROMPT))
+        assertTrue(visionPrompt.contains("CAPTION: " + LlmEnrichmentPrompts.SCREENSHOT_CAPTION_PROMPT))
+        assertTrue(visionPrompt.contains("Context (screenshot, 2026-07-14):"))
         assertTrue(visionPrompt.contains("Om 10:00 bij de fontein"))
-        val prompt = llm.prompts.single()
-        assertTrue(prompt.contains("Memory (screenshot, 2026-07-14):"))
-        assertTrue(prompt.contains("Screenshot: WhatsApp chat with Anna"))
         assertEquals("WhatsApp chat with Anna planning a Saturday market visit at 10:00.", result.caption)
+        assertNull(result.summary)
     }
 
     @Test
@@ -153,27 +198,23 @@ class MemoryLlmEnricherTest {
     }
 
     @Test
-    fun `photo caption prompt never carries OCR text`() {
-        assertEquals(
-            LlmEnrichmentPrompts.PHOTO_CAPTION_PROMPT + " " +
-                SummaryLanguagePrompts.captionInstruction(SummaryLanguages.ENGLISH),
-            LlmEnrichmentPrompts.captionPrompt(MediaType.PHOTO, "Kalverstraat")
-        )
-        assertNull(LlmEnrichmentPrompts.captionPrompt(MediaType.RECEIPT, "TOTAAL 11,67"))
+    fun `photo prompt never carries OCR text and receipts get no vision prompt`() {
+        val photo = input(MemoryKind.PHOTO, imagePath = "/p.jpg").copy(ocrText = "Kalverstraat")
+        assertFalse(LlmEnrichmentPrompts.buildImageEnrichmentPrompt(photo, MediaType.PHOTO)!!.contains("Kalverstraat"))
+        assertNull(LlmEnrichmentPrompts.buildImageEnrichmentPrompt(photo.copy(ocrText = "TOTAAL 11,67"), MediaType.RECEIPT))
     }
 
     @Test
-    fun `photo with a typed note asks for what the image adds without repeating the note`() {
-        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(input(MemoryKind.PHOTO), caption = "A plate of pasta.")
+    fun `receipt with a typed note asks for what the attachment adds without repeating the note`() {
+        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(input(MemoryKind.RECEIPT))
 
         assertTrue(prompt.contains(LlmEnrichmentPrompts.ATTACHMENT_SUMMARY_RULE))
         assertTrue(prompt.contains("User's note (context only): Dinner in Napoli"))
-        assertTrue(prompt.contains("Photo: A plate of pasta."))
     }
 
     @Test
     fun `plain note keeps the plain summary rule`() {
-        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(input(MemoryKind.FACT), caption = null)
+        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(input(MemoryKind.FACT))
 
         assertTrue(prompt.contains(LlmEnrichmentPrompts.PLAIN_SUMMARY_RULE))
         assertFalse(prompt.contains(LlmEnrichmentPrompts.ATTACHMENT_SUMMARY_RULE))
@@ -182,24 +223,21 @@ class MemoryLlmEnricherTest {
 
     @Test
     fun `capture placeholder is left out of the prompt`() {
-        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(
-            input(MemoryKind.PHOTO).copy(rawText = "Captured photo"),
-            caption = "A plate of pasta."
-        )
-
+        val placeholder = input(MemoryKind.PHOTO, imagePath = "/p.jpg").copy(rawText = "Captured photo")
+        assertFalse(LlmEnrichmentPrompts.buildImageEnrichmentPrompt(placeholder, MediaType.PHOTO)!!.contains("Captured photo"))
+        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(input(MemoryKind.RECEIPT).copy(rawText = "Captured photo"))
         assertFalse(prompt.contains("Captured photo"))
         assertTrue(prompt.contains(LlmEnrichmentPrompts.PLAIN_SUMMARY_RULE))
     }
 
     @Test
-    fun `summary that only restates the note is dropped but the caption is kept`() = runBlocking {
+    fun `summary that only restates the note is dropped`() = runBlocking {
         val llm = ScriptedLlm(reply = "SUMMARY: Dinner in Napoli.\nTAGS: pasta, napoli\nSPACE: TRAVEL")
         val enricher = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true })
 
-        val result = enricher.enrich(input(MemoryKind.PHOTO, imagePath = "/vault/media/p.jpg"))!!
+        val result = enricher.enrich(input(MemoryKind.FACT))!!
 
         assertNull(result.summary)
-        assertEquals("A plate of spaghetti alle vongole on a terrace.", result.caption)
         assertEquals(listOf("#pasta", "#napoli"), result.tags)
     }
 
@@ -210,20 +248,5 @@ class MemoryLlmEnricherTest {
         assertFalse(LlmEnrichmentParser.restatesNote("Nap", "Dinner in Napoli"))
         assertFalse(LlmEnrichmentParser.restatesNote("Spaghetti alle vongole at Da Michele.", "Dinner in Napoli"))
         assertFalse(LlmEnrichmentParser.restatesNote("Dinner in Napoli", null))
-    }
-
-    @Test
-    fun `summary that rewords the caption is dropped and the prompt says the caption is saved`() = runBlocking {
-        val llm = ScriptedLlm(
-            caption = "A plate of spaghetti alle vongole on a terrace.",
-            reply = "SUMMARY: The photo shows spaghetti alle vongole on a plate on a terrace.\nTAGS: pasta\nSPACE: TRAVEL"
-        )
-        val enricher = MemoryLlmEnricher(acquireEngine = { llm }, isEngineAvailable = { true })
-
-        val result = enricher.enrich(input(MemoryKind.PHOTO, imagePath = "/vault/media/p.jpg"))!!
-
-        assertNull(result.summary)
-        assertEquals("A plate of spaghetti alle vongole on a terrace.", result.caption)
-        assertTrue(llm.prompts.first().contains(LlmEnrichmentPrompts.CAPTION_SAVED_RULE.format("Photo")))
     }
 }
