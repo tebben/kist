@@ -149,6 +149,13 @@ object GroundedPromptBuilder {
      */
     const val PROMPT_CHAR_BUDGET = 9_600
 
+    /**
+     * Repeated right above the final question: on the phone, Gemma E2B followed the system turn's facts rules but
+     * still mirrored a question's "what did we do" with "We ate ...". Small models weigh the last lines most.
+     */
+    const val CLOSING_REMINDER =
+        "Reply to the user in the second person (you), never in the first person (I, we), in the language of the question."
+
     /** Smallest per-record text excerpt the budget shrinks to before it drops whole records from the end. */
     private const val MIN_EXCERPT_CHARS = 300
 
@@ -193,7 +200,7 @@ object GroundedPromptBuilder {
             appendLine()
             appendLine("Archive:")
         }
-        val tail = "\nQuestion: $question"
+        val tail = "\n$CLOSING_REMINDER\nQuestion: $question"
         val recordBudget = charBudget - head.length - tail.length
         var rawCap = MAX_RAW_CHARS_PER_RECORD
         var ocrCap = MAX_OCR_CHARS_PER_RECORD
