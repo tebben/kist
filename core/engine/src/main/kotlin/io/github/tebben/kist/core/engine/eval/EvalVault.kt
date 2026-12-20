@@ -398,6 +398,23 @@ object EvalVault {
             tags = listOf("#markt", "#eten"), spot = DEN_BOSCH
         ),
 
+        // ── Notes with several moments (complete answers, order of events) ────────
+        Memory(
+            key = "tilburg_day", captured = at("2026-11-07", "23:40"), kind = MemoryKind.FACT, space = Space.TRAVEL,
+            text = "Dagje Tilburg met Ruud. 's Ochtends naar het TextielMuseum, mooie weefmachines. Daarna geluncht bij " +
+                "Burgerij in de Spoorzone, we hadden bitterballen en een broodje pulled pork. 's Avonds naar een " +
+                "voorstelling van Theater Tilburg, eerste helft wat traag maar het slot was sterk.",
+            summary = "Day trip to Tilburg with a museum visit and a theatre show.",
+            tags = listOf("#tilburg", "#uitje"), spot = TILBURG
+        ),
+        Memory(
+            key = "ghent_weekend", captured = at("2026-09-20", "22:15"), kind = MemoryKind.FACT, space = Space.TRAVEL,
+            text = "Ghent weekend: we started with a boat tour on the Leie, then climbed the Belfry. Before dinner we " +
+                "had beers at Het Waterhuis aan de Bierkant, and dinner itself was stoofvlees at Pakhuis.",
+            summary = "Weekend in Ghent with a boat tour and the Belfry.",
+            tags = listOf("#gent", "#weekend")
+        ),
+
         // ── Long multi-page document (passage chunking) ──────────────────────────
         Memory(
             key = "solar_warranty", captured = at("2026-08-15", "11:10"), kind = MemoryKind.FILE, mediaType = MediaType.DOCUMENT,

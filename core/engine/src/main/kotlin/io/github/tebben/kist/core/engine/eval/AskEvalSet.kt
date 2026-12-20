@@ -8,7 +8,10 @@ import java.time.LocalDate
 
 /** What a question mostly exercises; the report breaks scores down by this. */
 enum class EvalCategory {
-    RECEIPT, SPENDING, TICKET, EVENT, NOTE, PHOTO, PLACE, RELATIVE_DATE, NAME, FOLLOW_UP, NOT_IN_VAULT
+    RECEIPT, SPENDING, TICKET, EVENT, NOTE, PHOTO, PLACE, RELATIVE_DATE, NAME, FOLLOW_UP, NOT_IN_VAULT,
+
+    /** Complete answers from notes with several moments, kept in order, told to the user in the second person. */
+    ANSWER_STYLE
 }
 
 data class AskEvalCase(
@@ -39,6 +42,10 @@ object AskEvalSet {
     private fun d(iso: String) = MentionsDate(LocalDate.parse(iso))
     private fun has(vararg options: String) = AnyOf(options.toList())
     private fun not(vararg options: String) = NoneOf(options.toList())
+
+    /** The answer talks to the user ("jullie hebben"), not as the user ("we hebben"), whatever the note says. */
+    private val notFirstPersonNl = not("we hebben", "wij hebben", "we zijn ", "wij zijn ", "ik heb ")
+    private val notFirstPersonEn = not("we had", "we went", "we started", "we ate", "we did", "i had")
 
     val cases: List<AskEvalCase> = listOf(
         // ── Receipts ─────────────────────────────────────────────────────────────
@@ -323,6 +330,39 @@ object AskEvalSet {
             "Op welk nummer woont hij?",
             listOf("ladder_henk"), listOf(has("14")),
             history = listOf("Wie heeft mijn ladder?")
+        ),
+
+        // ── Answer style: every moment of a note, in order, addressed to the user ──
+        AskEvalCase(
+            "nl-tilburg-what-did-we-do", "nl", EvalCategory.ANSWER_STYLE,
+            "Wat hebben we allemaal gedaan op het dagje Tilburg?",
+            listOf("tilburg_day"),
+            listOf(has("TextielMuseum", "Textiel Museum"), has("Burgerij"), has("theater", "voorstelling"), notFirstPersonNl)
+        ),
+        AskEvalCase(
+            "nl-tilburg-lunch-where", "nl", EvalCategory.ANSWER_STYLE,
+            "Wat hebben we gegeten in Tilburg?",
+            listOf("tilburg_day"),
+            listOf(has("bitterbal", "pulled pork"), has("Burgerij"), notFirstPersonNl)
+        ),
+        AskEvalCase(
+            "nl-tilburg-eat-followup", "nl", EvalCategory.ANSWER_STYLE,
+            "En gegeten?",
+            listOf("tilburg_day"),
+            listOf(has("bitterbal", "pulled pork"), has("Burgerij"), not("tijdens de voorstelling", "in het theater gegeten"), notFirstPersonNl),
+            history = listOf("Wat hebben we gedaan in Tilburg met Ruud?")
+        ),
+        AskEvalCase(
+            "en-ghent-what-did-we-do", "en", EvalCategory.ANSWER_STYLE,
+            "What did we do during the Ghent weekend?",
+            listOf("ghent_weekend"),
+            listOf(has("boat"), has("Belfry"), has("Waterhuis"), has("Pakhuis"), notFirstPersonEn)
+        ),
+        AskEvalCase(
+            "en-ghent-before-dinner", "en", EvalCategory.ANSWER_STYLE,
+            "What did we do in Ghent right before dinner?",
+            listOf("ghent_weekend"),
+            listOf(has("Waterhuis", "beer"), notFirstPersonEn)
         ),
 
         // ── Not in the vault: the answer should say so ───────────────────────────

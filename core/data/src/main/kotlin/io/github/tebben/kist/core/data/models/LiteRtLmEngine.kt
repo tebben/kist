@@ -98,6 +98,7 @@ class LiteRtLmEngine(
         prompt: String,
         maxTokens: Int,
         imagePaths: List<String>,
+        systemPrompt: String?,
         onPartial: (String) -> Unit
     ): String {
         interactiveCalls.incrementAndGet()
@@ -121,7 +122,7 @@ class LiteRtLmEngine(
                     val active = engine ?: throw IllegalStateException("LiteRT-LM engine $modelId is not loaded")
                     val startMs = System.currentTimeMillis()
                     try {
-                        active.createConversation(conversationConfig(maxTokens)).use { conversation ->
+                        active.createConversation(conversationConfig(maxTokens, systemPrompt)).use { conversation ->
                             val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
                                 if (cause is CancellationException) {
                                     runCatching { conversation.cancelProcess() }
@@ -235,7 +236,9 @@ class LiteRtLmEngine(
         }
     }
 
-    private fun conversationConfig(maxTokens: Int) = ConversationConfig(
+    /** [systemPrompt] goes in Gemma's system turn, so role and rules stay apart from the records and question. */
+    private fun conversationConfig(maxTokens: Int, systemPrompt: String? = null) = ConversationConfig(
+        systemInstruction = systemPrompt?.takeIf { it.isNotBlank() }?.let { Contents.of(Content.Text(it)) },
         samplerConfig = SamplerConfig(TOP_K, TOP_P, TEMPERATURE, SEED),
         maxOutputToken = maxTokens
     )

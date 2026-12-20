@@ -110,6 +110,7 @@ class VisualAskSelectorTest {
                 prompt: String,
                 maxTokens: Int,
                 imagePaths: List<String>,
+                systemPrompt: String?,
                 onPartial: (String) -> Unit
             ): String {
                 capturedPrompts += prompt
