@@ -30,8 +30,9 @@ data class MediaText(
  * Reads the text of vault media for indexing and type detection, fully offline:
  * - images through [OcrEngine];
  * - `.txt` / `.md` as UTF-8, capped at [MAX_TEXT_CHARS];
- * - PDFs through the platform `PdfRenderer` (no extra dependency): the text layer on Android 15+, otherwise,
- *   or for scanned PDFs without one, each page rendered to an image and OCR'd. At most [MAX_PDF_PAGES] pages.
+ * - PDFs through the platform `PdfRenderer` (no extra dependency): the text layer on Android 15+ (up to
+ *   [MAX_PDF_TEXT_PAGES] pages), otherwise, or for scanned PDFs without one, each page rendered to an image
+ *   and OCR'd (up to [MAX_PDF_OCR_PAGES] pages).
  */
 class MediaTextReader(
     private val ocrEngine: OcrEngine,
@@ -76,7 +77,7 @@ class MediaTextReader(
     private fun readPdfTextLayer(file: File): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return null
         return openPdf(file) { renderer ->
-            (0 until minOf(renderer.pageCount, MAX_PDF_PAGES)).joinToString("\n\n") { index ->
+            (0 until minOf(renderer.pageCount, MAX_PDF_TEXT_PAGES)).joinToString("\n\n") { index ->
                 renderer.openPage(index).use { page -> page.textContents.joinToString("\n") { it.text } }
             }.trim()
         }
@@ -103,7 +104,7 @@ class MediaTextReader(
     }
 
     private fun renderPdfPages(file: File, dir: File): List<File> = openPdf(file) { renderer ->
-        (0 until minOf(renderer.pageCount, MAX_PDF_PAGES)).map { index ->
+        (0 until minOf(renderer.pageCount, MAX_PDF_OCR_PAGES)).map { index ->
             renderer.openPage(index).use { page ->
                 val scale = RENDER_LONG_SIDE_PX.toFloat() / max(page.width, page.height)
                 val width = (page.width * scale).roundToInt().coerceAtLeast(1)
@@ -134,9 +135,10 @@ class MediaTextReader(
     }
 
     companion object {
-        /** Small files only; longer text is cut (search and Ask see one memory per file, no chunking). */
-        const val MAX_TEXT_CHARS = 20_000
-        const val MAX_PDF_PAGES = 5
+        /** Small files only; longer text is cut so indexing and passage extraction stay bounded on device. */
+        const val MAX_TEXT_CHARS = 40_000
+        const val MAX_PDF_TEXT_PAGES = 15
+        const val MAX_PDF_OCR_PAGES = 8
         private const val RENDER_LONG_SIDE_PX = 2_000
         private const val SCRATCH_DIR_NAME = "pdf-ocr"
         private const val LOG_TAG = "KistMediaText"

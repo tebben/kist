@@ -145,4 +145,10 @@ class EventResolverTest {
         assertEquals(LocalDate.of(2026, 12, 24), resolve("in a week: pick up the bike")!!.start.date)
         assertNull(resolve("over 90 dagen is de garantie voorbij"))
     }
+
+    @Test
+    fun `dutch compound event words resolve without a time`() {
+        val event = resolve("Saskia gebeld: kerstdiner bij ons op 25 december", saved = LocalDate.of(2026, 12, 17))!!
+        assertEquals(LocalDate.of(2026, 12, 25), event.start.date)
+    }
 }

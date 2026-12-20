@@ -1020,6 +1020,19 @@ class KistRepository(
         recordReader.ordered(spaceId, receiptsOnly = true).filter { it.mediaType == MediaType.RECEIPT }
     }
 
+    override suspend fun listByCapturedDateRange(
+        startDateIso: String,
+        endDateIso: String,
+        spaceId: Long?,
+        limit: Int
+    ): List<MemoryRecord> = withContext(ioDispatcher) {
+        recordReader.byCapturedDateRange(startDateIso, endDateIso, spaceId, limit)
+    }
+
+    override suspend fun listEventCandidates(spaceId: Long?): List<MemoryRecord> = withContext(ioDispatcher) {
+        recordReader.eventCandidates(spaceId)
+    }
+
     /**
      * Permanently deletes [memoryId] at the user's request: the raw row (cascading to user edits, derived
      * enrichments and vectors), its FTS row, and its vault media copy.

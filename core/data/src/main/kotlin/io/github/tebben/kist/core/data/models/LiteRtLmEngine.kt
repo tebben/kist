@@ -17,7 +17,10 @@ import io.github.tebben.kist.core.model.ModelMemoryTier
 import io.github.tebben.kist.core.model.ModelRole
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import io.github.tebben.kist.core.engine.StreamAccumulator
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -91,30 +94,62 @@ class LiteRtLmEngine(
     override suspend fun generate(prompt: String, maxTokens: Int): String =
         runConversation(maxTokens) { Contents.of(Content.Text(prompt)) }
 
-    override suspend fun generateInteractive(prompt: String, maxTokens: Int, onPartial: (String) -> Unit): String {
+    override suspend fun generateInteractive(
+        prompt: String,
+        maxTokens: Int,
+        imagePaths: List<String>,
+        onPartial: (String) -> Unit
+    ): String {
         interactiveCalls.incrementAndGet()
         try {
             // Pre-empt a caption in progress; it notices and re-runs once this answer is done.
             backgroundConversation?.let { runCatching { it.cancelProcess() } }
             return withContext(ioDispatcher) {
+                val encodedJpeg = imagePaths.take(MAX_INTERACTIVE_IMAGES)
+                    .firstNotNullOfOrNull { path -> runCatching { VisionImagePrep.encodeJpeg(path) }.getOrNull() }
+                if (imagePaths.isNotEmpty() && encodedJpeg == null) {
+                    Log.w(LOG_TAG, "LiteRT-LM interactive image prep failed; falling back to text-only")
+                }
+                currentCoroutineContext().ensureActive()
+                val contents = if (encodedJpeg != null) {
+                    Contents.of(Content.ImageBytes(encodedJpeg), Content.Text(prompt))
+                } else {
+                    Contents.of(Content.Text(prompt))
+                }
                 engineMutex.withLock {
+                    currentCoroutineContext().ensureActive()
                     val active = engine ?: throw IllegalStateException("LiteRT-LM engine $modelId is not loaded")
                     val startMs = System.currentTimeMillis()
                     try {
                         active.createConversation(conversationConfig(maxTokens)).use { conversation ->
-                            val text = StringBuilder()
-                            conversation.sendMessageAsync(Contents.of(Content.Text(prompt))).collect { chunk ->
-                                StreamAccumulator.append(text, chunk.text(trim = false))
-                                onPartial(text.toString())
+                            val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+                                if (cause is CancellationException) {
+                                    runCatching { conversation.cancelProcess() }
+                                }
                             }
-                            Log.i(LOG_TAG, "LiteRT-LM $modelId streamed chars=${text.length} ms=${System.currentTimeMillis() - startMs}")
-                            text.toString().trim()
+                            try {
+                                val text = StringBuilder()
+                                conversation.sendMessageAsync(contents).collect { chunk ->
+                                    currentCoroutineContext().ensureActive()
+                                    StreamAccumulator.append(text, chunk.text(trim = false))
+                                    onPartial(text.toString())
+                                }
+                                Log.i(
+                                    LOG_TAG,
+                                    "LiteRT-LM $modelId streamed chars=${text.length} images=${if (encodedJpeg != null) 1 else 0} ms=${System.currentTimeMillis() - startMs}"
+                                )
+                                text.toString().trim()
+                            } finally {
+                                cancelHandle?.dispose()
+                            }
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: IllegalStateException) {
+                        currentCoroutineContext().ensureActive()
                         throw e
                     } catch (e: RuntimeException) {
+                        currentCoroutineContext().ensureActive()
                         Log.w(LOG_TAG, "LiteRT-LM streaming failed: ${e.message}")
                         throw IllegalStateException("LiteRT-LM inference failed", e)
                     } catch (_: OutOfMemoryError) {
@@ -245,6 +280,7 @@ class LiteRtLmEngine(
         private const val LOG_TAG = "Kist"
         private const val MODEL_EXTENSION = ".litertlm"
         private const val MAX_CONTEXT_TOKENS = 4_096
+        private const val MAX_INTERACTIVE_IMAGES = 1
         private const val CAPTION_MAX_TOKENS = 96
         private const val CPU_THREADS = 4
         private const val TOP_K = 40

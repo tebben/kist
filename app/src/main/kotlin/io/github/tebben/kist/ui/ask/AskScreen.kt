@@ -79,6 +79,7 @@ import io.github.tebben.kist.ui.components.Op1SeamWidth
 import io.github.tebben.kist.ui.components.Op1TileCorner
 import io.github.tebben.kist.ui.components.ScrollDetentEffect
 import io.github.tebben.kist.ui.components.SendArrowGlyph
+import io.github.tebben.kist.ui.components.StopSquareGlyph
 import io.github.tebben.kist.ui.components.SpaceInlineMarker
 import io.github.tebben.kist.ui.components.op1Palette
 import io.github.tebben.kist.ui.components.op1ReelBackground
@@ -123,7 +124,9 @@ fun AskScreen(
     /** Full memories for the sources drawer, so they render as the same slots as Stream and Vault. */
     loadSourceRecords: suspend (List<Long>) -> List<MemoryRecord> = { emptyList() },
     /** Reports 0..1 scroll progress so the right aluminum tape rail playhead tracks Ask scrolling live. */
-    onScrollProgressChange: (Float) -> Unit = {}
+    onScrollProgressChange: (Float) -> Unit = {},
+    /** Cancels the currently running Ask generation. */
+    onCancelQuery: () -> Unit = {}
 ) {
     val colors = LocalKistColors.current
     val listState = rememberLazyListState()
@@ -242,6 +245,7 @@ fun AskScreen(
             hasConversation = answers.isNotEmpty(),
             onQueryTextChange = onQueryTextChange,
             onSubmitQuery = onSubmitQuery,
+            onCancelQuery = onCancelQuery,
             onFocusChanged = { isComposerFocused = it },
             onDismissKeyboard = dismissKeyboard
         )
@@ -777,6 +781,7 @@ private fun Composer(
     hasConversation: Boolean,
     onQueryTextChange: (String) -> Unit,
     onSubmitQuery: (String) -> Unit,
+    onCancelQuery: () -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     onDismissKeyboard: () -> Unit
 ) {
@@ -852,15 +857,28 @@ private fun Composer(
                 }
             }
         }
-        Op1CircleKey(
-            onClick = ::submitQuery,
-            description = "Send question",
-            enabled = canQuery,
-            diameter = 34.dp,
-            onHaptic = { /* confirm haptic runs inside submitQuery */ },
-            modifier = Modifier.width(46.dp).fillMaxHeight().heightIn(min = 48.dp)
-        ) { ink ->
-            SendArrowGlyph(color = if (canQuery) colors.ask else ink, size = 15.dp)
+        if (isQuerying) {
+            Op1CircleKey(
+                onClick = onCancelQuery,
+                description = "Stop answering",
+                enabled = true,
+                diameter = 34.dp,
+                onHaptic = { it.reject() },
+                modifier = Modifier.width(46.dp).fillMaxHeight().heightIn(min = 48.dp)
+            ) { _ ->
+                StopSquareGlyph(color = colors.signal, size = 14.dp)
+            }
+        } else {
+            Op1CircleKey(
+                onClick = ::submitQuery,
+                description = "Send question",
+                enabled = canQuery,
+                diameter = 34.dp,
+                onHaptic = { /* confirm haptic runs inside submitQuery */ },
+                modifier = Modifier.width(46.dp).fillMaxHeight().heightIn(min = 48.dp)
+            ) { ink ->
+                SendArrowGlyph(color = if (canQuery) colors.ask else ink, size = 15.dp)
+            }
         }
     }
 }

@@ -150,7 +150,12 @@ object DebugEvalRunner {
                 answerLoadMs = msSince(t)
             }
 
-            val pipeline = HybridRecallPipeline(repository, container.embeddingEngine, llm)
+            val pipeline = HybridRecallPipeline(
+                searchSource = repository,
+                embeddingEngine = container.embeddingEngine,
+                llmEngine = llm,
+                resolveMediaPath = { relPath -> container.mediaManager.resolveMediaFile(relPath)?.absolutePath }
+            )
             val results = AskEvalRunner(pipeline, keyById::get).run(cases) { i, n, r ->
                 progress("question $i/$n ${if (r.passed) "pass" else "FAIL"} ${r.id} (${r.totalMs} ms)")
             }
