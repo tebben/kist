@@ -207,6 +207,24 @@ class AskEvalSetTest {
 
         override suspend fun listReceipts(spaceId: Long?): List<MemoryRecord> =
             records.filter { it.mediaType == MediaType.RECEIPT }
+
+        override suspend fun listByCapturedDateRange(
+            startDateIso: String,
+            endDateIso: String,
+            spaceId: Long?,
+            limit: Int
+        ): List<MemoryRecord> = records
+            .filter { (spaceId == null || it.space.id == spaceId) && it.raw.capturedDate in startDateIso..endDateIso }
+            .sortedWith(compareByDescending<MemoryRecord> { it.raw.capturedDate }.thenByDescending { it.raw.capturedTime })
+            .take(limit)
+
+        override suspend fun listEventCandidates(spaceId: Long?): List<MemoryRecord> = records
+            .filter { spaceId == null || it.space.id == spaceId }
+            .filter {
+                it.derived.eventDates.isNotEmpty() ||
+                    it.mediaType == MediaType.TICKET ||
+                    it.raw.kind == io.github.tebben.kist.core.model.MemoryKind.FACT
+            }
     }
 
     // endregion

@@ -143,6 +143,21 @@ fun SendArrowGlyph(color: Color, size: Dp = 16.dp) {
 }
 
 @Composable
+fun StopSquareGlyph(color: Color, size: Dp = 14.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val inset = this.size.width * 0.22f
+        val side = this.size.width - inset * 2f
+        val corner = 2.dp.toPx()
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(inset, inset),
+            size = Size(side, side),
+            cornerRadius = CornerRadius(corner, corner)
+        )
+    }
+}
+
+@Composable
 fun CloseGlyph(color: Color, size: Dp = 14.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val stroke = 1.9.dp.toPx()

@@ -751,6 +751,7 @@ fun KistApp(
                         onNewConversation = ask::newConversation,
                         onSaveAnswer = ask::saveAnswer,
                         onSubmitQuery = ask::submit,
+                        onCancelQuery = ask::cancel,
                         onClickCitation = inspector::open,
                         loadSourceRecords = { ids -> container.repository.getRecordsByIds(ids) },
                         resolveMediaFile = container::mediaFileFor,

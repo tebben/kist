@@ -35,7 +35,7 @@ object EventResolver {
     private val eventWords = Regex(
         """(?i)\b(afspraak|appointment|tandarts|dentist|huisarts|dokter|doctor|arts|ziekenhuis|hospital|kapper|""" +
             """concert|festival|voorstelling|show|optreden|film|bioscoop|cinema|theater|theatre|wedstrijd|match|""" +
-            """verjaardag|birthday|jarig|feest|party|bruiloft|wedding|diner|dinner|etentje|lunch|borrel|""" +
+            """verjaardag|birthday|jarig|feest|feestje|verjaardagsfeest|party|bruiloft|wedding|diner|kerstdiner|dinner|etentje|lunch|borrel|kerstborrel|nieuwjaarsborrel|""" +
             """vergadering|meeting|overleg|deadline|vlucht|flight|vertrek|departure|check-?in|inchecken|""" +
             """reservering|reservation|aanvang|zaal open|deuren open|doors|apk|interview|sollicitatie|examen|exam|""" +
             """toets|vakantie|holiday|vacation|trip|reis|weekend|uitje|training|cursus|workshop|event)\b"""

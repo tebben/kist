@@ -108,7 +108,12 @@ class TicketWhenQuestionTest {
                 return StubLlmEngine().generate(prompt, maxTokens)
             }
 
-            override suspend fun generateInteractive(prompt: String, maxTokens: Int, onPartial: (String) -> Unit) =
+            override suspend fun generateInteractive(
+                prompt: String,
+                maxTokens: Int,
+                imagePaths: List<String>,
+                onPartial: (String) -> Unit
+            ) =
                 generate(prompt, maxTokens).also(onPartial)
         }
         val pipeline = HybridRecallPipeline(FoldingSearchSource(records), LocalHeuristicEmbeddingEngine(), llm)

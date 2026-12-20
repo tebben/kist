@@ -33,6 +33,20 @@ interface MemorySearchSource {
     suspend fun listReceipts(spaceId: Long?): List<MemoryRecord> = emptyList()
 
     /**
+     * Memories whose effective captured date (respecting user date overlays) falls in
+     * [startDateIso]..[endDateIso] inclusive, newest first.
+     */
+    suspend fun listByCapturedDateRange(
+        startDateIso: String,
+        endDateIso: String,
+        spaceId: Long?,
+        limit: Int
+    ): List<MemoryRecord> = emptyList()
+
+    /** Memories that may resolve to dated events via [EventResolver]. */
+    suspend fun listEventCandidates(spaceId: Long?): List<MemoryRecord> = emptyList()
+
+    /**
      * The place a query names ("near Den Haag") and the memories around it, closest first, or `null` when the
      * query names no place the user has memories near ([NearbyPlaceSearch]). Used as a ranking boost only.
      */
@@ -48,7 +62,8 @@ interface MemorySearchSource {
 class HybridRecallPipeline(
     private val searchSource: MemorySearchSource,
     private val embeddingEngine: EmbeddingEngine,
-    private val llmEngine: LlmEngine
+    private val llmEngine: LlmEngine,
+    private val resolveMediaPath: (String?) -> String? = { null }
 ) {
 
     suspend fun ask(
@@ -78,9 +93,22 @@ class HybridRecallPipeline(
         val spending = SpendingAnalyzer.parse(trimmed, today)?.let { q ->
             SpendingAnalyzer.summarize(q, searchSource.listReceipts(spaceId).mapNotNull(SpendingAnalyzer::fromRecord))
         }
-        // Spending answers lead with a few of the summed receipts; the sum itself travels as a hint.
+        val temporal = if (spending == null) {
+            TemporalQueryRouter.resolve(
+                question = trimmed,
+                today = today,
+                spaceId = spaceId,
+                searchSource = searchSource,
+                fallbackCandidates = retrieved,
+                maxRecords = topK
+            )
+        } else {
+            null
+        }
+        // Spending answers lead with a few of the summed receipts; temporal answers lead with matching events/window rows.
         val spendRecords = spending?.receipts.orEmpty().map { it.record }
-        val candidates = (spendRecords.take(SPENDING_PROMPT_RECORDS) + retrieved)
+        val temporalRecords = temporal?.records.orEmpty()
+        val candidates = (spendRecords.take(SPENDING_PROMPT_RECORDS) + temporalRecords + retrieved)
             .distinctBy { it.raw.id }
             .take(topK)
         onCandidates(candidates)
@@ -97,11 +125,27 @@ class HybridRecallPipeline(
         val birthdayHints = computeDateHints(trimmed, today, candidates)
         val dateHints = birthdayHints +
             eventDateHints(trimmed, today, candidates) +
-            spending?.let(SpendingAnalyzer::hintLines).orEmpty()
+            spending?.let(SpendingAnalyzer::hintLines).orEmpty() +
+            temporal?.hints.orEmpty()
         // "Volker" in the question, "Völker" in the records: search folds accents, a small model does not link them.
         val promptQuestion = NameSpellingGuard.alignAccents(trimmed, nameSources(trimmed, candidates).drop(1))
         val promptHints = dateHints + nearbyHints(retrieval.nearby, candidates)
-        val prompt = GroundedPromptBuilder.buildPrompt(promptQuestion, today, candidates, promptHints, history, now)
+        val visualAttachment = VisualAskSelector.select(
+            question = trimmed,
+            candidates = candidates,
+            imageHitIds = retrieval.imageHitIds,
+            hasSpendingSummary = spending != null,
+            resolveMediaPath = resolveMediaPath
+        )
+        val prompt = GroundedPromptBuilder.buildPrompt(
+            question = promptQuestion,
+            today = today,
+            candidates = candidates,
+            dateHints = promptHints,
+            history = history,
+            now = now,
+            attachedImageCode = visualAttachment?.record?.raw?.code
+        )
         if (!llmEngine.isWarm) {
             onProgress(AskProgress.LoadingModel(llmEngine.targetModelId))
             llmEngine.warmUp()
@@ -109,7 +153,11 @@ class HybridRecallPipeline(
         onProgress(AskProgress.Generating(llmEngine.modelId))
         val generated = if (llmEngine.isReady) {
             // Streamed so the answer appears as it is written instead of after the last token.
-            val streamed = llmEngine.generateInteractive(prompt, maxTokens = ANSWER_MAX_TOKENS) { partial ->
+            val streamed = llmEngine.generateInteractive(
+                prompt = prompt,
+                maxTokens = ANSWER_MAX_TOKENS,
+                imagePaths = listOfNotNull(visualAttachment?.imagePath)
+            ) { partial ->
                 onPartialAnswer(LlmEnrichmentParser.cleanModelText(partial))
             }
             val cleaned = LlmEnrichmentParser.cleanModelText(streamed)
@@ -122,7 +170,15 @@ class HybridRecallPipeline(
         }
 
         val finalAnswer = candidates.firstOrNull()?.let { ensureCitationPresent(rawAnswer, it) } ?: rawAnswer.trim()
-        val citations = CitationParser.resolveCitations(finalAnswer, (candidates + spendRecords).distinctBy { it.raw.id })
+        val uncitedRefusal = CitationParser.extractCitedIds(finalAnswer).isEmpty() && RefusalDetector.isRefusal(finalAnswer)
+        val citations = if (uncitedRefusal) {
+            emptyList()
+        } else {
+            CitationParser.resolveCitations(
+                finalAnswer,
+                (candidates + spendRecords + temporalRecords).distinctBy { it.raw.id }
+            )
+        }
 
         return AskResult(
             question = trimmed,
@@ -139,13 +195,18 @@ class HybridRecallPipeline(
         topK: Int
     ): List<MemoryRecord> = retrieve(query, spaceId, topK).records
 
-    private class Retrieval(val records: List<MemoryRecord>, val nearby: NearbyMatch?)
+    private class Retrieval(
+        val records: List<MemoryRecord>,
+        val nearby: NearbyMatch?,
+        val imageHitIds: Set<Long>
+    )
 
     private suspend fun retrieve(query: String, spaceId: Long?, topK: Int): Retrieval {
         val queryVec = embeddingEngine.embedQuery(query)
         val ftsIds = searchSource.searchFtsIds(query, spaceId, limit = topK * 3)
         val vectorHits = searchSource.scoreAllVectors(queryVec, spaceId, limit = topK * 3)
         val imageHits = searchSource.scoreImageVectors(queryVec, spaceId)
+        val imageHitIds = imageHits.map { it.memoryId }.toSet()
         val nearby = searchSource.nearbyMatch(query, spaceId)
         val fusedIds = HybridRanker.fuseReciprocalRank(
             ftsIds,
@@ -157,9 +218,9 @@ class HybridRecallPipeline(
             .take(topK)
             .map { it.memoryId }
 
-        if (fusedIds.isEmpty()) return Retrieval(emptyList(), nearby)
+        if (fusedIds.isEmpty()) return Retrieval(emptyList(), nearby, imageHitIds)
         val fetched = searchSource.getRecordsByIds(fusedIds).associateBy { it.raw.id }
-        return Retrieval(fusedIds.mapNotNull { fetched[it] }, nearby)
+        return Retrieval(fusedIds.mapNotNull { fetched[it] }, nearby, imageHitIds)
     }
 
     /**
@@ -236,12 +297,12 @@ class HybridRecallPipeline(
         return "$detail$date [${top.raw.code}]"
     }
 
-    private fun ensureCitationPresent(answer: String, fallbackTop: MemoryRecord): String =
-        if (CitationParser.extractCitedIds(answer).isNotEmpty()) {
-            answer.trim()
-        } else {
-            "${answer.trim()} [${fallbackTop.raw.code}]"
-        }
+    private fun ensureCitationPresent(answer: String, fallbackTop: MemoryRecord): String {
+        val trimmed = answer.trim()
+        if (CitationParser.extractCitedIds(trimmed).isNotEmpty()) return trimmed
+        if (RefusalDetector.isRefusal(trimmed)) return trimmed
+        return "$trimmed [${fallbackTop.raw.code}]"
+    }
 
     private companion object {
         const val ANSWER_MAX_TOKENS = 256

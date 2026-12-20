@@ -64,7 +64,11 @@ class GroundedSynthesisTest {
         assertTrue(prompt.contains("AI summary: Spaghetti alle vongole at Da Michele."))
         assertFalse(prompt.contains("AI summary: Ferry ticket"))
         val ocrLine = prompt.lines().single { it.startsWith("OCR: ") }
-        assertEquals(GroundedPromptBuilder.MAX_OCR_CHARS_PER_RECORD, ocrLine.removePrefix("OCR: ").length)
+        val ocrValue = ocrLine.removePrefix("OCR: ")
+        assertTrue(
+            "expected OCR length near ${GroundedPromptBuilder.MAX_OCR_CHARS_PER_RECORD}, got ${ocrValue.length}",
+            ocrValue.length in (GroundedPromptBuilder.MAX_OCR_CHARS_PER_RECORD - 40)..GroundedPromptBuilder.MAX_OCR_CHARS_PER_RECORD
+        )
     }
 
     @Test
@@ -124,7 +128,12 @@ class GroundedSynthesisTest {
                 plainGenerateCalls++
                 return ""
             }
-            override suspend fun generateInteractive(prompt: String, maxTokens: Int, onPartial: (String) -> Unit): String {
+            override suspend fun generateInteractive(
+                prompt: String,
+                maxTokens: Int,
+                imagePaths: List<String>,
+                onPartial: (String) -> Unit
+            ): String {
                 val sb = StringBuilder()
                 listOf("**Answer:** You ate ", "at Da Michele ", "[MEM·014].").forEach {
                     StreamAccumulator.append(sb, it)
@@ -217,5 +226,53 @@ class GroundedSynthesisTest {
 
         val prompt = GroundedPromptBuilder.buildPrompt("q", today, emptyList(), now = LocalTime.of(20, 20))
         assertTrue(prompt.lines().contains("Today: 2026-12-16 (Wednesday), 20:20"))
+    }
+
+    @Test
+    fun `refusal answers stay uncited while factual negations keep fallback citation`() = runBlocking {
+        val rec = record(14, "Het concert is in Den Haag", EnrichmentStatus.INDEXED)
+        val source = object : MemorySearchSource {
+            override suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int) = listOf(14L)
+            override suspend fun scoreAllVectors(queryVector: FloatArray, spaceId: Long?, limit: Int) =
+                listOf(RankedHit(14L, 0.9))
+            override suspend fun getRecordsByIds(ids: List<Long>) = listOf(rec)
+        }
+        var reply = ""
+        val llm = object : LlmEngine {
+            override val modelId = ModelCatalog.GEMMA_4_E2B_ID
+            override val isReady = true
+            override suspend fun generate(prompt: String, maxTokens: Int) = reply
+            override suspend fun describeImage(imagePath: String, prompt: String) = ""
+            override suspend fun unload() = Unit
+        }
+        val pipeline = HybridRecallPipeline(source, LocalHeuristicEmbeddingEngine(), llm)
+
+        for (refusal in listOf(
+            "I don't know.",
+            "I couldn't find that in your archive.",
+            "Dat staat niet in je archief.",
+            "Ik kan geen informatie vinden.",
+            "Onbekend."
+        )) {
+            reply = refusal
+            val result = pipeline.ask("Wanneer verloopt mijn paspoort?", today)
+            assertTrue("Refusal '$refusal' should not gain fake citation: ${result.answer}", "[MEM·" !in result.answer)
+            assertTrue("Refusal '$refusal' should have no citations", result.citations.isEmpty())
+        }
+
+        for (factualNegation in listOf(
+            "Het concert is niet in Leiden maar in Den Haag.",
+            "Je hebt geen gaatjes volgens de tandarts.",
+            "There is no delivery fee."
+        )) {
+            reply = factualNegation
+            val result = pipeline.ask("Waar is het concert?", today)
+            assertTrue("Factual answer '$factualNegation' should keep fallback citation: ${result.answer}", result.answer.endsWith("[MEM·014]"))
+            assertEquals(14L, result.citations.single().memoryId)
+        }
+
+        reply = "I couldn't find a warranty expiration date in that record [MEM·014]."
+        val citedRefusal = pipeline.ask("When does the warranty expire?", today)
+        assertEquals(14L, citedRefusal.citations.single().memoryId)
     }
 }

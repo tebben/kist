@@ -2,7 +2,9 @@ package io.github.tebben.kist.core.engine
 
 import io.github.tebben.kist.core.model.DerivedEnrichment
 import io.github.tebben.kist.core.model.EnrichmentStatus
+import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.HybridRanker
+import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.QueryTokenizer
@@ -11,9 +13,11 @@ import io.github.tebben.kist.core.model.RawMemory
 import io.github.tebben.kist.core.model.Space
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.LocalTime
 
 class CanonicalRecallEvalTest {
 
@@ -59,7 +63,12 @@ class CanonicalRecallEvalTest {
                 return StubLlmEngine().generate(prompt, maxTokens)
             }
 
-            override suspend fun generateInteractive(prompt: String, maxTokens: Int, onPartial: (String) -> Unit) =
+            override suspend fun generateInteractive(
+                prompt: String,
+                maxTokens: Int,
+                imagePaths: List<String>,
+                onPartial: (String) -> Unit
+            ) =
                 generate(prompt, maxTokens).also(onPartial)
         }
         val pipeline = HybridRecallPipeline(InMemorySearchSource(records, vectors), embedder, recording)
@@ -113,6 +122,112 @@ class CanonicalRecallEvalTest {
         assertTrue(result.answer.contains("2026-03-14"))
         assertTrue(result.answer.contains("€ 649,00") || result.answer.contains("649,00"))
         assertEquals(21L, result.citations.first().memoryId)
+    }
+
+    @Test
+    fun `deep multi-page PDF clause past char 1600 reaches prompt`() = runBlocking {
+        val longPdfText = "Algemene voorwaarden en inleiding over dakmontage en onderhoud. ".repeat(30) +
+            "\n\nArtikel 7 - Garantie omvormer: modelcode SP-90421 heeft 12 jaar fabrieksgarantie.\n\n" +
+            "Aanvullende bepalingen en contactgegevens. ".repeat(15)
+        assertTrue(longPdfText.indexOf("SP-90421") > 1_600)
+        val pdfRecord = record(
+            id = 31L,
+            kind = MemoryKind.FILE,
+            space = homeSpace,
+            rawText = "Garantievoorwaarden zonnepanelen",
+            date = "2026-08-15",
+            time = "11:10",
+            ocr = longPdfText,
+            tags = listOf("#document", "#zonnepanelen")
+        )
+        val records = canonicalVault() + pdfRecord
+        val vectors = records.associate { it.raw.id to embedder.embedDocument(searchableText(it)) }
+        val prompts = mutableListOf<String>()
+        val recording = object : LlmEngine by StubLlmEngine() {
+            override suspend fun generate(prompt: String, maxTokens: Int): String {
+                prompts += prompt
+                return StubLlmEngine().generate(prompt, maxTokens)
+            }
+            override suspend fun generateInteractive(
+                prompt: String,
+                maxTokens: Int,
+                imagePaths: List<String>,
+                onPartial: (String) -> Unit
+            ) = generate(prompt, maxTokens).also(onPartial)
+        }
+        val pipeline = HybridRecallPipeline(InMemorySearchSource(records, vectors), embedder, recording)
+
+        val result = pipeline.ask("Hoe lang garantie zit er op de omvormer SP-90421 van de zonnepanelen?", today)
+        assertTrue(prompts.last().contains("[MEM·031]"))
+        assertTrue(prompts.last().contains("SP-90421"))
+        assertTrue(prompts.last().contains("12 jaar"))
+        assertEquals(31L, result.citations.first().memoryId)
+    }
+
+    @Test
+    fun `temporal agenda and capture-window queries surface exact records and hints`() = runBlocking {
+        val upcomingEvent = record(
+            id = 41L,
+            kind = MemoryKind.FILE,
+            space = travelSpace,
+            rawText = "Concert Lucas Meijer in het Paard",
+            date = "2026-12-11",
+            time = "12:18",
+            mediaType = MediaType.TICKET,
+            eventDates = listOf(EventDate(LocalDate.of(2026, 12, 20), LocalTime.of(20, 0)))
+        )
+        val savedYesterday = record(
+            id = 42L,
+            kind = MemoryKind.FACT,
+            space = homeSpace,
+            rawText = "Bestellen: M6 bouten voor fietsendrager",
+            date = "2026-12-15",
+            time = "19:30"
+        )
+        val records = canonicalVault() + upcomingEvent + savedYesterday
+        val vectors = records.associate { it.raw.id to embedder.embedDocument(searchableText(it)) }
+        val prompts = mutableListOf<String>()
+        val recording = object : LlmEngine by StubLlmEngine() {
+            override suspend fun generate(prompt: String, maxTokens: Int): String {
+                prompts += prompt
+                return StubLlmEngine().generate(prompt, maxTokens)
+            }
+            override suspend fun generateInteractive(
+                prompt: String,
+                maxTokens: Int,
+                imagePaths: List<String>,
+                onPartial: (String) -> Unit
+            ) = generate(prompt, maxTokens).also(onPartial)
+        }
+        val pipeline = HybridRecallPipeline(InMemorySearchSource(records, vectors), embedder, recording)
+
+        val weekend = pipeline.ask("What's coming up this weekend?", today)
+        assertTrue(weekend.usedDateMath)
+        assertTrue(prompts.last().contains("2026-12-20 20:00"))
+        assertEquals(41L, weekend.citations.first().memoryId)
+
+        val yesterday = pipeline.ask("Wat heb ik gisteren opgeslagen?", today)
+        assertTrue(yesterday.usedDateMath)
+        assertTrue(prompts.last().contains("Memories saved in 2026-12-15"))
+        assertEquals(42L, yesterday.citations.first().memoryId)
+    }
+
+    @Test
+    fun `missing-archive refusal stays without fake citation`() = runBlocking {
+        val records = canonicalVault()
+        val vectors = records.associate { it.raw.id to embedder.embedDocument(searchableText(it)) }
+        val refusing = object : LlmEngine {
+            override val modelId = ModelCatalog.GEMMA_4_E2B_ID
+            override val isReady = true
+            override suspend fun generate(prompt: String, maxTokens: Int) = "Ik kan dit niet vinden in je archief."
+            override suspend fun describeImage(imagePath: String, prompt: String) = ""
+            override suspend fun unload() = Unit
+        }
+        val pipeline = HybridRecallPipeline(InMemorySearchSource(records, vectors), embedder, refusing)
+
+        val result = pipeline.ask("Wanneer verloopt mijn paspoort?", today)
+        assertFalse(result.answer.contains("[MEM·"))
+        assertTrue(result.citations.isEmpty())
     }
 
     private fun searchableText(r: MemoryRecord): String = listOfNotNull(
@@ -181,7 +296,9 @@ class CanonicalRecallEvalTest {
         location: String? = null,
         ocr: String? = null,
         facts: String? = null,
-        tags: List<String> = emptyList()
+        tags: List<String> = emptyList(),
+        mediaType: MediaType? = null,
+        eventDates: List<EventDate> = emptyList()
     ): MemoryRecord = MemoryRecord(
         raw = RawMemory(
             id = id,
@@ -203,7 +320,9 @@ class CanonicalRecallEvalTest {
             tags = tags,
             pipelineVersion = 1,
             modelId = "test",
-            status = if (ocr != null) EnrichmentStatus.OCR_INDEXED else EnrichmentStatus.INDEXED
+            status = if (ocr != null) EnrichmentStatus.OCR_INDEXED else EnrichmentStatus.INDEXED,
+            mediaType = mediaType,
+            eventDates = eventDates
         ),
         space = space
     )
@@ -244,5 +363,21 @@ class CanonicalRecallEvalTest {
 
         override suspend fun getRecordsByIds(ids: List<Long>): List<MemoryRecord> =
             records.filter { it.raw.id in ids }
+
+        override suspend fun listByCapturedDateRange(
+            startDateIso: String,
+            endDateIso: String,
+            spaceId: Long?,
+            limit: Int
+        ): List<MemoryRecord> = records
+            .filter { (spaceId == null || it.space.id == spaceId) && it.raw.capturedDate in startDateIso..endDateIso }
+            .sortedWith(compareByDescending<MemoryRecord> { it.raw.capturedDate }.thenByDescending { it.raw.capturedTime })
+            .take(limit)
+
+        override suspend fun listEventCandidates(spaceId: Long?): List<MemoryRecord> = records
+            .filter { spaceId == null || it.space.id == spaceId }
+            .filter {
+                it.derived.eventDates.isNotEmpty() || it.mediaType == MediaType.TICKET || it.raw.kind == MemoryKind.FACT
+            }
     }
 }
