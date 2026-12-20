@@ -132,6 +132,7 @@ class GroundedSynthesisTest {
                 prompt: String,
                 maxTokens: Int,
                 imagePaths: List<String>,
+                systemPrompt: String?,
                 onPartial: (String) -> Unit
             ): String {
                 val sb = StringBuilder()
@@ -216,7 +217,7 @@ class GroundedSynthesisTest {
         val result = pipeline.ask("Where did I eat with Marleen?", today)
 
         assertEquals("You had dinner with Marleen at Da Michele [MEM·012].", result.answer)
-        assertTrue(GroundedPromptBuilder.buildPrompt("q", today, listOf(rec)).contains(GroundedPromptBuilder.NAME_RULE))
+        assertTrue(GroundedPromptBuilder.systemPrompt().contains(GroundedPromptBuilder.NAME_RULE))
     }
 
     @Test
@@ -274,5 +275,56 @@ class GroundedSynthesisTest {
         reply = "I couldn't find a warranty expiration date in that record [MEM·014]."
         val citedRefusal = pipeline.ask("When does the warranty expire?", today)
         assertEquals(14L, citedRefusal.citations.single().memoryId)
+    }
+
+    @Test
+    fun `system prompt frames the role without tying it to one language`() {
+        val system = GroundedPromptBuilder.systemPrompt()
+        assertTrue(system.startsWith(GroundedPromptBuilder.ROLE))
+        assertTrue(system.contains("second person"))
+        GroundedPromptBuilder.ANSWER_RULES.forEach { assertTrue(system.contains(it)) }
+        assertFalse(system.contains("1-2 concise sentences"))
+        // Language-specific words stay out: the rules must hold for notes in any language.
+        listOf("jullie", "wij", "ik", "je", "van tevoren").forEach { word ->
+            assertFalse("system prompt names \"$word\"", Regex("""\b${Regex.escape(word)}\b""").containsMatchIn(system))
+        }
+        // The user turn carries data only.
+        val user = GroundedPromptBuilder.buildPrompt("q", today, emptyList())
+        assertFalse(user.contains(GroundedPromptBuilder.NAME_RULE))
+    }
+
+    @Test
+    fun `user turn asks the question before and after the archive`() {
+        val prompt = GroundedPromptBuilder.buildPrompt("Where did we eat?", today, listOf(record(14, "Dinner", EnrichmentStatus.INDEXED)))
+        val archiveAt = prompt.indexOf("Archive:")
+        assertTrue(prompt.indexOf("Question: Where did we eat?") in 0 until archiveAt)
+        assertTrue(prompt.trimEnd().endsWith("Question: Where did we eat?"))
+    }
+
+    @Test
+    fun `a plain note shown in full drops its summary so the whole note is read`() {
+        val noteText = "Concert in the small hall, not busy and fun. The support act was fine. " +
+            "Before that we had dinner at the food hall with a voucher: bread, gyoza and croquettes to share."
+        val note = record(20, noteText, EnrichmentStatus.LLM_INDEXED, summary = "Concert in the small hall.").let {
+            it.copy(raw = it.raw.copy(kind = MemoryKind.FACT))
+        }
+        val shortNote = record(21, "Concert", EnrichmentStatus.LLM_INDEXED, summary = "A concert ticket.")
+        val prompt = GroundedPromptBuilder.buildPrompt("What did we do?", today, listOf(note, shortNote))
+        assertTrue(prompt.contains("Raw: $noteText"))
+        assertFalse(prompt.contains("AI summary: Concert in the small hall."))
+        assertTrue(prompt.contains("AI summary: A concert ticket."))
+    }
+
+    @Test
+    fun `prompt stays inside the context budget with many long records`() {
+        val long = (1..5).map { id ->
+            record(id.toLong(), "Long note $id " + "word ".repeat(600), EnrichmentStatus.LLM_INDEXED, summary = "Summary $id", ocr = "text ".repeat(800))
+        }
+        val history = (1..3).map { ConversationTurn("Question $it " + "x".repeat(200), "Answer $it " + "y".repeat(400)) }
+        val prompt = GroundedPromptBuilder.buildPrompt("What happened?", today, long, history = history)
+        val total = prompt.length + GroundedPromptBuilder.systemPrompt().length
+        assertTrue("prompt is $total chars", total <= GroundedPromptBuilder.PROMPT_CHAR_BUDGET)
+        assertTrue(prompt.contains("[MEM·001]"))
+        assertTrue(prompt.trimEnd().endsWith("Question: What happened?"))
     }
 }

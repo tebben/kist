@@ -84,10 +84,12 @@ object GroundedPromptBuilder {
 
     /**
      * Heading of the recent-turns block. Facts still come only from the Archive; the conversation is there so
-     * a follow-up such as "and what time?" can be read as "what time is the dentist?".
+     * a follow-up such as "and what time?" can be read as "what time is the dentist?". Earlier answers can be
+     * incomplete, so the model is told to read the records again rather than build on them.
      */
     const val CONVERSATION_HEADER =
-        "Conversation so far (use it only to understand what the new question refers to; facts come from the Archive):"
+        "Conversation so far (only to understand what the new question refers to; earlier answers may be " +
+            "incomplete, so take every fact again from the Archive):"
 
     /**
      * `Today: 2026-12-19 (Saturday), 20:20`: weekday spelled out and the local time added so "this weekend" or
@@ -99,6 +101,63 @@ object GroundedPromptBuilder {
         return "Today: $today ($weekday)$time"
     }
 
+    /**
+     * Who the model is and whose records it reads. Without it, Gemma echoed the notes' own voice ("We hebben ...")
+     * instead of answering the person, because nothing said the records are the user's own notes.
+     */
+    const val ROLE =
+        "You are Kist, the user's private memory assistant, running offline on the user's phone. " +
+            "Each message gives you an Archive of notes, photos, receipts and documents the user saved about their " +
+            "own life, in any language. First-person words in those records (I, we, my, our, in whatever language) " +
+            "mean the user and the people with them. Talk to the user directly in the second person, like an " +
+            "assistant answering them, using the plural form when the record speaks of several people. Never " +
+            "answer in the first person as if you were the user."
+
+    /**
+     * What a good answer is. Replaces the old "1-2 concise sentences" rule, which made a small model keep only the
+     * headline of a note that holds several moments (a dinner before a concert) and drop places and people.
+     */
+    val ANSWER_RULES: List<String> = listOf(
+        "Use only the Archive records. If they do not hold the answer, say so plainly in one sentence.",
+        "Answer the whole question with every relevant fact the records give: what happened, where (name the " +
+            "place or venue), who was there, when, and amounts. If the question asks what else happened or what " +
+            "was done, mention every activity the records describe, not only the main one.",
+        "Keep the order and timing of events exactly as the records state it (what came before, during or " +
+            "after something); never move an event to another moment.",
+        "Keep it short: one sentence for a simple fact, a few sentences or a short list when there is more to " +
+            "tell. No preamble and no repeating the question.",
+        "Cite each record you use with its code exactly as written, like [MEM·014].",
+        LIST_RULE,
+        NAME_RULE,
+        DATE_RULE,
+        "Earlier turns of the conversation only show what a follow-up question refers to; they may be " +
+            "incomplete, so take the facts again from the Archive."
+    )
+
+    /** The system turn for Ask: [ROLE] then [ANSWER_RULES]; the user turn carries only data ([buildPrompt]). */
+    fun systemPrompt(): String = buildString {
+        appendLine(ROLE)
+        appendLine()
+        appendLine("How to answer:")
+        ANSWER_RULES.forEach { appendLine("- $it") }
+    }.trimEnd()
+
+    /**
+     * Character budget for the system and user turns together. Gemma runs with a 4 096-token context that must
+     * also hold the answer ([HybridRecallPipeline.ANSWER_MAX_TOKENS]) and, for visual questions, an image. Dutch
+     * and English run at about 3.5 to 4 characters a token; 3 keeps a margin for OCR noise and numbers.
+     */
+    const val PROMPT_CHAR_BUDGET = 9_600
+
+    /** Smallest per-record text excerpt the budget shrinks to before it drops whole records from the end. */
+    private const val MIN_EXCERPT_CHARS = 300
+
+    /**
+     * The user turn: today, the question, earlier turns, hints, the Archive, and the question again at the end
+     * (small models answer better when they know the question before reading and see it again right before
+     * answering). Long records are cut to query-centred excerpts; when everything still exceeds
+     * [PROMPT_CHAR_BUDGET] minus the system turn, excerpts shrink and finally the lowest-ranked records go.
+     */
     fun buildPrompt(
         question: String,
         today: LocalDate,
@@ -108,68 +167,95 @@ object GroundedPromptBuilder {
         /** Local time of the question, read through `KistClock` by the caller; null leaves it out. */
         now: LocalTime? = null,
         /** Code of the record whose image is attached to this multimodal request (e.g. `MEM·014`), or null. */
-        attachedImageCode: String? = null
-    ): String = buildString {
-        appendLine("You are Kist, an offline personal memory assistant.")
-        appendLine(todayLine(today, now))
-        appendLine("Rules: Answer in 1-2 concise sentences using ONLY the Archive records below.")
-        appendLine("Cite supporting record codes verbatim like [MEM·014]. If unknown, say so.")
-        appendLine(LIST_RULE)
-        appendLine(NAME_RULE)
-        appendLine(DATE_RULE)
-        if (attachedImageCode != null) {
-            appendLine("Attached image: shows record [$attachedImageCode]. Inspect it for visual details not in the text and cite [$attachedImageCode] when using it.")
-        }
-        val turns = AskConversation.promptTurns(history)
-        if (turns.isNotEmpty()) {
+        attachedImageCode: String? = null,
+        charBudget: Int = PROMPT_CHAR_BUDGET - systemPrompt().length
+    ): String {
+        val head = buildString {
+            appendLine(todayLine(today, now))
+            if (attachedImageCode != null) {
+                appendLine("Attached image: shows record [$attachedImageCode]. Inspect it for visual details not in the text and cite [$attachedImageCode] when using it.")
+            }
+            appendLine("Question: $question")
+            val turns = AskConversation.promptTurns(history)
+            if (turns.isNotEmpty()) {
+                appendLine()
+                appendLine(CONVERSATION_HEADER)
+                turns.forEach { turn ->
+                    appendLine("User: ${turn.question}")
+                    appendLine("Kist: ${turn.answer}")
+                }
+            }
+            if (dateHints.isNotEmpty()) {
+                appendLine()
+                appendLine(HINTS_HEADER)
+                dateHints.forEach { appendLine("- $it") }
+            }
             appendLine()
-            appendLine(CONVERSATION_HEADER)
-            turns.forEach { turn ->
-                appendLine("User: ${turn.question}")
-                appendLine("Kist: ${turn.answer}")
-            }
+            appendLine("Archive:")
         }
-        if (dateHints.isNotEmpty()) {
-            appendLine()
-            appendLine(HINTS_HEADER)
-            dateHints.forEach { appendLine("- $it") }
+        val tail = "\nQuestion: $question"
+        val recordBudget = charBudget - head.length - tail.length
+        var rawCap = MAX_RAW_CHARS_PER_RECORD
+        var ocrCap = MAX_OCR_CHARS_PER_RECORD
+        var kept = candidates
+        var archive = renderArchive(kept, question, rawCap, ocrCap)
+        while (archive.length > recordBudget && kept.size > 1) {
+            if (rawCap > MIN_EXCERPT_CHARS || ocrCap > MIN_EXCERPT_CHARS) {
+                rawCap = maxOf(MIN_EXCERPT_CHARS, rawCap * 3 / 4)
+                ocrCap = maxOf(MIN_EXCERPT_CHARS, ocrCap * 3 / 4)
+            } else {
+                kept = kept.dropLast(1)
+            }
+            archive = renderArchive(kept, question, rawCap, ocrCap)
         }
-        appendLine()
-        appendLine("Archive:")
-        candidates.forEach { rec ->
-            append("[${rec.raw.code}] (${rec.raw.capturedDate} ${rec.raw.capturedTime}")
-            PlaceLabels.display(rec)?.let { append(" · $it") }
-            appendLine(" · ${rec.space.name}):")
-            val rawExcerpt = PassageExtractor.extract(
-                text = rec.raw.text,
-                query = question,
-                maxChars = MAX_RAW_CHARS_PER_RECORD,
-                flattenNewlines = false
-            )
-            appendLine("Raw: $rawExcerpt")
-            datesFor(rec).take(MAX_DATES_PER_RECORD).takeIf { it.isNotEmpty() }?.let { dates ->
-                appendLine("$DATES_LABEL ${dates.joinToString(", ") { describeDate(it) }}")
-            }
-            rec.raw.mediaName?.let { appendLine("File: $it") }
-            rec.derived.ocrText?.takeIf { it.isNotBlank() }?.let { ocr ->
-                val ocrExcerpt = PassageExtractor.extract(
-                    text = ocr,
-                    query = question,
-                    maxChars = MAX_OCR_CHARS_PER_RECORD,
-                    flattenNewlines = true
-                )
-                appendLine("OCR: $ocrExcerpt")
-            }
-            // Only receipts carry real facts (store, total, date, serials parsed from the OCR).
-            rec.derived.structuredFacts
-                ?.takeIf { rec.mediaType == MediaType.RECEIPT && it.isNotBlank() }
-                ?.let { appendLine("Receipt facts: $it") }
-            if (rec.derived.status == EnrichmentStatus.LLM_INDEXED) {
-                rec.derived.summary?.takeIf { it.isNotBlank() }?.let { appendLine("AI summary: $it") }
-            }
-        }
-        appendLine()
-        appendLine("Question: $question")
-        append("Answer:")
+        return head + archive + tail
     }
+
+    private fun renderArchive(records: List<MemoryRecord>, question: String, rawCap: Int, ocrCap: Int): String =
+        buildString { records.forEach { appendRecord(it, question, rawCap, ocrCap) } }
+
+    private fun StringBuilder.appendRecord(rec: MemoryRecord, question: String, rawCap: Int, ocrCap: Int) {
+        append("[${rec.raw.code}] (${rec.raw.capturedDate} ${rec.raw.capturedTime}")
+        PlaceLabels.display(rec)?.let { append(" · $it") }
+        appendLine(" · ${rec.space.name}):")
+        val rawExcerpt = PassageExtractor.extract(
+            text = rec.raw.text,
+            query = question,
+            maxChars = rawCap,
+            flattenNewlines = false
+        )
+        appendLine("Raw: $rawExcerpt")
+        datesFor(rec).take(MAX_DATES_PER_RECORD).takeIf { it.isNotEmpty() }?.let { dates ->
+            appendLine("$DATES_LABEL ${dates.joinToString(", ") { describeDate(it) }}")
+        }
+        rec.raw.mediaName?.let { appendLine("File: $it") }
+        val ocr = rec.derived.ocrText?.takeIf { it.isNotBlank() }
+        ocr?.let {
+            val ocrExcerpt = PassageExtractor.extract(
+                text = it,
+                query = question,
+                maxChars = ocrCap,
+                flattenNewlines = true
+            )
+            appendLine("OCR: $ocrExcerpt")
+        }
+        // Only receipts carry real facts (store, total, date, serials parsed from the OCR).
+        rec.derived.structuredFacts
+            ?.takeIf { rec.mediaType == MediaType.RECEIPT && it.isNotBlank() }
+            ?.let { appendLine("Receipt facts: $it") }
+        if (rec.derived.status == EnrichmentStatus.LLM_INDEXED && !summaryIsRedundant(rec, rawExcerpt, ocr)) {
+            rec.derived.summary?.takeIf { it.isNotBlank() }?.let { appendLine("AI summary: $it") }
+        }
+    }
+
+    /** Raw text at least this long, shown whole, already says more than its summary. */
+    private const val SELF_EXPLANATORY_RAW_CHARS = 160
+
+    /**
+     * A plain note shown in full needs no summary: the summary only repeats its headline, and a small model then
+     * answers from that headline and skips the rest of the note. Photos, files and short notes keep it.
+     */
+    private fun summaryIsRedundant(rec: MemoryRecord, rawExcerpt: String, ocr: String?): Boolean =
+        ocr == null && rec.raw.mediaName == null &&
+            rawExcerpt.length >= SELF_EXPLANATORY_RAW_CHARS && rawExcerpt == rec.raw.text.trim()
 }

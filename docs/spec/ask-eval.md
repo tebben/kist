@@ -43,10 +43,13 @@ weekend" and "deze maand" mean the same thing on every run.
 
 ## The questions
 
-56 questions, 30 Dutch and 26 English: receipts, exact spending sums, tickets, appointments, notes, photo captions,
+66 questions, 36 Dutch and 30 English: receipts, exact spending sums, tickets, appointments, notes, photo captions,
 relative dates, names (Marleen, Blöf asked as "Blof", pastéis asked as "pasteis"), places (`in`, `bij`, `near`,
 `in de buurt van`, a PDF about Den Bosch without GPS, the "bij de Lidl" shop trap), three follow-ups, and three
-questions the vault cannot answer.
+questions the vault cannot answer, plus the passage, agenda and date questions added with PR 89. The
+`ANSWER_STYLE` questions ask about notes that hold several moments (a day out, a weekend): the answer must name every
+moment and place, keep before/after as written, and talk to the user ("jullie hebben", "you had") rather than as the
+user ("we hebben", "we had").
 
 Each question names the memories that answer it and a few fact checks on the answer: a number, a name or a date in
 any usual format (`13 februari`, `Feb 13th`, `2027-02-13`, `13-02`), compared without case or accents. Questions
