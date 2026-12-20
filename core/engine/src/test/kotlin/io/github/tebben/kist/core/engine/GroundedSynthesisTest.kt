@@ -298,7 +298,7 @@ class GroundedSynthesisTest {
         val prompt = GroundedPromptBuilder.buildPrompt("Where did we eat?", today, listOf(record(14, "Dinner", EnrichmentStatus.INDEXED)))
         val archiveAt = prompt.indexOf("Archive:")
         assertTrue(prompt.indexOf("Question: Where did we eat?") in 0 until archiveAt)
-        assertTrue(prompt.trimEnd().endsWith("Question: Where did we eat?"))
+        assertTrue(prompt.trimEnd().endsWith("${GroundedPromptBuilder.CLOSING_REMINDER}\nQuestion: Where did we eat?"))
     }
 
     @Test
