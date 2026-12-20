@@ -76,16 +76,21 @@ class SummaryLanguageTest {
 
     @Test
     fun `resolved language is named in caption and both ends of the summary prompt`() {
-        val caption = LlmEnrichmentPrompts.captionPrompt(MediaType.DOCUMENT, "Mietvertrag", german)!!
-        assertTrue(caption.contains("Write in German, even when the image is in another language"))
+        val document = fact("").copy(kind = MemoryKind.IMAGE, imagePath = "/d.jpg", ocrText = "Mietvertrag")
+        val caption = LlmEnrichmentPrompts.buildImageEnrichmentPrompt(document, MediaType.DOCUMENT, german)!!
+        assertEquals("Write the CAPTION and TAGS in German.", caption.lines()[1])
+        assertTrue(caption.lines().last().startsWith("Language: write CAPTION and TAGS in German"))
 
-        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(fact(LONG_DUTCH_NOTE), null, dutch)
+        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(fact(LONG_DUTCH_NOTE), dutch)
         val lines = prompt.lines()
         assertEquals("Write the SUMMARY and TAGS in Dutch.", lines[1])
         assertTrue(lines.last().startsWith("Language: write SUMMARY and TAGS in Dutch"))
 
-        val photo = LlmEnrichmentPrompts.captionPrompt(MediaType.PHOTO, "Kalverstraat")!!
-        assertTrue(photo.contains("Write in English"))
+        val photo = LlmEnrichmentPrompts.buildImageEnrichmentPrompt(
+            document.copy(ocrText = "Kalverstraat"),
+            MediaType.PHOTO
+        )!!
+        assertTrue(photo.contains("write CAPTION and TAGS in English"))
         assertFalse(photo.contains("Kalverstraat"))
     }
 

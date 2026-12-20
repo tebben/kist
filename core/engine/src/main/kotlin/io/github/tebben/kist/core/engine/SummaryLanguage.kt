@@ -92,10 +92,6 @@ object SummaryLanguagePrompts {
 
     private const val KEEP_VERBATIM = "Keep names, numbers, dates and codes exactly as written."
 
-    /** Caption (vision) prompt line. */
-    fun captionInstruction(language: LanguageOption): String =
-        "Write in ${language.englishName}, even when the image is in another language. $KEEP_VERBATIM"
-
     /** First line of the SUMMARY / TAGS / SPACE prompt. */
     fun summaryHeader(language: LanguageOption): String =
         "Write the SUMMARY and TAGS in ${language.englishName}."
@@ -104,6 +100,20 @@ object SummaryLanguagePrompts {
     fun summaryInstruction(language: LanguageOption): String =
         "Language: write SUMMARY and TAGS in ${language.englishName}, even when the memory is in another " +
             "language. Keep the labels SUMMARY, TAGS and SPACE in English. Copy names exactly as written."
+
+    /** First line of the single-pass CAPTION / TAGS / SPACE image prompt. */
+    fun imageHeader(language: LanguageOption): String =
+        "Write the CAPTION and TAGS in ${language.englishName}."
+
+    /** Last line of the single-pass image prompt. */
+    fun imageInstruction(language: LanguageOption): String =
+        "Language: write CAPTION and TAGS in ${language.englishName}, even when the image is in another " +
+            "language. Keep the labels CAPTION, TAGS and SPACE in English. $KEEP_VERBATIM"
+
+    /** Appended for the single retry when the first CAPTION came back in another language. */
+    fun imageRetryInstruction(language: LanguageOption): String =
+        "IMPORTANT: your CAPTION was not in ${language.englishName}. Write the CAPTION and TAGS in " +
+            "${language.englishName}."
 
     /** Appended for the single retry when the first SUMMARY came back in another language. */
     fun retryInstruction(language: LanguageOption): String =

@@ -93,6 +93,7 @@ just seed-demo
   - [docs/decisions/0022-user-date-overlay-and-date-suggestions.md](docs/decisions/0022-user-date-overlay-and-date-suggestions.md)
   - [docs/decisions/0023-vault-dates-view.md](docs/decisions/0023-vault-dates-view.md)
   - [docs/decisions/0024-plain-markdown-export.md](docs/decisions/0024-plain-markdown-export.md)
+  - [docs/decisions/0025-single-pass-vlm-and-batched-ocr.md](docs/decisions/0025-single-pass-vlm-and-batched-ocr.md)
 - **Specs & Design:**
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)

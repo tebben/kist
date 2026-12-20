@@ -92,18 +92,17 @@ class SemanticEchoGuardTest {
             semanticEcho = guard
         )
         val input = LlmEnrichmentInput(
-            kind = MemoryKind.PHOTO,
+            kind = MemoryKind.FACT,
             rawText = "Verjaardag van Marieke bij oma",
             capturedDate = "2026-12-16",
             ocrText = null,
             structuredFacts = null,
             exifLocation = null,
-            imagePath = "/vault/media/p.jpg",
+            imagePath = null,
             candidateSpaces = emptyList()
         )
         val echoed = enricher.enrich(input)!!
         assertNull("translated echo is dropped", echoed.summary)
-        assertEquals("A cake with candles.", echoed.caption)
         assertEquals(listOf("#birthday", "#family"), echoed.tags)
 
         llm.reply = "SUMMARY: Marike blows out the candles on a cake at grandma's kitchen table.\nTAGS: birthday"

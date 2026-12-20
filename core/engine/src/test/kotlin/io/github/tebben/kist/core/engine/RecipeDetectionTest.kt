@@ -393,16 +393,14 @@ class RecipeDetectionTest {
 
     @Test
     fun `recipes get their own caption prompt and summary rule`() {
-        val caption = LlmEnrichmentPrompts.captionPrompt(MediaType.RECIPE, "200 g bloem")
-        assertTrue(caption!!.startsWith(LlmEnrichmentPrompts.RECIPE_CAPTION_PROMPT))
-        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(
-            LlmEnrichmentInput(
-                kind = MemoryKind.FACT, rawText = englishPancakes, capturedDate = "2026-12-16", ocrText = null,
-                structuredFacts = null, exifLocation = null, imagePath = null, candidateSpaces = emptyList(),
-                mediaType = MediaType.RECIPE
-            ),
-            caption = null
+        val input = LlmEnrichmentInput(
+            kind = MemoryKind.FACT, rawText = englishPancakes, capturedDate = "2026-12-16", ocrText = null,
+            structuredFacts = null, exifLocation = null, imagePath = null, candidateSpaces = emptyList(),
+            mediaType = MediaType.RECIPE
         )
+        val caption = LlmEnrichmentPrompts.buildImageEnrichmentPrompt(input, MediaType.RECIPE)
+        assertTrue(caption!!.contains("CAPTION: " + LlmEnrichmentPrompts.RECIPE_CAPTION_PROMPT))
+        val prompt = LlmEnrichmentPrompts.buildEnrichmentPrompt(input)
         assertTrue(prompt.contains(LlmEnrichmentPrompts.RECIPE_SUMMARY_RULE))
         assertTrue(prompt.contains("Memory (recipe, 2026-12-16)"))
     }
