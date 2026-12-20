@@ -42,6 +42,13 @@ interface LlmEngine {
         return text
     }
     suspend fun describeImage(imagePath: String, prompt: String): String
+
+    /**
+     * Background vision call with an explicit output budget, for the single-pass CAPTION / TAGS / SPACE reply
+     * that outgrows a bare caption. Engines without a budget knob fall back to [describeImage].
+     */
+    suspend fun describeImage(imagePath: String, prompt: String, maxTokens: Int): String =
+        describeImage(imagePath, prompt)
     suspend fun unload()
 
     /** Loads weights ahead of a call so callers can surface a distinct "loading model" stage. */

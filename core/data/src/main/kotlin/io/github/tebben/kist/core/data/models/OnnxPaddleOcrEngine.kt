@@ -7,13 +7,17 @@ import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
 import android.graphics.Bitmap
 import android.util.Log
+import io.github.tebben.kist.core.engine.CtcDecodedLine
 import io.github.tebben.kist.core.engine.CtcLabelDecoder
 import io.github.tebben.kist.core.engine.DbNetPostProcessor
 import io.github.tebben.kist.core.engine.ManagedModelRuntime
 import io.github.tebben.kist.core.engine.ModelCatalog
+import io.github.tebben.kist.core.engine.OcrOrientationPolicy
+import io.github.tebben.kist.core.engine.OcrQuad
 import io.github.tebben.kist.core.engine.OcrEngine
 import io.github.tebben.kist.core.engine.PaddleOcrConfig
 import io.github.tebben.kist.core.engine.PaddleOcrConfigParser
+import io.github.tebben.kist.core.engine.RecognitionBatcher
 import io.github.tebben.kist.core.engine.RecognizedTextBox
 import io.github.tebben.kist.core.model.ModelMemoryTier
 import io.github.tebben.kist.core.model.ModelRole
@@ -29,6 +33,8 @@ import java.nio.FloatBuffer
 /**
  * Real on-device [OcrEngine] + [ManagedModelRuntime] powered by ONNX Runtime (`PaddleOCR v5 Mobile`).
  * Executes DBNet detection (`det.onnx`) + CTC line recognition (`rec.onnx`) strictly offline on CPU.
+ * Recognition runs in width-sorted mini-batches ([RecognitionBatcher]); a read that looks upside down is
+ * retried once with the image turned 180° ([OcrOrientationPolicy]).
  */
 class OnnxPaddleOcrEngine(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -55,6 +61,9 @@ class OnnxPaddleOcrEngine(
     private var recOutputName: String = DEFAULT_TENSOR_NAME
     private var ocrConfig: PaddleOcrConfig? = null
     private var ctcDecoder: CtcLabelDecoder? = null
+
+    /** Boxes per `rec.onnx` run; drops to 1 for a model exported with a fixed batch size. */
+    private var recMaxBatch: Int = RecognitionBatcher.DEFAULT_MAX_BATCH
 
     override suspend fun load(modelDirPath: String): Boolean = withContext(ioDispatcher) {
         sessionMutex.withLock {
@@ -101,6 +110,10 @@ class OnnxPaddleOcrEngine(
                     )
                 }
 
+                // A rec.onnx exported with a fixed batch of 1 cannot take mini-batches.
+                val recBatchDim = (rec.inputInfo[chosenRecIn]?.info as? TensorInfo)?.shape?.firstOrNull()
+                recMaxBatch = if (recBatchDim == 1L) 1 else RecognitionBatcher.DEFAULT_MAX_BATCH
+
                 detSession = det
                 recSession = rec
                 detInputName = chosenDetIn
@@ -146,13 +159,30 @@ class OnnxPaddleOcrEngine(
             val bitmap = PaddleOcrImagePrep.loadOrientedBitmap(imagePath) ?: return@withContext ""
             try {
                 val env = OrtEnvironment.getEnvironment()
-                val boxes = runDetection(env, det, bitmap)
-                if (boxes.isEmpty()) return@withContext ""
-
-                val recognized = recognizeBoxes(env, rec, config, decoder, bitmap, boxes)
+                var read = readImage(env, det, rec, config, decoder, bitmap)
+                var flipped = false
+                if (read != null && OcrOrientationPolicy.shouldTryFlipped(read.quality)) {
+                    val turned = PaddleOcrImagePrep.rotate180(bitmap)
+                    if (turned != null) {
+                        try {
+                            val retry = readImage(env, det, rec, config, decoder, turned)
+                            if (retry != null && OcrOrientationPolicy.preferFlipped(read.quality, retry.quality)) {
+                                read = retry
+                                flipped = true
+                            }
+                        } finally {
+                            turned.recycle()
+                        }
+                    }
+                }
+                if (read == null) return@withContext ""
                 val elapsedMs = System.currentTimeMillis() - startMs
-                Log.i(LOG_TAG, "PaddleOCR: boxes=${boxes.size} lines=${recognized.size} ms=$elapsedMs")
-                DbNetPostProcessor.assembleLines(recognized)
+                Log.i(
+                    LOG_TAG,
+                    "PaddleOCR: boxes=${read.quality.detectedBoxes} lines=${read.boxes.size} " +
+                        "conf=${"%.2f".format(read.quality.weightedConfidence)} flipped=$flipped ms=$elapsedMs"
+                )
+                DbNetPostProcessor.assembleLines(read.boxes)
             } catch (e: OrtException) {
                 Log.w(LOG_TAG, "PaddleOCR ONNX inference failed: ${e.message}")
                 ""
@@ -166,6 +196,31 @@ class OnnxPaddleOcrEngine(
                 bitmap.recycle()
             }
         }
+    }
+
+    /** Kept boxes of one detection + recognition pass, with the quality numbers for the orientation check. */
+    private class ImageRead(val boxes: List<RecognizedTextBox>, val quality: OcrOrientationPolicy.ReadQuality)
+
+    private fun readImage(
+        env: OrtEnvironment,
+        det: OrtSession,
+        rec: OrtSession,
+        config: PaddleOcrConfig,
+        decoder: CtcLabelDecoder,
+        bitmap: Bitmap
+    ): ImageRead? {
+        val quads = runDetection(env, det, bitmap)
+        if (quads.isEmpty()) return null
+        val decoded = recognizeBoxes(env, rec, config, decoder, bitmap, quads)
+        val kept = quads.indices.mapNotNull { i ->
+            val line = decoded[i]
+            if (line.text.isNotBlank() && line.confidence >= MIN_TEXT_CONFIDENCE) {
+                RecognizedTextBox(quads[i], line.text, line.confidence)
+            } else {
+                null
+            }
+        }
+        return ImageRead(kept, OcrOrientationPolicy.quality(decoded, MIN_TEXT_CONFIDENCE))
     }
 
     override suspend fun unload() {
@@ -186,7 +241,7 @@ class OnnxPaddleOcrEngine(
         env: OrtEnvironment,
         det: OrtSession,
         bitmap: Bitmap
-    ): List<io.github.tebben.kist.core.engine.OcrQuad> {
+    ): List<OcrQuad> {
         val (detW, detH) = DbNetPostProcessor.computeResizeDimensions(bitmap.width, bitmap.height)
         val detData = PaddleOcrImagePrep.buildDetInputTensor(bitmap, detW, detH)
         val detShape = longArrayOf(1L, 3L, detH.toLong(), detW.toLong())
@@ -211,41 +266,86 @@ class OnnxPaddleOcrEngine(
         }
     }
 
+    /** Decodes every box in [boxes], in the same order; boxes the model could not read come back blank. */
     private fun recognizeBoxes(
         env: OrtEnvironment,
         rec: OrtSession,
         config: PaddleOcrConfig,
         decoder: CtcLabelDecoder,
         bitmap: Bitmap,
-        boxes: List<io.github.tebben.kist.core.engine.OcrQuad>
-    ): List<RecognizedTextBox> {
-        val recognized = mutableListOf<RecognizedTextBox>()
+        boxes: List<OcrQuad>
+    ): List<CtcDecodedLine> {
+        val decoded = MutableList(boxes.size) { BLANK_LINE }
         val recH = config.recImageHeight
-        val minRecW = config.recImageWidth
+        val batches = RecognitionBatcher.plan(
+            aspects = boxes.map(RecognitionBatcher::aspectRatio),
+            recH = recH,
+            minRecW = config.recImageWidth,
+            maxRecW = MAX_REC_WIDTH,
+            maxBatch = recMaxBatch
+        )
+        for (batch in batches) {
+            val lines = try {
+                runRecBatch(env, rec, decoder, bitmap, boxes, batch.boxIndices, recH, batch.tensorWidth)
+            } catch (e: OrtException) {
+                if (batch.boxIndices.size == 1) throw e
+                // The model would not take a batch after all: read this batch and every later one box by box.
+                Log.w(LOG_TAG, "PaddleOCR batched rec failed, falling back to one box per run: ${e.message}")
+                recMaxBatch = 1
+                batch.boxIndices.map { i ->
+                    val width = maxOf(
+                        config.recImageWidth,
+                        RecognitionBatcher.resizedWidth(RecognitionBatcher.aspectRatio(boxes[i]), recH, MAX_REC_WIDTH)
+                    )
+                    runRecBatch(env, rec, decoder, bitmap, boxes, listOf(i), recH, width).single()
+                }
+            }
+            batch.boxIndices.forEachIndexed { slot, boxIndex -> decoded[boxIndex] = lines[slot] }
+        }
+        return decoded
+    }
 
-        for (quad in boxes) {
-            val (recData, tensorW) = PaddleOcrImagePrep.buildRecInputTensor(bitmap, quad, recH, minRecW)
-            val recShape = longArrayOf(1L, 3L, recH.toLong(), tensorW.toLong())
-            OnnxTensor.createTensor(env, FloatBuffer.wrap(recData), recShape).use { inputTensor ->
-                rec.run(mapOf(recInputName to inputTensor), setOf(recOutputName)).use { result ->
-                    val outTensor = result.get(0) as? OnnxTensor ?: return@use
-                    val outShape = outTensor.info.shape
-                    if (outShape.size < 2) return@use
-                    val timeSteps = outShape[outShape.size - 2].toInt()
-                    val numClasses = outShape[outShape.size - 1].toInt()
-                    if (timeSteps <= 0 || numClasses <= 0) return@use
+    /** One `rec.onnx` run over [indices], every crop right-padded to [tensorW]; returns lines in [indices] order. */
+    private fun runRecBatch(
+        env: OrtEnvironment,
+        rec: OrtSession,
+        decoder: CtcLabelDecoder,
+        bitmap: Bitmap,
+        boxes: List<OcrQuad>,
+        indices: List<Int>,
+        recH: Int,
+        tensorW: Int
+    ): List<CtcDecodedLine> {
+        val itemSize = 3 * recH * tensorW
+        val batchData = FloatArray(indices.size * itemSize)
+        indices.forEachIndexed { slot, boxIndex ->
+            val (crop, cropW) = PaddleOcrImagePrep.buildRecInputTensor(bitmap, boxes[boxIndex], recH, tensorW, MAX_REC_WIDTH)
+            check(cropW == tensorW) { "rec crop width $cropW does not match batch width $tensorW" }
+            System.arraycopy(crop, 0, batchData, slot * itemSize, itemSize)
+        }
+        val shape = longArrayOf(indices.size.toLong(), 3L, recH.toLong(), tensorW.toLong())
+        return OnnxTensor.createTensor(env, FloatBuffer.wrap(batchData), shape).use { inputTensor ->
+            rec.run(mapOf(recInputName to inputTensor), setOf(recOutputName)).use { result ->
+                val outTensor = result.get(0) as? OnnxTensor ?: return@use List(indices.size) { BLANK_LINE }
+                val outShape = outTensor.info.shape
+                if (outShape.size < 2) return@use List(indices.size) { BLANK_LINE }
+                val timeSteps = outShape[outShape.size - 2].toInt()
+                val numClasses = outShape[outShape.size - 1].toInt()
+                if (timeSteps <= 0 || numClasses <= 0) return@use List(indices.size) { BLANK_LINE }
 
-                    val buf = outTensor.floatBuffer
-                    val logits = FloatArray(buf.remaining())
-                    buf.get(logits)
-                    val decoded = decoder.decode(logits, timeSteps, numClasses)
-                    if (decoded.text.isNotBlank() && decoded.confidence >= MIN_TEXT_CONFIDENCE) {
-                        recognized += RecognizedTextBox(quad, decoded.text, decoded.confidence)
+                val buf = outTensor.floatBuffer
+                val logits = FloatArray(buf.remaining())
+                buf.get(logits)
+                val stride = timeSteps * numClasses
+                List(indices.size) { slot ->
+                    if ((slot + 1) * stride > logits.size) {
+                        BLANK_LINE
+                    } else {
+                        decoder.decode(logits.copyOfRange(slot * stride, (slot + 1) * stride), timeSteps, numClasses)
                     }
                 }
             }
         }
-        return recognized
     }
 
     private fun unloadLocked() {
@@ -270,5 +370,7 @@ class OnnxPaddleOcrEngine(
         private const val DEFAULT_TENSOR_NAME = "x"
         private const val INTRA_OP_THREADS = 4
         private const val MIN_TEXT_CONFIDENCE = 0.5f
+        private const val MAX_REC_WIDTH = 2048
+        private val BLANK_LINE = CtcDecodedLine(text = "", confidence = 0f)
     }
 }

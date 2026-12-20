@@ -171,7 +171,13 @@ class TicketDetectionTest {
 
     @Test
     fun `tickets get their own caption prompt`() {
-        val prompt = LlmEnrichmentPrompts.captionPrompt(MediaType.TICKET, "Gate D7")
-        assertTrue(prompt!!.startsWith(LlmEnrichmentPrompts.TICKET_CAPTION_PROMPT))
+        val input = LlmEnrichmentInput(
+            kind = MemoryKind.IMAGE, rawText = "", capturedDate = "2026-12-16", ocrText = "Gate D7",
+            structuredFacts = null, exifLocation = null, imagePath = "/t.jpg", candidateSpaces = emptyList(),
+            mediaType = MediaType.TICKET
+        )
+        val prompt = LlmEnrichmentPrompts.buildImageEnrichmentPrompt(input, MediaType.TICKET)
+        assertTrue(prompt!!.contains("CAPTION: " + LlmEnrichmentPrompts.TICKET_CAPTION_PROMPT))
+        assertTrue(prompt.contains("Gate D7"))
     }
 }

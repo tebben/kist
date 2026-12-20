@@ -26,9 +26,8 @@ Ask currently leaves significant hardware capability and recall accuracy on the 
   - `HybridRecallPipeline.ensureCitationPresent` (`core/engine/.../HybridRecallPipeline.kt`) unconditionally appends `[MEM·XXX]` to the answer even when Gemma faithfully replies *"I don't know"*, creating bogus citations.
   - `AskScreen` / `AskState` (`app/.../ui/ask/`) have no **Stop / Cancel** key while Gemma is decoding. Add cancellation that interrupts `generateInteractive` cleanly.
 
-### 2. Faster, Lower-Battery Enrichment: Single-Pass VLM, Batched OCR & OCR Stack Decision (`M`)
-- **Single-pass VLM enrichment:** `MemoryLlmEnricher.enrichOutcome` (`core/engine/.../MemoryLlmEnricher.kt`) currently runs 2–3 separate Gemma passes per non-receipt image (`describeImage` → `generate` for summary/tags/Space → optional language retry), then leans on `SemanticEchoGuard` and `dedupeSummaryEcho` (`InspectorBody.kt`) to discard pass 2 paraphrasing pass 1. Collapse caption, tags, and Space routing into **one multimodal VLM pass** emitting `CAPTION:` / `TAGS:` / `SPACE:`. Halves GPU time, heat, and backlog duration, and eliminates echo at the root.
-- **Batched PaddleOCR & orientation handling:** `OnnxPaddleOcrEngine.recognizeBoxes` (`core/data/.../models/OnnxPaddleOcrEngine.kt`) executes one text box per ONNX call (`batch = 1`, 40–80 sequential runs per receipt) and lacks 90°/180° rotation handling. Bucket crops by width into mini-batches of 8–16 and add basic orientation detection to speed up receipt and document OCR on CPU.
+### 2. OCR Stack Decision: PaddleOCR vs Gemma Vision OCR (`M`)
+Single-pass VLM enrichment and batched PaddleOCR with an upside-down retry shipped (ADR 0025); confirm their timing and caption quality on the phone with `just eval` and fresh captures.
 - **OCR stack decision:** Benchmark PaddleOCR (`det.onnx` + `rec.onnx`) against Gemma 4 vision OCR on real receipts using `just eval` and on-device timing. Keep one stack if accuracy/speed justify it, or document a clear division of roles if both stay.
 
 ### 3. Model RAM Profiling & 256-Dim MRL Evaluation (`S`)
