@@ -1,0 +1,454 @@
+# OCR bench ground truth, written by scripts/ocr-bench/generate.py; parsed by OcrBenchSet.parse.
+
+== r01-ah-clean
+file: r01-ah-clean.jpg
+type: RECEIPT
+lang: nl
+size: 1500x2000
+png: no
+facts: Albert Heijn | € 20,50 | 2026-11-12
+field: Albert Heijn
+field: 20,50
+field: 12-11-2026
+field: Pindakaas
+field: Frederik Hendriklaan 112
+text:
+Albert Heijn
+Frederik Hendriklaan 112
+2582 BV 's-Gravenhage
+Tel 070-3501234
+
+OMSCHRIJVING                BEDRAG
+----------------------------------
+AH Halfvolle melk 1,5L        1,59
+Volkoren brood heel           2,39
+Bananen tros                  1,89
+AH Pindakaas 600g             3,49
+Komkommer
+2 x 0,79                    1,58
+Jonge kaas 48+ plakken        4,29
+Spa rood 1,5L
+3 x 0,99                    2,97
+Pasta penne 500g
+2 x 1,15                    2,30
+----------------------------------
+12 SUBTOTAAL                 20,50
+TOTAAL                       20,50
+
+BETAALD MET PIN              20,50
+BTW 9%                        1,69
+
+12-11-2026                   17:42
+Kassa 4  Bon 0178     Filiaal 1427
+
+Bedankt en tot ziens!
+
+== r02-coolblue-serial
+file: r02-coolblue-serial.jpg
+type: RECEIPT
+lang: nl
+size: 1500x2000
+png: no
+facts: Coolblue B.V. | € 649,00 | 2026-12-03
+field: Coolblue
+field: 649,00
+field: 03-12-2026
+field: SX74HY21CE
+field: 931455
+field: 9481-22713
+text:
+Coolblue B.V.
+Weena 664, 3012 CN Rotterdam
+KvK 24291457
+
+KASSABON
+Bestelnummer 9481-22713
+Datum 03-12-2026 14:08
+----------------------------------
+Bose QC Ultra Zwart
+Art.Nr. 931455            649,00
+S/N SX74HY21CE
+----------------------------------
+TOTAAL EUR                  649,00
+Waarvan BTW 21%             112,64
+
+iDEAL                       649,00
+
+Garantie: 2 jaar fabrieksgarantie
+coolblue.nl
+
+== r03-jumbo-faded
+file: r03-jumbo-faded.jpg
+type: RECEIPT
+lang: nl
+size: 1500x2000
+png: no
+facts: JUMBO | € 22,03 | 2026-11-28
+field: Jumbo
+field: 22,03
+field: 28-11-2026
+field: Hagelslag
+field: Kipfilet
+text:
+JUMBO
+Jumbo Leiden Stevenshof
+Stevensbloem 10
+
+Jumbo Volle yoghurt 1L        1,45
+Kipfilet 600g                 6,99
+Broccoli                      1,29
+Rode paprika 3st              2,19
+Halfvolle melk 2L             2,05
+Hagelslag puur                2,79
+Appelsap 1,5L
+2 x 1,69                    3,38
+Spaghetti 1kg                 1,89
+----------------------------------
+Totaal                       22,03
+Pinbetaling                  22,03
+
+BTW  9%                       1,82
+
+28-11-2026 19:03        Bonnr 3321
+Bedankt voor je bezoek
+
+== r04-lisboa-pt
+file: r04-lisboa-pt.jpg
+type: RECEIPT
+lang: pt
+size: 1500x2000
+png: no
+facts: Pastelaria Aloma | € 15,30 | 2026-10-07
+field: Pastelaria Aloma
+field: 15,30
+field: 07/10/2026
+field: Pastel de nata
+field: 1834
+text:
+Pastelaria Aloma
+Rua Francisco Metrass 67
+1350-139 Lisboa
+NIF 507412345
+
+FATURA SIMPLIFICADA FS 2026/1834
+
+Pastel de nata
+4 x 1,30                    5,20
+Galao
+2 x 1,60                    3,20
+Bica                          0,90
+Tosta mista                   4,50
+Agua 0,5L                     1,50
+----------------------------------
+TOTAL EUR                    15,30
+IVA 13%                       1,76
+Multibanco                   15,30
+
+Data 07/10/2026 10:24
+Obrigado e volte sempre
+
+== r05-decathlon-upside-down
+file: r05-decathlon-upside-down.jpg
+type: RECEIPT
+lang: nl
+size: 1500x2000
+png: no
+facts: DECATHLON | € 60,94 | 2026-12-15
+field: Decathlon
+field: 60,94
+field: 15-12-2026
+field: Wandelsokken
+field: Yogamat
+text:
+DECATHLON
+Decathlon Delft
+Olof Palmestraat 10
+
+KASSABON
+Hardloopjack reflecterend    24,99
+Wandelsokken 2-pack          12,99
+Zonnebrand SPF50 100ml        6,99
+Yogamat 8mm
+2 x 5,99                   11,98
+Drinkfles 750ml               3,99
+----------------------------------
+TOTAAL                       60,94
+PIN                          60,94
+BTW 21%                      10,58
+
+15-12-2026                   11:37
+Retour binnen 365 dagen
+
+== r06-hema-long
+file: r06-hema-long.jpg
+type: RECEIPT
+lang: nl
+size: 1200x2600
+png: no
+facts: HEMA | € 168,85 | 2026-12-19
+field: HEMA
+field: 168,85
+field: 19-12-2026
+field: Rookworst
+field: Tompouce
+field: USB-C kabel
+text:
+HEMA
+HEMA Amsterdam Kalverstraat
+Kalverstraat 212
+
+Rookworst                    11,95
+Tompouce                      6,92
+Ontbijtkoek
+2 x 12,38                  24,76
+Theedoek                      5,62
+Sokken 3-pack                 1,30
+Batterijen AA 8st            12,09
+Notitieboek A5                7,30
+Gelpen blauw                  4,66
+Washandjes 2st
+2 x 12,19                  24,38
+Kaars wit                     5,68
+Servetten 20st               10,93
+Plakband                      6,06
+Pleisters                    12,21
+Shampoo 300ml                 5,64
+Tandpasta                     1,53
+Handzeep                      6,14
+Kerstbal goud
+2 x 2,41                    4,82
+Cadeaupapier                  2,10
+Lijm stick                    6,25
+USB-C kabel 1m                8,51
+----------------------------------
+TOTAAL                      168,85
+Pin                         168,85
+BTW 21%                      29,30
+
+19-12-2026                   16:55
+Bon 7731                   Kassa 2
+hema.nl
+
+== r07-baeckerei-de
+file: r07-baeckerei-de.jpg
+type: RECEIPT
+lang: de
+size: 1500x2000
+png: no
+facts: Bäckerei Müller | € 16,00 | 2026-11-02
+field: Bäckerei Müller
+field: 16,00
+field: 02.11.2026
+field: Käsekuchen
+field: Königstraße
+text:
+Bäckerei Müller
+Königstraße 18
+50667 Köln
+
+Brezel
+3 x 0,85                    2,55
+Roggenbrot 750g               3,95
+Käsekuchen Stück
+2 x 3,20                    6,40
+Kaffee groß                   3,10
+----------------------------------
+SUMME EUR                    16,00
+Bar                          20,00
+Rückgeld                      4,00
+MwSt 7%                       1,05
+
+02.11.2026 08:12
+Vielen Dank!
+
+== r08-shell-shadow
+file: r08-shell-shadow.jpg
+type: RECEIPT
+lang: nl
+size: 1500x2000
+png: no
+facts: Shell Station A4 Rijswijk | € 87,43 | 2026-11-21
+field: Shell
+field: 87,43
+field: 21-11-2026
+field: Euro 95
+field: 42,15
+text:
+Shell Station A4 Rijswijk
+Lange Kleiweg 70, 2288 GK Rijswijk
+
+KASSABON
+Pomp 6  Euro 95 E10
+42,15 L x 2,074            87,43
+----------------------------------
+TOTAAL                       87,43
+Maestro                      87,43
+BTW 21%                      15,17
+
+21-11-2026                   07:48
+Transactie 004417
+Goede reis!
+
+== r09-ikea-perspective
+file: r09-ikea-perspective.jpg
+type: RECEIPT
+lang: nl
+size: 1500x2000
+png: no
+facts: IKEA Delft | € 89,95 | 2026-12-06
+field: IKEA
+field: 89,95
+field: 06-12-2026
+field: BILLY
+field: 503.208.05
+text:
+IKEA Delft
+Olof Palmestraat 1, Delft
+
+Art.Nr. 503.208.05
+BILLY Boekenkast 80x202      39,99
+Art.Nr. 203.216.37
+KNAGGLIG Doos 2st
+2 x 4,99                    9,98
+Art.Nr. 202.003.25
+TERTIAL Bureaulamp           14,99
+Art.Nr. 404.217.84
+LACK Wandplank 110cm         24,99
+----------------------------------
+TOTAAL                       89,95
+Pin                          89,95
+
+06-12-2026                   13:21
+Bedankt voor je aankoop
+
+== d01-gemeente-brief
+file: d01-gemeente-brief.jpg
+type: DOCUMENT
+lang: nl
+size: 1700x2200
+png: no
+field: AFV-2026-08812
+field: 4 december 2026
+field: 1 januari 2027
+field: 07:30
+field: Stadsbeheer
+text:
+Gemeente Delft
+Postbus 78, 2600 ME Delft
+
+Dhr. P. Bakker
+Molenstraat 31
+2611 KA Delft
+
+Datum: 4 december 2026
+Kenmerk: AFV-2026-08812
+Onderwerp: Wijziging ophaaldagen afval
+
+Beste heer Bakker,
+
+Vanaf 1 januari 2027 halen wij het restafval op
+elke tweede dinsdag op. Het papier en karton
+halen wij op de eerste woensdag van de maand op.
+Zet uw container voor 07:30 uur aan de straat.
+
+Heeft u vragen? Bel ons op 14 015 of kijk op
+delft.nl/afval.
+
+Met vriendelijke groet,
+
+Afdeling Stadsbeheer
+
+== d02-invoice-en
+file: d02-invoice-en.jpg
+type: RECEIPT
+lang: en
+size: 1700x2200
+png: no
+facts: Northwind Studio Ltd | € 1925,00 | 2026-11-30
+field: Northwind Studio
+field: NW-2026-0457
+field: 1.925,00
+field: 30/11/2026
+field: GB29 NWBK 6016 1331 9268 19
+text:
+Northwind Studio Ltd
+12 Canal Street, Manchester M1 3HW
+
+INVOICE NO. NW-2026-0457
+Invoice date: 30/11/2026
+Due date: 30/12/2026
+
+Bill to: Kist Labs, Leiden
+
+Description                                       Amount
+--------------------------------------------------------
+Logo design (fixed fee)                     EUR 1.250,00
+Brand guidelines PDF                          EUR 480,00
+Revisions 3 h x 65,00                         EUR 195,00
+--------------------------------------------------------
+Subtotal                                    EUR 1.925,00
+VAT reverse charged                             EUR 0,00
+Total due                                   EUR 1.925,00
+
+IBAN GB29 NWBK 6016 1331 9268 19
+
+== t01-concert-ticket
+file: t01-concert-ticket.jpg
+type: TICKET
+lang: nl
+size: 1800x1400
+png: no
+field: VÖLKER
+field: Ziggo Dome
+field: 13 februari 2027
+field: 20:00
+field: Rij 14
+field: TM-88213-4471
+text:
+TICKET
+VÖLKER - Live in concert
+Ziggo Dome, Amsterdam
+
+Zaterdag 13 februari 2027
+Deuren 18:30   Aanvang 20:00
+
+Vak 112   Rij 14   Stoel 9
+Prijs EUR 64,50 incl. servicekosten
+
+Bestelnummer TM-88213-4471
+Barcode 4 711 822 109 337
+
+== s01-chat-screenshot
+file: s01-chat-screenshot.png
+type: SCREENSHOT
+lang: nl
+size: 1080x2400
+png: yes
+field: Marieke
+field: 14:00
+field: Café Het Paleis
+field: Lange Voorhout 9
+field: 25,00
+field: 19 december
+text:
+12:41
+Marieke Smit
+online
+Marieke
+Zullen we zaterdag om 14:00
+bij Café Het Paleis afspreken?
+11:52
+Top! Ik reserveer een tafel
+voor 4 personen.
+11:58
+Marieke
+Adres is Lange Voorhout 9,
+Den Haag. Neem jij de
+cadeaubon mee?
+12:03
+Ja, bon van € 25,00 ligt al klaar.
+12:05
+Marieke
+Fijn, tot zaterdag 19 december!
+12:06
+Bericht

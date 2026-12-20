@@ -54,6 +54,12 @@ deploy-demo: deploy seed-demo
 eval label="run" only="":
     scripts/eval.sh {{ label }} {{ only }}
 
+# Run the OCR bench on the phone: PaddleOCR vs the selected Gemma as OCR on the synthetic receipts in
+# scripts/ocr-bench/set, plus the production enrichment timing (no vault touched). skip = paddle,gemma,enrich
+[group('debug')]
+ocr-bench label="run" skip="":
+    scripts/ocr-bench.sh {{ label }} {{ skip }}
+
 # Compare two Ask eval runs from eval-results/ (folders or results.tsv files)
 [group('debug')]
 eval-compare before after:
