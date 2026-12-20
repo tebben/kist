@@ -22,7 +22,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Pure-JVM lifecycle coordinator enforcing Pixel 8 Pro RAM discipline:
+ * Pure-JVM lifecycle coordinator enforcing Pixel 7 Pro RAM discipline:
  * - Mutual exclusion across [ModelMemoryTier.HEAVY] models (Gemma 4 `E2B` vs `E4B`)
  * - Warm retention for lightweight [ModelMemoryTier.WARM] weights (EmbeddingGemma, PaddleOCR) alongside a heavy VLM
  * - Automatic idle eviction after [idleTimeoutMs] per tier (heavy only by default; the app passes the user's

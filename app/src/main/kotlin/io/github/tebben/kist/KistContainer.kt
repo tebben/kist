@@ -390,6 +390,8 @@ class KistContainer(context: Context) {
 
     fun onTrimMemory(level: Int) {
         val pressure = MemoryTrimMapper.fromTrimLevel(level) ?: return
+        // Heavy models unload here without any other trace; say so, since a reload costs seconds.
+        android.util.Log.i("Kist", "onTrimMemory level=$level -> $pressure")
         if (pressure == MemoryPressureLevel.MODERATE || pressure == MemoryPressureLevel.CRITICAL) {
             ThumbnailCache.clear()
             repository.trimCaches()

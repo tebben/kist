@@ -44,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(
     sdk = [35],
-    qualifiers = "w448dp-h997dp-normal-long-notround-any-xxhdpi-keyshidden-nonav",
+    qualifiers = "w484dp-h1049dp-normal-long-notround-any-xxhdpi-keyshidden-nonav",
     application = ScreenshotKistApplication::class
 )
 class AskChatScreenshotTest {

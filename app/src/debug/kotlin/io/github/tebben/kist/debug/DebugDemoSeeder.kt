@@ -109,7 +109,7 @@ object DebugDemoSeeder {
         )
 
         val places = listOf(
-            // A made-up persona: Home in Den Haag, Office in Leiden. None of it describes a real person.
+            // Home in Den Haag, Office in Leiden.
             DemoPlace("Home", 52.0790, 4.3000, 150),
             DemoPlace("Office", 52.1660, 4.4810, 200),
             DemoPlace("Amsterdam", 52.3676, 4.9041, 450),

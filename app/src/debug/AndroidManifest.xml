@@ -17,5 +17,13 @@
                 <action android:name="io.github.tebben.kist.debug.RUN_EVAL" />
             </intent-filter>
         </receiver>
+        <!-- Debug-only OCR bench (`just ocr-bench`): PaddleOCR vs Gemma vision OCR on scripts/ocr-bench/set. -->
+        <receiver
+            android:name="io.github.tebben.kist.debug.DebugOcrBenchReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="io.github.tebben.kist.debug.RUN_OCR_BENCH" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

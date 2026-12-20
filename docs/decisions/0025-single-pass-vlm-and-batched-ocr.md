@@ -1,7 +1,7 @@
 # ADR 0025 — Single-Pass Image Enrichment and Batched PaddleOCR
 
 - **Date:** 2026-12-20
-- **Status:** Accepted (on-device timing and caption quality still to be confirmed with `just eval` and fresh captures)
+- **Status:** Accepted (timed on the phone 2026-12-20 with `just ocr-bench`: vision pass median 15,5 s, receipt text pass 8,8 s; see [ADR 0026](0026-paddleocr-reads-gemma-understands.md))
 - **Refines:** [ADR 0006](0006-paddleocr-mobile-onnx-and-receipt-extraction.md), [ADR 0007](0007-litert-lm-gemma4-local-vlm.md)
 
 ## Context
@@ -36,4 +36,4 @@ photos that arrive upside down without an EXIF hint as garbage.
 - Captioned images take one GPU pass instead of 2–3; receipts and documents take ~8× fewer ONNX runs for recognition.
 - Existing rows are untouched until re-indexed; the echo checks stay for notes and for reading old rows.
 - The thresholds in `OcrOrientationPolicy` and the 192-token budget are first guesses; check them on the phone.
-- Choosing between PaddleOCR and Gemma vision OCR (backlog 1.2, third bullet) is still open and needs real receipts.
+- Choosing between PaddleOCR and Gemma vision OCR: decided in [ADR 0026](0026-paddleocr-reads-gemma-understands.md) (PaddleOCR only).

@@ -7,7 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.MainActivity
-import io.github.tebben.kist.screenshots.PIXEL_8_PRO
+import io.github.tebben.kist.screenshots.PIXEL_7_PRO
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
@@ -22,7 +22,7 @@ import java.util.Collections
 /** Kist opens with the app lock on and reminders planned over events, without an uncaught exception on any thread. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 class AppStartTest {
 
     @get:Rule

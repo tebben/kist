@@ -5,7 +5,7 @@
 
 ## Context
 
-Milestone 2.4 replaces `StubLlmEngine` with a real on-device generative + vision-language model on **Google Pixel 8 Pro** (12 GB RAM, Tensor G3, `arm64-v8a`) for:
+Milestone 2.4 replaces `StubLlmEngine` with a real on-device generative + vision-language model on **Google Pixel 7 Pro** (12 GB RAM, Tensor G2, `arm64-v8a`) for:
 
 1. Grounded single-pass **Ask** synthesis from `GroundedPromptBuilder` prompts with `[MEM·XXX]` citations.
 2. Photo captioning (`LlmEngine.describeImage`).

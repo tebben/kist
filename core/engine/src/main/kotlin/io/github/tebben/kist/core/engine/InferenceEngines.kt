@@ -137,7 +137,7 @@ interface ModelLifecycleManager {
     fun statusPillLabel(): String
 }
 
-/** Reference FOSS model catalog targeted for Google Pixel 8 Pro (12 GB RAM, Tensor G3). */
+/** Reference FOSS model catalog targeted for Google Pixel 7 Pro (12 GB RAM, Tensor G2). */
 object ModelCatalog {
     const val GEMMA_4_E2B_ID = "gemma-4-e2b-litertlm"
     const val GEMMA_4_E4B_ID = "gemma-4-e4b-litertlm"

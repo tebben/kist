@@ -31,7 +31,7 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 class TicketScreenshotTest {
 
     @get:Rule
@@ -43,7 +43,7 @@ class TicketScreenshotTest {
         Robolectric.setupContentProvider(TestAttachmentProvider::class.java, TestAttachmentProvider.AUTHORITY)
         val repo = app.container.repository
         val pdf = File(app.cacheDir, "duinpop-live-order.pdf").apply { writeText(MINIMAL_PDF) }
-        val note = "Duinpop live concert bij de Zuiderpark in Rijswijk met onder anderen Völker en Chef Special"
+        val note = "Duinpop live concert in het Zuiderpark in Den Haag met onder anderen Völker en De Vlinders"
         val record = repo.captureQuickMemory(
             rawText = note,
             mediaUri = Uri.parse("content://${TestAttachmentProvider.AUTHORITY}/${pdf.name}"),
@@ -88,12 +88,12 @@ class TicketScreenshotTest {
 
         /** Text layer of a real e-ticket, with the buyer, order id and ticket codes replaced. */
         val TICKET_TEXT = """
-            Duinpop live
+            Duinpop Live
             ORDERINFORMATIE:
             Prijs: € 49,95
             Order ID: 10000001
             Klantnaam: Eva Jansen
-            Organisator: Zuiderpark Groep BV
+            Organisator: Duinpop Events BV
             Datum:
             Vr 18 sep 2026
             vr

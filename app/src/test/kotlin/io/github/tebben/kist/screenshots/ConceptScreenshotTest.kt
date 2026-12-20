@@ -38,7 +38,7 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 class ConceptScreenshotTest {
 
     @get:Rule
@@ -81,10 +81,10 @@ class ConceptScreenshotTest {
             "UPDATE sqlite_sequence SET seq = 1020 WHERE name = 'raw_memories'"
         )
         note("Dentist appointment 2026-12-22 at 09:30, Dr. Kuipers, Parkweg 8")
-        val pdf = File(app.cacheDir, "Huurcontract_Leiden_2026.pdf")
+        val pdf = File(app.cacheDir, "Huurcontract_Delft_2026.pdf")
         pdf.writeText(MINIMAL_PDF)
         repo.captureQuickMemory(
-            rawText = "Rental contract for the Leiden flat, notice period 2 months",
+            rawText = "Rental contract for the Delft flat, notice period 2 months",
             mediaUri = Uri.parse("content://${TestAttachmentProvider.AUTHORITY}/${pdf.name}"),
             scheduleAsyncEnrichment = false
         )?.let { repo.enrichMemory(it.raw.id) }

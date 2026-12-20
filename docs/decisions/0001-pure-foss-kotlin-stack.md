@@ -5,7 +5,7 @@
 
 ## Context
 
-Kist is an Android-first personal memory archive running 100% locally without cloud dependencies. The target primary device is a **Google Pixel 8 Pro** (12 GB RAM, Tensor G3, `arm64-v8a`), and the app must remain FOSS and F-Droid friendly.
+Kist is an Android-first personal memory archive running 100% locally without cloud dependencies. The target primary device is a **Google Pixel 7 Pro** (12 GB RAM, Tensor G2, `arm64-v8a`), and the app must remain FOSS and F-Droid friendly.
 
 ## Decision
 

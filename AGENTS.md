@@ -1,7 +1,7 @@
 # AGENTS.md — Kist Project Constitution
 
 **Project:** `Kist` (`io.github.tebben.kist`) — 100% local, FOSS Android personal memory archive  
-**Primary Reference Hardware:** Google Pixel 8 Pro (12 GB RAM, Tensor G3, `arm64-v8a`)  
+**Primary Reference Hardware:** Google Pixel 7 Pro (12 GB RAM, Tensor G2, `arm64-v8a`)  
 **Tooling Compatibility:** Canonical project instructions for Antigravity, GitHub Copilot, and Claude Code (imported via `CLAUDE.md`).
 
 ---
@@ -33,7 +33,12 @@ just screenshots
 just eval <label>                 # e.g. just eval before-nearby; `just eval x place,ticket` for a subset
 just eval-compare eval-results/<a> eval-results/<b>
 
-# Full debug APK build & install on Pixel 8 Pro (or `just deploy-demo` to also seed 50 realistic demo memories)
+# OCR bench on the phone: PaddleOCR vs the selected Gemma as OCR on 13 synthetic receipts/documents
+# (scripts/ocr-bench/set), scored against the printed text, plus production enrichment timing. Run before and after
+# any OCR, image prep or receipt extraction change. See docs/spec/ocr-bench.md.
+just ocr-bench <label>
+
+# Full debug APK build & install on Pixel 7 Pro (or `just deploy-demo` to also seed 50 realistic demo memories)
 just deploy
 just seed-demo
 # or: JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -94,12 +99,14 @@ just seed-demo
   - [docs/decisions/0023-vault-dates-view.md](docs/decisions/0023-vault-dates-view.md)
   - [docs/decisions/0024-plain-markdown-export.md](docs/decisions/0024-plain-markdown-export.md)
   - [docs/decisions/0025-single-pass-vlm-and-batched-ocr.md](docs/decisions/0025-single-pass-vlm-and-batched-ocr.md)
+  - [docs/decisions/0026-paddleocr-reads-gemma-understands.md](docs/decisions/0026-paddleocr-reads-gemma-understands.md)
 - **Specs & Design:**
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)
   - [docs/spec/data-model.md](docs/spec/data-model.md)
   - [docs/spec/hybrid-rag-pipeline.md](docs/spec/hybrid-rag-pipeline.md)
   - [docs/spec/ask-eval.md](docs/spec/ask-eval.md) *(Real-model Ask eval on the phone: vault, questions, scores)*
+  - [docs/spec/ocr-bench.md](docs/spec/ocr-bench.md) *(PaddleOCR vs Gemma OCR bench on the phone: set, metrics)*
   - [docs/design/field-index.md](docs/design/field-index.md)
   - [docs/design/k01-concept.md](docs/design/k01-concept.md) *(Unibody K·01 OP-1 instrument layout, ADR 0012 & ADR 0019)*
 - **Agent Skills (`.agents/skills/`):**

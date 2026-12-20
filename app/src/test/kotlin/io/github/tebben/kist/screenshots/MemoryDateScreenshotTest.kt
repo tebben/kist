@@ -22,7 +22,7 @@ import java.time.LocalDate
 /** ADR 0022: the Inspector's DATE row with found dates and the day picker, and a memory moved back in time. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 class MemoryDateScreenshotTest {
 
     @get:Rule

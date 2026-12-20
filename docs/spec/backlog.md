@@ -26,13 +26,23 @@ Ask currently leaves significant hardware capability and recall accuracy on the 
   - `HybridRecallPipeline.ensureCitationPresent` (`core/engine/.../HybridRecallPipeline.kt`) unconditionally appends `[MEM·XXX]` to the answer even when Gemma faithfully replies *"I don't know"*, creating bogus citations.
   - `AskScreen` / `AskState` (`app/.../ui/ask/`) have no **Stop / Cancel** key while Gemma is decoding. Add cancellation that interrupts `generateInteractive` cleanly.
 
-### 2. OCR Stack Decision: PaddleOCR vs Gemma Vision OCR (`M`)
-Single-pass VLM enrichment and batched PaddleOCR with an upside-down retry shipped (ADR 0025); confirm their timing and caption quality on the phone with `just eval` and fresh captures.
-- **OCR stack decision:** Benchmark PaddleOCR (`det.onnx` + `rec.onnx`) against Gemma 4 vision OCR on real receipts using `just eval` and on-device timing. Keep one stack if accuracy/speed justify it, or document a clear division of roles if both stay.
+### 2. Receipt Facts & Receipt Summary Quality (`S`)
+PaddleOCR is the only OCR stack and Gemma never reads text for the index (ADR 0026). The OCR bench (`just ocr-bench`)
+found these follow-ups; re-run it before and after each fix.
+- **Total on the line above:** when the amount is printed just above `TOTAAL` (Coolblue, Shell in the set),
+  `ReceiptFactExtractor` finds no total with either engine. Pair a bare total label with the amount on the line
+  before it as well as after.
+- **Receipt summaries:** the text pass names the capture date instead of the receipt date (3 of 10), summarised a
+  Dutch receipt in Portuguese under **Auto** language, and turns OCR misreads and dates into tags (`#köin`,
+  `#2026-12-20`). Label the capture date in the prompt, check the language against the OCR, and drop date and
+  misspelled tags.
+- **Real receipts:** run the bench on a few real (uncommitted) receipt photos before revisiting a Gemma re-read for
+  low-confidence reads.
 
 ### 3. Model RAM Profiling & 256-Dim MRL Evaluation (`S`)
 Follow-up measurements for shipped idle unload / Model memory readout (`#81`) and symmetric int8 vector quantization (ADR 0020, `#70`):
-- **On-device RAM profiling:** Measure actual PSS/RSS via `dumpsys meminfo` across EmbeddingGemma 2 + Gemma 4 E2B/E4B load, active decode, idle, and eviction cycles on the Pixel 8 Pro to confirm memory headroom and rule out OOM/freeze pressure.
+- **On-device RAM profiling:** Measure actual PSS/RSS via `dumpsys meminfo` across EmbeddingGemma 2 + Gemma 4 E2B/E4B load, active decode, idle, and eviction cycles on the Pixel 7 Pro to confirm memory headroom and rule out OOM/freeze pressure.
+- **PaddleOCR working set:** the OCR bench saw +619 MB app memory during a PaddleOCR run on the Pixel 7 Pro (ADR 0026); split it into ONNX Runtime arenas and decoded bitmaps.
 - **256-dim Matryoshka truncation eval:** Benchmark 256-dim MRL truncation vs 768-dim using `just eval` to see whether a further 3× vector shrink holds Dutch/English recall quality.
 
 ---
@@ -134,7 +144,7 @@ Two concrete scaling bugs visible today:
 
 ### 19. Local Diagnostics Log & On-Device Phone Shakedown (`S–M`)
 - **Local diagnostics log:** Roughly 150 catch sites drop exception details silently. Keep a small on-device ring-buffer log exportable from Local Engine so bugs can be diagnosed from the phone without ADB.
-- **Phone shakedown pass:** Systematic screen-by-screen pass on the Pixel 8 Pro (capture, Share Sheet, OCR/VLM queue, Vault filters/map/dates, Ask, reminders, backup/restore) to log and fix real-device bugs and ergonomics paper cuts.
+- **Phone shakedown pass:** Systematic screen-by-screen pass on the Pixel 7 Pro (capture, Share Sheet, OCR/VLM queue, Vault filters/map/dates, Ask, reminders, backup/restore) to log and fix real-device bugs and ergonomics paper cuts.
 
 ### 20. Read-Only Desktop `.kistbackup` Viewer & Future Experiments (`L` / Research)
 - **Read-only desktop viewer:** Open `.kistbackup` archives on Linux/macOS/Windows; low effort because `core/model` and `core/engine` are pure JVM with zero Android SDK imports.

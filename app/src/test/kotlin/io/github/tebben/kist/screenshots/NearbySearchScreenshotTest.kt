@@ -25,7 +25,7 @@ import org.robolectric.annotation.GraphicsMode
 /** Vault search "near Den Haag": hits lifted by distance show it after their place on the header row. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 class NearbySearchScreenshotTest {
 
     @get:Rule
@@ -43,8 +43,8 @@ class NearbySearchScreenshotTest {
         listOf(
             "Offerte tegelzetter Den Haag, badkamer en toilet" to null,
             "Tegels uitgezocht bij de showroom, antraciet 60x60" to MemoryLocation(52.0833, 4.3889, 8.0),
-            "Koffie bij de Lot aan de Plaats met Sanne" to MemoryLocation(52.0786, 4.3000, 8.0),
-            "Wandeling Zuiderpark, mooie herfstkleuren" to MemoryLocation(52.0930, 4.3270, 8.0),
+            "Koffie bij Lot aan de Plaats met Lotte" to MemoryLocation(52.0786, 4.3000, 8.0),
+            "Wandeling Clingendael, mooie herfstkleuren" to MemoryLocation(52.0930, 4.3270, 8.0),
             "Ramen at Takumi, get the spicy miso" to MemoryLocation(52.3731, 4.8922, 14.0)
         ).forEach { (text, location) ->
             val record = repo.captureQuickMemory(rawText = text, scheduleAsyncEnrichment = false)!!

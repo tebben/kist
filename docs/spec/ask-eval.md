@@ -31,7 +31,7 @@ Close other work in Kist Dev first: a running enrichment queue shares the models
    dates, tags), so the eval measures Ask and not OCR or captioning.
 3. Real coordinates go through the normal place pipeline: two known places (Home in Den Haag, Office in Leiden)
    and town names from the bundled GeoNames index. That index names some spots differently from how people say
-   them ("'s-Gravenhage", "Leidsebuurt-Noordoost" for the Museumplein, "Baixa" for central Lisbon); the place
+   them ("The Hague", "De Kieviet" for the Meijendel dunes, "Leidsebuurt-Noordoost" for the Museumplein, "Baixa" for central Lisbon); the place
    questions rely on that.
 4. Every memory is embedded with the real search model (`updateSearchVectors`).
 5. The selected Gemma is loaded (load time reported), then each question of

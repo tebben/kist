@@ -5,12 +5,12 @@
 
 ## Context
 
-Milestone 2.3 adds real local receipt OCR (`PaddleOCR v5 Mobile`, Apache 2.0) on **Google Pixel 8 Pro** (12 GB RAM, Tensor G3, `arm64-v8a`) so captured receipts automatically populate `derived_enrichments.ocr_text` and `derived_enrichments.structured_facts` (store names, model/serial codes, ISO 8601 dates, and European-formatted totals).
+Milestone 2.3 adds real local receipt OCR (`PaddleOCR v5 Mobile`, Apache 2.0) on **Google Pixel 7 Pro** (12 GB RAM, Tensor G2, `arm64-v8a`) so captured receipts automatically populate `derived_enrichments.ocr_text` and `derived_enrichments.structured_facts` (store names, model/serial codes, ISO 8601 dates, and European-formatted totals).
 
 Key constraints:
 1. **Pure FOSS & Offline Only:** No Google ML Kit, Play Services, or cloud OCR endpoints.
 2. **Dependency Diet:** Adding an OpenCV Android AAR (~40 MB native JNI) or third-party YAML/geometry libraries solely for DBNet polygon unclipping and config parsing would bloat APK size and F-Droid audit surface.
-3. **Pixel 8 Pro RAM Discipline:** Detection + recognition sessions must stay small enough to coexist with a multi-gigabyte VLM (`ModelMemoryTier.WARM`, amended 2026-12-16 from `HEAVY`) and release memory on critical OS `onTrimMemory`.
+3. **Pixel 7 Pro RAM Discipline:** Detection + recognition sessions must stay small enough to coexist with a multi-gigabyte VLM (`ModelMemoryTier.WARM`, amended 2026-12-16 from `HEAVY`) and release memory on critical OS `onTrimMemory`.
 4. **Pure-JVM Testability:** Pre/post-processing math, config parsing, CTC decoding, and receipt extraction must remain in `:core:engine` with zero Android SDK imports so unit tests execute in `< 2 s`.
 
 ## Decision

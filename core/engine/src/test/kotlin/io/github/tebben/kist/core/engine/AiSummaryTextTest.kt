@@ -32,7 +32,7 @@ class AiSummaryTextTest {
     fun `summary that adds facts is kept`() {
         assertFalse(
             AiSummaryText.paraphrases(
-                "Playing Carcassonne on a board game with Daan, both level 16.",
+                "Playing Carcassonne on the balcony with Daan, final score 16 to 12.",
                 "A handheld console shows a game map with interface elements."
             )
         )

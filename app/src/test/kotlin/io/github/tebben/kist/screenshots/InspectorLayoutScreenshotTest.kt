@@ -107,5 +107,5 @@ class DarkInspectorLayoutScreenshotTest : InspectorLayoutScreenshotTest() {
     override val theme: String = "dark"
 }
 
-/** Pixel 8 Pro width with twice the height, so a long inspector shows in full. */
-internal const val TALL_PHONE = "w448dp-h1900dp-normal-long-notround-any-xxhdpi-keyshidden-nonav"
+/** Pixel 7 Pro width with twice the height, so a long inspector shows in full. */
+internal const val TALL_PHONE = "w484dp-h1900dp-normal-long-notround-any-xxhdpi-keyshidden-nonav"

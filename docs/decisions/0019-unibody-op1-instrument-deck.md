@@ -5,7 +5,7 @@
 
 ## Context
 
-After shipping the K.01 instrument layout (ADR 0012) and segment LCD header (ADR 0018), daily use on the Pixel 8 Pro exposed several visual and ergonomic gaps:
+After shipping the K.01 instrument layout (ADR 0012) and segment LCD header (ADR 0018), daily use on the Pixel 7 Pro exposed several visual and ergonomic gaps:
 
 1. **Fragmented chrome:** Stacking separate boxed bands, a full-bleed black header touching dark canvas, a generic rounded Material 3 inspector drawer, and flat filled keycaps broke the feeling of one cohesive Teenage Engineering–inspired hardware instrument.
 2. **Mixed display typography:** The main header and inspector used seven-segment digits (`SegmentText`) while Local Engine, Lock Screen, and Share Sheet used `5×7` dot-matrix (`DotMatrixText`), and body copy used stock Android Roboto alongside Geist Mono and Exo 2.

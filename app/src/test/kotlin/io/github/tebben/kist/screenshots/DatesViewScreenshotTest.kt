@@ -24,7 +24,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The Vault DATES view (events overview) on the demo memories: the view key, the agenda and the empty Stream tap. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 open class DatesViewScreenshotTest {
 
     protected open val theme: String = "light"

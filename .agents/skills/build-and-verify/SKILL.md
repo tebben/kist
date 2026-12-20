@@ -1,7 +1,7 @@
 ---
 name: build-and-verify
 description: >-
-  Build Kist, run JVM unit tests, check FOSS/UI invariants, and install or verify on a connected Pixel 8 Pro over ADB.
+  Build Kist, run JVM unit tests, check FOSS/UI invariants, and install or verify on a connected Pixel 7 Pro over ADB.
 ---
 
 # Build and Verify Kist
@@ -18,7 +18,7 @@ Use this runbook after editing Kotlin code, Gradle configuration, or Android res
 3. Verify FOSS and v1 scope invariants:
    - Confirm zero occurrences of `com.google.android.gms`, `com.google.mlkit`, or `firebase` in Gradle files and Kotlin sources (outside the exclusion block in `app/build.gradle.kts`).
    - Confirm zero microphone/voice capture or cloud backup UI in `:app`.
-4. If a Pixel 8 Pro is connected over USB/wireless ADB (`adb devices`), install (`just deploy` or `adb`) and inspect startup logs (`just logs`):
+4. If a Pixel 7 Pro is connected over USB/wireless ADB (`adb devices`), install (`just deploy` or `adb`) and inspect startup logs (`just logs`):
    ```bash
    adb install -r app/build/outputs/apk/debug/app-debug.apk
    adb logcat -d -s AndroidRuntime:E Kist:*

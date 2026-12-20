@@ -225,7 +225,7 @@ class HybridRecallPipeline(
     }
 
     /**
-     * "Saved 4,2 km from 's-Gravenhage" for records near the place the question named, so a small model links a
+     * "Saved 5,6 km from The Hague" for records near the place the question named, so a small model links a
      * memory labelled Leidschendam or Rijswijk to a question about Den Haag. Records without GPS get no line.
      */
     private fun nearbyHints(nearby: NearbyMatch?, candidates: List<MemoryRecord>): List<String> {

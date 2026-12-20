@@ -33,7 +33,7 @@ import org.junit.Before
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 open class AppScreenshotTest {
 
     /** Folder per theme: `light/` here, `dark/` in [DarkAppScreenshotTest]. */
@@ -144,7 +144,7 @@ open class AppScreenshotTest {
     }
 }
 
-internal const val PIXEL_8_PRO = "w448dp-h997dp-normal-long-notround-any-xxhdpi-keyshidden-nonav"
+internal const val PIXEL_7_PRO = "w484dp-h1049dp-normal-long-notround-any-xxhdpi-keyshidden-nonav"
 
 /** Same screens with the system in dark mode (Anodized Graphite palette). */
 @Config(qualifiers = "+night")

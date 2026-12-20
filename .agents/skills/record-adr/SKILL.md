@@ -13,7 +13,7 @@ Use this runbook whenever introducing a new dependency, altering storage archite
 1. Inspect existing files in `docs/decisions/` to pick the next sequential `NNNN-<slug>.md` number.
 2. Create `docs/decisions/NNNN-<slug>.md` with:
    - ISO 8601 Date (`YYYY-MM-DD`) and Status (`Proposed` | `Accepted` | `Superseded`)
-   - **Context** (problem, constraints such as Pixel 8 Pro RAM, F-Droid/FOSS compatibility)
+   - **Context** (problem, constraints such as Pixel 7 Pro RAM, F-Droid/FOSS compatibility)
    - **Decision** (chosen option and why alternatives were rejected)
    - **Consequences** (trade-offs and follow-ups)
 3. Add a link to the new ADR inside `AGENTS.md` under **Architecture Decisions (ADRs)**.

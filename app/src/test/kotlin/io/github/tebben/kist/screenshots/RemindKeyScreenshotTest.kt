@@ -23,7 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The inspector EVENT row with its REMIND switch, on and silenced. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 class RemindKeyScreenshotTest {
 
     @get:Rule

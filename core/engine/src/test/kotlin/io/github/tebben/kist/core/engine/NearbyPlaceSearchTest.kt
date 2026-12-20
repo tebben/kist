@@ -32,10 +32,10 @@ class NearbyPlaceSearchTest {
             index = File("../data/src/main/assets/geo/places.kpl").inputStream().use { OfflinePlaceIndex.read(it) }
         }
 
-        // Real coordinates around 's-Gravenhage.
+        // Real coordinates around The Hague.
         val LEIDSCHENDAM = LocatedMemory(1, 52.0833, 4.3889, listOf("Leidschendam, NL"))
         val RIJSWIJK = LocatedMemory(2, 52.0300, 4.3300, listOf("Rijswijk, NL"))
-        val CENTRE = LocatedMemory(3, 52.0786, 4.3000, listOf("'s-Gravenhage, NL"))
+        val CENTRE = LocatedMemory(3, 52.0786, 4.3000, listOf("Den Haag, NL"))
         val GENT = LocatedMemory(4, 51.0543, 3.7174, listOf("Gent, BE"))
         val LISBON = LocatedMemory(5, 38.7223, -9.1393, listOf("Rua Augusta, Lisboa, PT"))
         val ALL = listOf(LEIDSCHENDAM, RIJSWIJK, CENTRE, GENT, LISBON)
@@ -50,7 +50,7 @@ class NearbyPlaceSearchTest {
     }
 
     @Test
-    fun `near Den Haag ranks Leidschendam and Rijswijk, nearest first, and leaves far memories out of the boost`() {
+    fun `near Den Haag ranks Rijswijk and Leidschendam, nearest first, and leaves far memories out of the boost`() {
         val match = NearbyPlaceSearch.match("everything near Den Haag", ALL, index)
         assertNotNull(match)
         assertEquals("Den Haag", match!!.placeName)
@@ -101,7 +101,7 @@ class NearbyPlaceSearchTest {
 
     @Test
     fun `own place labels resolve names the town list does not have`() {
-        // Leidschendam is not in the GeoNames list (merged into 's-Gravenhage), but a geocoder label names it.
+        // Leidschendam is not in the GeoNames list (merged into Leidschendam-Voorburg), but a geocoder label names it.
         assertTrue(index.findByName("Leidschendam").isEmpty())
         val match = NearbyPlaceSearch.match("near Leidschendam", ALL, index)
         assertEquals(1L, match?.memoryIds?.first())

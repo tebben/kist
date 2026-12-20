@@ -2,7 +2,7 @@
 
 ## Goal
 
-Give one primary user (Pixel 8 Pro) a zero-friction, 100% local pocket archive for **quick facts, dining/travel memories, tickets, recipes, receipts, and photos** that answers natural-language recall questions with verifiable links back to raw evidence.
+Give one primary user (Pixel 7 Pro) a zero-friction, 100% local pocket archive for **quick facts, dining/travel memories, tickets, recipes, receipts, and photos** that answers natural-language recall questions with verifiable links back to raw evidence.
 
 ---
 

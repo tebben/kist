@@ -402,7 +402,7 @@ internal fun MemorySlot(
 
 /**
  * `22:10  ◎ DEN HAAG` on the left, the Space as a small colour square and its code on the right. A Vault hit that a
- * place in the query lifted ("near Den Haag") adds its distance to that place: `◎ LEIDSCHENDAM, NL · 4,2 KM`.
+ * place in the query lifted ("near Den Haag") adds its distance to that place: `◎ LEIDSCHENDAM, NL · 6,2 KM`.
  */
 @Composable
 private fun SlotHeaderRow(record: MemoryRecord, palette: Op1Palette, isLight: Boolean, distanceMeters: Double? = null) {

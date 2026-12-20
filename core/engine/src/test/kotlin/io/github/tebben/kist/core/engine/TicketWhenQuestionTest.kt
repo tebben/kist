@@ -20,7 +20,7 @@ import java.time.LocalTime
 
 /**
  * Regression for a real phone test (2026-12-17): an e-ticket PDF shared in December for a concert on
- * "Vr 18 sep 2026", with the note "Duinpop live concert ... met onder anderen Völker en Chef Special".
+ * "Vr 18 sep 2026", with the note "Duinpop live concert ... met onder anderen Völker en De Vlinders".
  * Ask answered "Wanneer zijn we naar Volker geweest" and the follow-up "Wanneer was dat" with "no information",
  * although the ticket names the date. The fixture is the PDF's text layer (as `pdftotext` reads it), with the
  * buyer's name, order id and ticket codes replaced.
@@ -30,17 +30,17 @@ class TicketWhenQuestionTest {
     private val today = LocalDate.of(2026, 12, 17)
     private val inbox = Space(1L, "INBOX", "Inbox", colorHex = 0xFF5A5A5AL)
 
-    private val note = "Duinpop live concert bij de Zuiderpark in Rijswijk met onder anderen Völker en Chef Special"
+    private val note = "Duinpop live concert in het Zuiderpark in Den Haag met onder anderen Völker en De Vlinders"
 
     private val ticketText = """
-        Duinpop live
+        Duinpop Live
 
         ORDERINFORMATIE:
         Prijs: € 49,95
         Order ID: 10000001
         Klantnaam: Eva Jansen
 
-        Organisator: Zuiderpark Groep BV
+        Organisator: Duinpop Events BV
         Datum:
         Vr 18 sep 2026
 
@@ -91,7 +91,7 @@ class TicketWhenQuestionTest {
             mediaName = "duinpop-live-order.pdf",
             mediaType = MediaType.TICKET,
             ocr = ticketText,
-            summary = "Eva Jansen ordered a ticket for the Duinpop live concert on Vr 18 sep 2026 at 16:30.",
+            summary = "Eva Jansen ordered a ticket for the Duinpop Live concert on Vr 18 sep 2026 at 16:30.",
             eventDates = EventDateExtractor.extract("$note\n$ticketText")
         )
         val others = listOf(

@@ -38,7 +38,7 @@ import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.RawMemory
-import io.github.tebben.kist.screenshots.PIXEL_8_PRO
+import io.github.tebben.kist.screenshots.PIXEL_7_PRO
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
 import io.github.tebben.kist.ui.ask.AnsweredAsk
 import io.github.tebben.kist.ui.ask.AskScreen
@@ -62,7 +62,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 class KeyboardDismissTest {
 
     // ui-test-manifest is debug-only, so register the host activity for release unit-test runs too.

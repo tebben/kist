@@ -30,7 +30,7 @@ class BackupKeys(val encryptionKey: ByteArray, val keyCheck: ByteArray)
 object BackupCrypto {
     const val KDF_PBKDF2_HMAC_SHA256: Int = 1
 
-    /** OWASP 2023 guidance for PBKDF2-HMAC-SHA256; about a second on a Pixel 8 Pro. */
+    /** OWASP 2023 guidance for PBKDF2-HMAC-SHA256; about a second on a Pixel 7 Pro. */
     const val DEFAULT_ITERATIONS: Int = 600_000
 
     /** Readers refuse counts outside this range (guards against a tampered header stalling the app). */
