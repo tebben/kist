@@ -8,6 +8,7 @@ import io.github.tebben.kist.core.data.LocationSettings
 import io.github.tebben.kist.core.data.PlaceResolveWorker
 import io.github.tebben.kist.core.data.PlaceServicesProvider
 import io.github.tebben.kist.core.data.PlatformGeocoder
+import io.github.tebben.kist.diagnostics.CrashLog
 
 /** Application entry holding the single app-scoped [KistContainer]. Open so JVM screenshot tests can set up WorkManager first. */
 open class KistApplication : Application(), KistRepositoryProvider, PlaceServicesProvider {
@@ -17,6 +18,8 @@ open class KistApplication : Application(), KistRepositoryProvider, PlaceService
 
     override fun onCreate() {
         super.onCreate()
+        // First, so a crash while the container starts (database upgrade, settings) is saved too.
+        CrashLog.install(this)
         container = KistContainer(this)
         // Names new, migrated and imported locations offline; a no-op once everything is resolved.
         PlaceResolveWorker.enqueue(this)
