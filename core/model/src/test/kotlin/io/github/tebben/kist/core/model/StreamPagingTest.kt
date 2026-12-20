@@ -50,8 +50,8 @@ class StreamPagingTest {
 
     @Test
     fun `thumbnail decode for a 50 MP photo stays small`() {
-        // Pixel 8 Pro main camera: 8160 x 6120. Cards decode to at most 512 px on the long side.
-        val sample = ImageViewportMath.sampleSizeFor(8160, 6120, 512)
+        // Pixel 7 Pro main camera: 8160 x 6144. Cards decode to at most 512 px on the long side.
+        val sample = ImageViewportMath.sampleSizeFor(8160, 6144, 512)
         assertEquals(16, sample)
         assertTrue(8160 / sample <= 512)
     }

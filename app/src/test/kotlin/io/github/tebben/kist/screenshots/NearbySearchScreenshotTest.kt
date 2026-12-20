@@ -25,7 +25,7 @@ import org.robolectric.annotation.GraphicsMode
 /** Vault search "near Den Haag": hits lifted by distance show it after their place on the header row. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 class NearbySearchScreenshotTest {
 
     @get:Rule

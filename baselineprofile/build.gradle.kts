@@ -29,7 +29,7 @@ kotlin {
 }
 
 baselineProfile {
-    // The Pixel 8 Pro over ADB; no Gradle-managed emulator (no KVM in CI or the cloud container).
+    // The Pixel 7 Pro over ADB; no Gradle-managed emulator (no KVM in CI or the cloud container).
     useConnectedDevices = true
 }
 

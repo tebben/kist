@@ -5,7 +5,7 @@
 
 ## Context
 
-Milestone 2.2 replaces the heuristic hash embedder with real multilingual on-device embeddings via `EmbeddingGemma 300M` (Matryoshka-truncated to 256 dimensions), and Milestone 2.3 introduces `PaddleOCR v5 Mobile` receipt OCR. Both models ship in ONNX format and must run locally on a **Google Pixel 8 Pro** (`arm64-v8a`, 12 GB RAM) under an F-Droid-compatible FOSS license without Google Play Services or cloud inference.
+Milestone 2.2 replaces the heuristic hash embedder with real multilingual on-device embeddings via `EmbeddingGemma 300M` (Matryoshka-truncated to 256 dimensions), and Milestone 2.3 introduces `PaddleOCR v5 Mobile` receipt OCR. Both models ship in ONNX format and must run locally on a **Google Pixel 7 Pro** (`arm64-v8a`, 12 GB RAM) under an F-Droid-compatible FOSS license without Google Play Services or cloud inference.
 
 ## Decision
 

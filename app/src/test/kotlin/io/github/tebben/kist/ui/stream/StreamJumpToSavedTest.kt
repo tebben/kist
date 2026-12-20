@@ -19,7 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.MainActivity
-import io.github.tebben.kist.screenshots.PIXEL_8_PRO
+import io.github.tebben.kist.screenshots.PIXEL_7_PRO
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
 import io.github.tebben.kist.ui.theme.KistTheme
 import kotlinx.coroutines.runBlocking
@@ -33,7 +33,7 @@ import org.robolectric.annotation.GraphicsMode
 /** A memory the user just saved is scrolled into view: the top when newest, its slot when it sorts lower. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 class StreamJumpToSavedTest {
 
     @get:Rule

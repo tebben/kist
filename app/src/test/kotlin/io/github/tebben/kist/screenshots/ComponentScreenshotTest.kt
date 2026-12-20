@@ -84,7 +84,7 @@ import java.io.File
 /** Focused states that are hard to reach from a fresh install: model actions, attachments, processing cards. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 open class ComponentScreenshotTest {
 
     @get:Rule

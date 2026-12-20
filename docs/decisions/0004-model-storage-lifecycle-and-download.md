@@ -5,7 +5,7 @@
 
 ## Context
 
-Milestone 2 introduces real local AI weights on the **Google Pixel 8 Pro** (12 GB RAM, Tensor G3, `arm64-v8a`):
+Milestone 2 introduces real local AI weights on the **Google Pixel 7 Pro** (12 GB RAM, Tensor G2, `arm64-v8a`):
 - **Single-file LiteRT-LM VLMs:** `Gemma 4 E2B` (`~2,59 GB`) and `Gemma 4 E4B` (`~3,66 GB`) as `.litertlm` bundles.
 - **Multi-file ONNX bundles:** `EmbeddingGemma 300M` (`model_q4.onnx`, `model_q4.onnx_data`, `tokenizer.json`, `~216 MB`) and `PaddleOCR Mobile` (`det.onnx`, `rec.onnx`, `rec_config.yml`, `~21,4 MB`).
 

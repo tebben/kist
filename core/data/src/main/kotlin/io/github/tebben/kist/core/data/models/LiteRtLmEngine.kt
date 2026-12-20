@@ -31,7 +31,7 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Real on-device [LlmEngine] + [ManagedModelRuntime] for `Gemma 4 E2B / E4B` `.litertlm` bundles via
- * LiteRT-LM (Apache 2.0). Tries the GPU backend (OpenCL on Tensor G3) first and falls back to
+ * LiteRT-LM (Apache 2.0). Tries the GPU backend (OpenCL on Tensor G2) first and falls back to
  * 4-thread XNNPACK CPU. Every call runs in a fresh, short-lived conversation (single-pass, no chat
  * history) and is serialized through [engineMutex] so idle eviction never frees weights mid-decode.
  *

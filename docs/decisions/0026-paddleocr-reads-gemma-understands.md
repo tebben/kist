@@ -20,8 +20,7 @@ To measure this, `just ocr-bench` ([docs/spec/ocr-bench.md](../spec/ocr-bench.md
 images with both engines and scores them against the printed text: 9 receipts (faded, shadowed, upside down,
 perspective, long, NL/DE/PT), an invoice, a letter, a ticket and a chat screenshot. Gemma ran once with a plain
 transcription prompt and once with a "keep each amount on its label's line" prompt. The run below is
-`20261220-135457-clean`: Kist Dev on a **Google Pixel 7 Pro** (Tensor G2, 12 GB, the phone at hand, not the Pixel 8
-Pro reference), Gemma 4 E2B on GPU, fresh process, no model reloads during the run.
+`20261220-135457-clean`: Kist Dev on a **Google Pixel 7 Pro** (Tensor G2, 12 GB, the reference phone), Gemma 4 E2B on GPU, fresh process, no model reloads during the run.
 
 | | PaddleOCR | Gemma OCR | Gemma OCR, rows prompt |
 |---|---:|---:|---:|

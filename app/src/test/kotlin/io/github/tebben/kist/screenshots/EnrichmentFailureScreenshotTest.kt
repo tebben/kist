@@ -24,7 +24,7 @@ import org.robolectric.annotation.GraphicsMode
 /** A memory whose read failed: READ FAILED on its Stream slot, the why and RE-INDEX at the top of the inspector, retry in Local Engine. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = PIXEL_8_PRO, application = ScreenshotKistApplication::class)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 class EnrichmentFailureScreenshotTest {
 
     @get:Rule

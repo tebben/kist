@@ -9,7 +9,7 @@ Capture asked the user to pick **PHOTO** or **RECEIPT** for every image, and tha
 
 Kist also could not take files at all. Small PDFs (often receipts and invoices received by email), plain-text, and Markdown files had no way in. Worse, a `.txt` shared from a file manager matched the `text/plain` Share filter and was copied into the vault as a `.jpg` that could never be read.
 
-Constraints: offline and FOSS only, no new dependencies, small files only (no chunking: one memory, one vector per file), heavy-tier RAM discipline on the Pixel 8 Pro (PaddleOCR and Gemma are mutually exclusive), `raw_memories` immutable (ADR 0002), and detection logic testable on the JVM.
+Constraints: offline and FOSS only, no new dependencies, small files only (no chunking: one memory, one vector per file), heavy-tier RAM discipline on the Pixel 7 Pro (PaddleOCR and Gemma are mutually exclusive), `raw_memories` immutable (ADR 0002), and detection logic testable on the JVM.
 
 ## Decision
 

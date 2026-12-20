@@ -1,7 +1,7 @@
 # AGENTS.md — Kist Project Constitution
 
 **Project:** `Kist` (`io.github.tebben.kist`) — 100% local, FOSS Android personal memory archive  
-**Primary Reference Hardware:** Google Pixel 8 Pro (12 GB RAM, Tensor G3, `arm64-v8a`)  
+**Primary Reference Hardware:** Google Pixel 7 Pro (12 GB RAM, Tensor G2, `arm64-v8a`)  
 **Tooling Compatibility:** Canonical project instructions for Antigravity, GitHub Copilot, and Claude Code (imported via `CLAUDE.md`).
 
 ---
@@ -38,7 +38,7 @@ just eval-compare eval-results/<a> eval-results/<b>
 # any OCR, image prep or receipt extraction change. See docs/spec/ocr-bench.md.
 just ocr-bench <label>
 
-# Full debug APK build & install on Pixel 8 Pro (or `just deploy-demo` to also seed 50 realistic demo memories)
+# Full debug APK build & install on Pixel 7 Pro (or `just deploy-demo` to also seed 50 realistic demo memories)
 just deploy
 just seed-demo
 # or: JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk

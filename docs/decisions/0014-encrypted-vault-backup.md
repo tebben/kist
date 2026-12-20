@@ -7,7 +7,7 @@
 
 Kist is now used daily. The vault (`kist.db` + `filesDir/media/`) lives only in the app sandbox, `allowBackup` is `false`, and there was no export. Losing the phone, uninstalling, or losing the release signing key meant losing every memory. Roadmap 4.2 asked for a one-way encrypted export through the Storage Access Framework; the owner also wanted restore, so data can move between phones and between **Kist** and **Kist Dev**.
 
-Constraints: offline and FOSS only, no new dependencies (ADR 0001, AGENTS.md), `raw_memories` and user overlays kept intact (ADR 0002, 0008), JVM-testable logic, Pixel 8 Pro RAM, and vaults that can reach several GB of media.
+Constraints: offline and FOSS only, no new dependencies (ADR 0001, AGENTS.md), `raw_memories` and user overlays kept intact (ADR 0002, 0008), JVM-testable logic, Pixel 7 Pro RAM, and vaults that can reach several GB of media.
 
 On the phone the data is already protected by Android file-based encryption and the App lock (roadmap 3.8), so encrypting the live database is not part of this decision. A backup leaves the sandbox, so it is **always** encrypted.
 
