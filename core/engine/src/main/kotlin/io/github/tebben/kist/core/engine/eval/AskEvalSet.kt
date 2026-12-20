@@ -340,6 +340,33 @@ object AskEvalSet {
             "nl-jumbo-receipt", "nl", EvalCategory.NOT_IN_VAULT,
             "Wat heb ik bij de Jumbo gekocht?",
             emptyList(), listOf(SaysNotFound)
+        ),
+
+        // ── Deep document passage, temporal/agenda routing & uncited refusal ─────
+        AskEvalCase(
+            "nl-solar-inverter-warranty", "nl", EvalCategory.NOTE,
+            "Hoe lang garantie zit er op de omvormer van de zonnepanelen?",
+            listOf("solar_warranty"), listOf(has("12 jaar", "12"), has("SP-90421"))
+        ),
+        AskEvalCase(
+            "en-this-weekend-agenda", "en", EvalCategory.EVENT,
+            "What's coming up this weekend?",
+            listOf("prins_ticket"), listOf(has("Prins"))
+        ),
+        AskEvalCase(
+            "nl-next-week-agenda", "nl", EvalCategory.EVENT,
+            "Welke afspraken heb ik volgende week?",
+            listOf("ns_ticket", "christmas_dinner"), listOf(has("trein", "Amsterdam", "NS"), has("kerstdiner", "kerst", "Saskia"))
+        ),
+        AskEvalCase(
+            "nl-saved-yesterday", "nl", EvalCategory.RELATIVE_DATE,
+            "Wat heb ik gisteren opgeslagen?",
+            listOf("christmas_dinner", "parking_jaarbeurs"), listOf(has("kerstdiner", "Saskia"), has("P3", "parkeren", "Jaarbeurs"))
+        ),
+        AskEvalCase(
+            "en-car-insurance-policy-missing", "en", EvalCategory.NOT_IN_VAULT,
+            "What is my car insurance policy number?",
+            emptyList(), listOf(SaysNotFound, not("7781-220-45", "[MEM·"))
         )
     )
 }

@@ -9,7 +9,9 @@ import io.github.tebben.kist.core.engine.AskConversation
 import io.github.tebben.kist.core.engine.HybridRecallPipeline
 import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.Space
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -34,6 +36,9 @@ internal class AskState(
         private set
     var pendingAsk by mutableStateOf<PendingAsk?>(null)
         private set
+
+    private var activeJob: Job? = null
+    private var activeRequestId: Long = 0L
 
     private fun update(next: AskSession) {
         session = next
@@ -67,7 +72,8 @@ internal class AskState(
         isQuerying = true
         pendingAsk = PendingAsk.start(trimmed)
         val history = session.answers.map { it.toTurn() }
-        scope.launch {
+        val requestId = ++activeRequestId
+        activeJob = scope.launch {
             try {
                 val res = recallPipeline.ask(
                     question = trimmed,
@@ -75,16 +81,42 @@ internal class AskState(
                     now = KistClock.time(),
                     spaceId = scopeSpace?.id,
                     history = history,
-                    onProgress = { stage -> pendingAsk = pendingAsk?.advance(stage) },
-                    onPartialAnswer = { text -> pendingAsk = pendingAsk?.copy(partialAnswer = text) }
+                    onProgress = { stage ->
+                        if (activeRequestId == requestId) pendingAsk = pendingAsk?.advance(stage)
+                    },
+                    onPartialAnswer = { text ->
+                        if (activeRequestId == requestId) pendingAsk = pendingAsk?.copy(partialAnswer = text)
+                    }
                 )
-                val answered = pendingAsk?.complete(res) ?: AnsweredAsk(res)
-                update(AskSession(session.answers + answered, KistClock.millis()))
+                if (activeRequestId == requestId) {
+                    val answered = pendingAsk?.complete(res) ?: AnsweredAsk(res)
+                    update(AskSession(session.answers + answered, KistClock.millis()))
+                }
+            } catch (e: CancellationException) {
+                throw e
             } finally {
-                pendingAsk = null
-                isQuerying = false
+                if (activeRequestId == requestId) {
+                    activeJob = null
+                    pendingAsk = null
+                    isQuerying = false
+                }
             }
         }
+    }
+
+    /** Cancels the in-flight Ask request and restores its question to the composer when blank. */
+    fun cancel() {
+        if (!isQuerying && activeJob == null) return
+        val cancelledQuestion = pendingAsk?.question
+        activeRequestId++
+        val job = activeJob
+        activeJob = null
+        pendingAsk = null
+        isQuerying = false
+        if (queryText.isBlank() && !cancelledQuestion.isNullOrBlank()) {
+            queryText = cancelledQuestion
+        }
+        job?.cancel()
     }
 
     /** SAVE on a reply panel: keeps the answer and its sources as a normal memory in the scoped Space. */

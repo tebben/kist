@@ -53,14 +53,19 @@ class DelegatingLlmEngine(
         }
     }
 
-    override suspend fun generateInteractive(prompt: String, maxTokens: Int, onPartial: (String) -> Unit): String {
-        val primary = acquirePrimary() ?: return fallback.generateInteractive(prompt, maxTokens, onPartial)
+    override suspend fun generateInteractive(
+        prompt: String,
+        maxTokens: Int,
+        imagePaths: List<String>,
+        onPartial: (String) -> Unit
+    ): String {
+        val primary = acquirePrimary() ?: return fallback.generateInteractive(prompt, maxTokens, imagePaths, onPartial)
         return try {
-            primary.generateInteractive(prompt, maxTokens, onPartial)
+            primary.generateInteractive(prompt, maxTokens, imagePaths, onPartial)
         } catch (e: CancellationException) {
             throw e
         } catch (_: IllegalStateException) {
-            fallback.generateInteractive(prompt, maxTokens, onPartial)
+            fallback.generateInteractive(prompt, maxTokens, imagePaths, onPartial)
         }
     }
 
@@ -115,8 +120,13 @@ class DelegatingLlmEngine(
         override suspend fun generate(prompt: String, maxTokens: Int): String =
             tracked { delegate.generate(prompt, maxTokens) }
 
-        override suspend fun generateInteractive(prompt: String, maxTokens: Int, onPartial: (String) -> Unit): String =
-            tracked { delegate.generateInteractive(prompt, maxTokens, onPartial) }
+        override suspend fun generateInteractive(
+            prompt: String,
+            maxTokens: Int,
+            imagePaths: List<String>,
+            onPartial: (String) -> Unit
+        ): String =
+            tracked { delegate.generateInteractive(prompt, maxTokens, imagePaths, onPartial) }
 
         override suspend fun describeImage(imagePath: String, prompt: String): String =
             tracked { delegate.describeImage(imagePath, prompt) }

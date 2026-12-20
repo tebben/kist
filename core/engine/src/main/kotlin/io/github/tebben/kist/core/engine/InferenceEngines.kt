@@ -31,7 +31,12 @@ interface LlmEngine {
      * is written, and real engines let this call jump ahead of background captioning. The default makes one
      * [generate] call and reports its result once.
      */
-    suspend fun generateInteractive(prompt: String, maxTokens: Int = 256, onPartial: (String) -> Unit = {}): String {
+    suspend fun generateInteractive(
+        prompt: String,
+        maxTokens: Int = 256,
+        imagePaths: List<String> = emptyList(),
+        onPartial: (String) -> Unit = {}
+    ): String {
         val text = generate(prompt, maxTokens)
         onPartial(text)
         return text

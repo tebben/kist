@@ -345,7 +345,8 @@ class KistContainer(context: Context) {
     val recallPipeline = HybridRecallPipeline(
         searchSource = repository,
         embeddingEngine = embeddingEngine,
-        llmEngine = llmEngine
+        llmEngine = llmEngine,
+        resolveMediaPath = { relPath -> mediaManager.resolveMediaFile(relPath)?.absolutePath }
     )
 
     private val _vectorUpdate = MutableStateFlow<Pair<Int, Int>?>(null)

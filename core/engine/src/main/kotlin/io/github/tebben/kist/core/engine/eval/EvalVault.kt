@@ -396,6 +396,18 @@ object EvalVault {
             space = Space.TRAVEL, text = "Weekmarkt op de Markt, verse stroopwafels",
             summary = "Market stalls on a town square in front of a statue, a stroopwafel stand in front.",
             tags = listOf("#markt", "#eten"), spot = DEN_BOSCH
+        ),
+
+        // ── Long multi-page document (passage chunking) ──────────────────────────
+        Memory(
+            key = "solar_warranty", captured = at("2026-08-15", "11:10"), kind = MemoryKind.FILE, mediaType = MediaType.DOCUMENT,
+            space = Space.HOME, text = "Garantievoorwaarden zonnepanelen", fileName = "ZonTech-garantie-voorwaarden.pdf",
+            ocrText = "ZonTech Energy B.V. - Algemene leverings- en installatievoorwaarden voor zonnepanelen op hellende en platte daken. ".repeat(10) +
+                "\n\nMontagevoorschriften en jaarlijks onderhoud van panelen, bekabeling en bevestigingsmateriaal op het dak dienen conform NEN-normen te worden uitgevoerd. ".repeat(7) +
+                "\n\nArtikel 7 - Garantie omvormer\nDe fabrieksgarantie op de ZonTech omvormer (modelcode SP-90421) bedraagt 12 jaar vanaf de installatiedatum." +
+                "\n\nOverige slotbepalingen, geschillenregeling en privacyverklaring voor Nederlandse klanten.",
+            summary = "ZonTech warranty terms PDF for the rooftop solar panel installation.",
+            tags = listOf("#document", "#zonnepanelen", "#garantie")
         )
     )
 

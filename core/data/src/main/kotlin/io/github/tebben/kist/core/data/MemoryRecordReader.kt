@@ -121,6 +121,61 @@ internal class MemoryRecordReader(private val dbHelper: KistDatabaseHelper) {
     }
 
     /**
+     * Memories whose effective date (`COALESCE(ud.captured_date, r.captured_date)`, ADR 0022) falls in
+     * [startDateIso]..[endDateIso] inclusive, newest first, bounded by [limit].
+     */
+    fun byCapturedDateRange(
+        startDateIso: String,
+        endDateIso: String,
+        spaceId: Long?,
+        limit: Int
+    ): List<MemoryRecord> {
+        val safeLimit = limit.coerceAtLeast(1)
+        val args = mutableListOf(startDateIso, endDateIso)
+        val where = mutableListOf("$EFFECTIVE_DATE BETWEEN ? AND ?")
+        if (spaceId != null) {
+            where += "d.space_id = ?"
+            args += spaceId.toString()
+        }
+        val whereSql = " WHERE ${where.joinToString(" AND ")} "
+        val sql = "$BASE_RECORD_SELECT WHERE r.id IN (" +
+            "SELECT r.id FROM raw_memories r $ORDER_JOINS $whereSql $STREAM_ORDER LIMIT $safeLimit" +
+            ") $STREAM_ORDER"
+        val list = mutableListOf<MemoryRecord>()
+        dbHelper.readableDatabase.rawQuery(sql, args.toTypedArray()).use { c ->
+            while (c.moveToNext()) list += readRecord(c)
+        }
+        return list
+    }
+
+    /**
+     * Memories that may resolve to dated events via `EventResolver`: user-set events, rows with extracted
+     * `event_dates`, tickets, and plain `FACT` notes (so relative-date notes like "tandarts morgen 10:00"
+     * are never missed). Rows the user explicitly marked "not an event" (`NONE`) are skipped in SQL.
+     */
+    fun eventCandidates(spaceId: Long?): List<MemoryRecord> {
+        val args = mutableListOf<String>()
+        val where = mutableListOf(
+            "(ue.status IS NULL OR ue.status != '$USER_EVENT_NONE')",
+            "(ue.status = '$USER_EVENT_SET' " +
+                "OR (d.event_dates IS NOT NULL AND d.event_dates != '' AND d.event_dates != '[]') " +
+                "OR ut.media_type = '${MediaType.TICKET.name}' " +
+                "OR d.media_type = '${MediaType.TICKET.name}' " +
+                "OR r.kind = '${MemoryKind.FACT.name}')"
+        )
+        if (spaceId != null) {
+            where += "d.space_id = ?"
+            args += spaceId.toString()
+        }
+        val sql = "$BASE_RECORD_SELECT WHERE ${where.joinToString(" AND ")} $STREAM_ORDER"
+        val list = mutableListOf<MemoryRecord>()
+        dbHelper.readableDatabase.rawQuery(sql, args.toTypedArray().ifEmpty { null }).use { c ->
+            while (c.moveToNext()) list += readRecord(c)
+        }
+        return list
+    }
+
+    /**
      * SQL that keeps every row [filter] could match (a superset), so a filtered Vault reads only candidates instead
      * of the whole archive; [VaultFilter.matches] still decides, which keeps "keep as plain note" and the kind
      * fallbacks of [MediaType.effective] in one place.

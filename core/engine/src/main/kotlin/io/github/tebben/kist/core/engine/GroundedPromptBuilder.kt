@@ -17,8 +17,11 @@ import java.util.Locale
  */
 object GroundedPromptBuilder {
 
-    /** Per-record OCR budget keeping 5 receipts well inside a 4k-token on-device context window. */
-    const val MAX_OCR_CHARS_PER_RECORD = 1_200
+    /** Per-record OCR budget keeping 5 receipts/documents comfortably inside a 4k-token on-device context window. */
+    const val MAX_OCR_CHARS_PER_RECORD = 1_400
+
+    /** Per-record raw-text budget so long pasted notes or articles stay bounded and query-centered. */
+    const val MAX_RAW_CHARS_PER_RECORD = 1_200
 
     /** Heading of the date-math and spending hint block; [StubLlmEngine] reads hints from below it. */
     const val HINTS_HEADER = "Deterministic Hints (computed by Kist; trust these over your own math):"
@@ -103,7 +106,9 @@ object GroundedPromptBuilder {
         dateHints: List<String> = emptyList(),
         history: List<ConversationTurn> = emptyList(),
         /** Local time of the question, read through `KistClock` by the caller; null leaves it out. */
-        now: LocalTime? = null
+        now: LocalTime? = null,
+        /** Code of the record whose image is attached to this multimodal request (e.g. `MEM·014`), or null. */
+        attachedImageCode: String? = null
     ): String = buildString {
         appendLine("You are Kist, an offline personal memory assistant.")
         appendLine(todayLine(today, now))
@@ -112,6 +117,9 @@ object GroundedPromptBuilder {
         appendLine(LIST_RULE)
         appendLine(NAME_RULE)
         appendLine(DATE_RULE)
+        if (attachedImageCode != null) {
+            appendLine("Attached image: shows record [$attachedImageCode]. Inspect it for visual details not in the text and cite [$attachedImageCode] when using it.")
+        }
         val turns = AskConversation.promptTurns(history)
         if (turns.isNotEmpty()) {
             appendLine()
@@ -132,13 +140,25 @@ object GroundedPromptBuilder {
             append("[${rec.raw.code}] (${rec.raw.capturedDate} ${rec.raw.capturedTime}")
             PlaceLabels.display(rec)?.let { append(" · $it") }
             appendLine(" · ${rec.space.name}):")
-            appendLine("Raw: ${rec.raw.text}")
+            val rawExcerpt = PassageExtractor.extract(
+                text = rec.raw.text,
+                query = question,
+                maxChars = MAX_RAW_CHARS_PER_RECORD,
+                flattenNewlines = false
+            )
+            appendLine("Raw: $rawExcerpt")
             datesFor(rec).take(MAX_DATES_PER_RECORD).takeIf { it.isNotEmpty() }?.let { dates ->
                 appendLine("$DATES_LABEL ${dates.joinToString(", ") { describeDate(it) }}")
             }
             rec.raw.mediaName?.let { appendLine("File: $it") }
             rec.derived.ocrText?.takeIf { it.isNotBlank() }?.let { ocr ->
-                appendLine("OCR: ${ocr.replace('\n', ' ').take(MAX_OCR_CHARS_PER_RECORD)}")
+                val ocrExcerpt = PassageExtractor.extract(
+                    text = ocr,
+                    query = question,
+                    maxChars = MAX_OCR_CHARS_PER_RECORD,
+                    flattenNewlines = true
+                )
+                appendLine("OCR: $ocrExcerpt")
             }
             // Only receipts carry real facts (store, total, date, serials parsed from the OCR).
             rec.derived.structuredFacts
