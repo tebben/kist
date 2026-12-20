@@ -63,7 +63,6 @@ object EvalVault {
     // Real coordinates; [Spot.town] is the name the bundled GeoNames index gives them (checked in AskEvalSetTest).
     // Those names are part of what the place questions test: Den Haag is "The Hague", the Museumplein is
     // "Leidsebuurt-Noordoost" rather than Amsterdam, central Lisbon is "Baixa", and the Meijendel dunes are "De Kieviet".
-    // The persona (people, home, office, belongings) is made up; none of it describes a real person.
     val DEN_HAAG = Spot(52.0760, 4.3080, "The Hague")
     val HOME_SPOT = Spot(52.0790, 4.3000, "The Hague")
     val HAAGSE_MARKT = Spot(52.0640, 4.2990, "The Hague")

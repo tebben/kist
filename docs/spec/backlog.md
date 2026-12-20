@@ -42,7 +42,7 @@ found these follow-ups; re-run it before and after each fix.
 ### 3. Model RAM Profiling & 256-Dim MRL Evaluation (`S`)
 Follow-up measurements for shipped idle unload / Model memory readout (`#81`) and symmetric int8 vector quantization (ADR 0020, `#70`):
 - **On-device RAM profiling:** Measure actual PSS/RSS via `dumpsys meminfo` across EmbeddingGemma 2 + Gemma 4 E2B/E4B load, active decode, idle, and eviction cycles on the Pixel 7 Pro to confirm memory headroom and rule out OOM/freeze pressure.
-- **PaddleOCR working set:** the OCR bench saw +695 MB app memory during a PaddleOCR run on the Pixel 7 Pro (ADR 0026); split it into ONNX Runtime arenas and decoded bitmaps.
+- **PaddleOCR working set:** the OCR bench saw +619 MB app memory during a PaddleOCR run on the Pixel 7 Pro (ADR 0026); split it into ONNX Runtime arenas and decoded bitmaps.
 - **256-dim Matryoshka truncation eval:** Benchmark 256-dim MRL truncation vs 768-dim using `just eval` to see whether a further 3× vector shrink holds Dutch/English recall quality.
 
 ---

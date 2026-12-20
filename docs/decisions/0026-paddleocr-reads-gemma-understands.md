@@ -20,37 +20,37 @@ To measure this, `just ocr-bench` ([docs/spec/ocr-bench.md](../spec/ocr-bench.md
 images with both engines and scores them against the printed text: 9 receipts (faded, shadowed, upside down,
 perspective, long, NL/DE/PT), an invoice, a letter, a ticket and a chat screenshot. Gemma ran once with a plain
 transcription prompt and once with a "keep each amount on its label's line" prompt. The run below is
-`20261220-135457-clean`: Kist Dev on a **Google Pixel 7 Pro** (Tensor G2, 12 GB, the reference phone), Gemma 4 E2B on GPU, fresh process, no model reloads during the run.
+`20261220-180537-ocr-decision`: Kist Dev on a **Google Pixel 7 Pro** (Tensor G2, 12 GB, the reference phone), Gemma 4 E2B on GPU, fresh process, no model reloads during the run.
 
 | | PaddleOCR | Gemma OCR | Gemma OCR, rows prompt |
 |---|---:|---:|---:|
-| Cold load | 0,5 s | 5,4 s | 5,4 s |
-| Median / p90 per image (warm) | **3,3 s** / 6,4 s | 23,9 s / 36,3 s | 22,6 s / 30,3 s |
-| App memory added | +695 MB | +3 111 MB | +3 142 MB |
-| Character error rate (mean) | **6,6 %** | 11,5 % | 10,0 % |
-| Word recall / precision | 91,3 % / 93,9 % | 94,1 % / 97,9 % | **95,6 % / 97,1 %** |
-| Key fields found verbatim | **67/69** | 65/69 | 65/69 |
-| Receipt store / total / date right | 10 / **8** / 10 of 10 | 9 / 2 / 10 | 9 / 6 / 10 |
-| Type detected right | 13/13 | 13/13 | 13/13 |
-| Upside-down receipt (CER, facts) | 16 %, 3/3 | 78 %, 1/3 | 79 %, 1/3 |
+| Cold load | 0,5 s | 4,8 s | 4,8 s |
+| Median / p90 per image (warm) | **2,3 s** / 4,4 s | 13,7 s / 19,3 s | 17,2 s / 22,5 s |
+| App memory added | +619 MB | +3 220 MB | +3 242 MB |
+| Character error rate (mean) | **6,4 %** | 11,0 % | 9,9 % |
+| Word recall / precision | 92,1 % / 94,8 % | 94,6 % / 97,9 % | **96,8 % / 97,9 %** |
+| Key fields found verbatim | **68/69** | 67/69 | 67/69 |
+| Receipt store / total / date right | 9 / **8** / 10 of 10 | 9 / 2 / 10 | 9 / 5 / 10 |
+| Type detected right | **13/13** | 12/13 | 12/13 |
+| Upside-down receipt (CER, facts) | 15 %, 3/3 | 76 %, 1/3 | 81 %, 1/3 |
 
 What the readings show:
 - **Gemma reads words a bit better but loses the layout.** On shadowed, faded or slanted receipts it often gets
-  more words right (Shell 0,5 % vs 14 % CER with the rows prompt). But it splits amounts from their labels
-  (`22,03 / 22,03 / Totaal`), so `ReceiptFactExtractor` finds the total on 2 of 10 receipts, or 6 of 10 with a
-  prompt that asks for rows. PaddleOCR finds 8 of 10.
+  more words right (Shell 3,5 % vs 14 % CER). But it splits amounts from their labels
+  (`22,03 / 22,03 / Totaal`), so `ReceiptFactExtractor` finds the total on 2 of 10 receipts, or 5 of 10 with a
+  prompt that asks for rows. It also lost the Shell receipt's type (read as a document). PaddleOCR finds 8 of 10.
 - **Gemma rewrites.** It printed `TOTAL` for `TOTAAL`, dropped lines, and read the upside-down receipt in reverse
   order with half its lines missing. PaddleOCR's 180° retry (ADR 0025) reads that receipt correctly.
-- **Gemma costs 7× the time and 4,5× the memory**, and only runs when the user installed it.
+- **Gemma costs 6× the time and 5× the memory**, and only runs when the user installed it.
 - **Neither engine fixes the two hard totals** (Coolblue, Shell): the amount sits on the line above `TOTAAL`, so the
   next step is pairing lines in `ReceiptFactExtractor`, not changing engines.
 
 The production calls of ADR 0025, timed in the same run with PaddleOCR's text: the single vision pass
-(`CAPTION / TAGS / SPACE`) takes a median of **15,5 s** (p90 15,7 s) for the letter, ticket and screenshot. The
-receipt text pass takes a median of **8,8 s** (p90 11,0 s). Vision captions are factual and keep names, dates,
+(`CAPTION / TAGS / SPACE`) takes a median of **14,7 s** (p90 15,6 s) for the letter, ticket and screenshot. The
+receipt text pass takes a median of **7,8 s** (p90 9,3 s). Vision captions are factual and keep names, dates,
 seats and codes verbatim (`VÖLKER … Ziggo Dome … Vak 112 Rij 14 Stoel 9 … TM-88213-4471`). Receipt summaries have
-problems, listed under Consequences. The Ask eval with the real models (`baseline-ocr-decision`, same phone) passes
-50/61 questions with the right memory in the prompt for 57/57. It stores OCR text as enrichment would, so this
+problems, listed under Consequences. The Ask eval with the real models (`ocr-decision`, same phone) passes
+57/66 questions with the right memory in the prompt for 61/62. It stores OCR text as enrichment would, so this
 decision, which leaves the pipeline unchanged, does not move it.
 
 ## Decision
@@ -61,7 +61,7 @@ decision, which leaves the pipeline unchanged, does not move it.
    photos, screenshots, tickets, recipes and documents (ADR 0025), the receipt and note summaries, and Ask (with
    images, ADR 0007). PaddleOCR's text goes into its prompts as context; Gemma's text never goes into `ocr_text`.
 3. **No Gemma re-read fallback for now.** Re-reading a low-confidence PaddleOCR result with Gemma would cost
-   ~23 s and 3 GB per image. It would help word accuracy on shadowed and faded prints, but not the receipt totals
+   ~14 s and 3 GB per image. It would help word accuracy on shadowed and faded prints, but not the receipt totals
    that matter for spending. Revisit only if a real-receipt bench shows a gain in facts, not just in words.
 4. `just ocr-bench` stays as the measurement for any OCR, image prep or receipt extraction change. Run it before and
    after, like `just eval`.
@@ -78,6 +78,6 @@ reload (first bench run: 150 s decodes and reloads under memory pressure).
 - Follow-ups found by the bench, in backlog 1.2: total-line pairing when the amount is on the line above; receipt
   summaries that use the capture date instead of the receipt date (3 of 10); a Dutch receipt summarised in
   Portuguese under **Auto** language; OCR misreads and dates as tags (`#köin`, `#2026-12-20`); PaddleOCR's
-  +695 MB working set (belongs with backlog 1.3 RAM profiling).
+  +619 MB working set (belongs with backlog 1.3 RAM profiling).
 - The bench set is synthetic: a clean, repeatable signal, but no stand-in for crumpled real receipts. Re-run with
   real receipts (kept out of the repo) before revisiting point 3.

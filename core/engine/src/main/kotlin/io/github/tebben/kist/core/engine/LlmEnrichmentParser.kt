@@ -101,7 +101,7 @@ object LlmEnrichmentParser {
         return ParsedEnrichmentBlock(summary = summary, tags = tags, spaceCode = space)
     }
 
-    /** Converts free-form tag lists (`#Bike, gravel tyres; Strava`) into `#bike`, `#gravel-tyres`, `#strava`. */
+    /** Converts free-form tag lists (`#Running, trail shoes; Strava`) into `#running`, `#trail-shoes`, `#strava`. */
     fun sanitizeTags(value: String): List<String> =
         value.split(',', ';', '|', '\n')
             .asSequence()

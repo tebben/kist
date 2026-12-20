@@ -29,15 +29,15 @@ class LlmEnrichmentParserTest {
             raw = """
                 <think>The user cycles a lot.</think>
                 ```
-                **Summary:** Gravel ride route near Leiden.
-                * **Tags**: #Gravel Bike; Route Planning | strava
+                **Summary:** Coastal walk route near Katwijk.
+                * **Tags**: #Trail Running; Route Planning | strava
                 - space: `cycling`.
                 ```
             """.trimIndent(),
             allowedSpaceCodes = spaces
         )
-        assertEquals("Gravel ride route near Leiden.", parsed.summary)
-        assertEquals(listOf("#gravel-bike", "#route-planning", "#strava"), parsed.tags)
+        assertEquals("Coastal walk route near Katwijk.", parsed.summary)
+        assertEquals(listOf("#trail-running", "#route-planning", "#strava"), parsed.tags)
         assertEquals("CYCLING", parsed.spaceCode)
     }
 
