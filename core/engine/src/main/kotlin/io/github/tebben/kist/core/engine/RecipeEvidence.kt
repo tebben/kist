@@ -1,5 +1,7 @@
 package io.github.tebben.kist.core.engine
 
+import java.util.regex.Pattern
+
 /**
  * Structure and keyword evidence that text is a cooking or baking recipe, used by [MediaTypeDetector] on notes,
  * OCR text, and file text. Multilingual (NL / EN / DE / FR / IT / ES).
@@ -83,7 +85,7 @@ data class RecipeEvidence(
             """(?i)$bullet$QUANTITY\s*$UNIT\.?(?:\s+|$)\p{L}*"""
         )
         private val trailingQuantityLine = Regex(
-            """(?i)^\s*(?:[-•*–·▢□☐✓]\s*)?\p{L}[\p{L}\s'’-]{1,40}[:\s]\s*$QUANTITY\s*$UNIT\.?\s*$"""
+            """(?i)^\s*(?:[-•*–·▢□☐✓]\s*)?\p{L}[\p{L}\s'’-]{1,40}[\:\s]\s*$QUANTITY\s*$UNIT\.?\s*$"""
         )
 
         /** Receipt lines end in a money amount; those never count as ingredients. */
@@ -115,7 +117,7 @@ data class RecipeEvidence(
         )
         private val servings = Regex(
             """(?i)(?:\b\d+\s*(?:-\s*\d+\s*)?(?:personen|persons?|people|porties|portions?|portionen|personnes|""" +
-                """persone|porzioni|raciones)\b|\bserves\s+\d|\bservings?\s*[:\s]\s*\d|\byields?\s*[:\s]\s*\d|""" +
+                """persone|porzioni|raciones)\b|\bserves\s+\d|\bservings?\s*[\:\s]\s*\d|\byields?\s*[\:\s]\s*\d|""" +
                 """\bvoor\s+\d+\s+pers|\bfür\s+\d+\s+pers)"""
         )
         private val cookingVerbPatterns = listOf(
@@ -132,9 +134,16 @@ data class RecipeEvidence(
             "mélangez", "coupez", "faites\\s+cuire", "ajoutez", "servez", "épluchez",
             // Italian / Spanish
             "mescolare", "tagliare", "cuocere", "aggiungere", "servire", "mezcla", "corta", "añade", "hornea"
-        ).map { Regex("""(?iu)(?<!\p{L})$it(?!\p{L})""") }
+        // Use Pattern flags instead of inline `(?iu)`: Android's ICU regex does not portably support inline `(?u)`,
+        // while OpenJDK JVM tests still need UNICODE_CASE for accented verbs (`épluchez`, `rühren`, `mélangez`, ...).
+        ).map {
+            Pattern.compile("""(?<!\p{L})$it(?!\p{L})""", Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE).toRegex()
+        }
 
-        private val recipeWord = Regex("""(?iu)(?<!\p{L})(?:recept(?:en)?|recipes?|rezepte?|recettes?|ricett[ae]|recetas?)(?!\p{L})""")
+        private val recipeWord = Pattern.compile(
+            """(?<!\p{L})(?:recept(?:en)?|recipes?|rezepte?|recettes?|ricett[ae]|recetas?)(?!\p{L})""",
+            Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE
+        ).toRegex()
         private val recipeLink = Regex(
             """(?i)https?://\S*/(?:recepten?|recipes?|rezepte?|recettes?|ricett[ae]|recetas?|allerhande/recept)(?:/|-|\b)\S*"""
         )

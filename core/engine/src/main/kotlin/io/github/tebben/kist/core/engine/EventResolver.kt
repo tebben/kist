@@ -52,7 +52,8 @@ object EventResolver {
             """invoice date|order date|purchase date|date of issue|uitgiftedatum|afgedrukt|printed|kassabon)"""
     )
 
-    private val timePattern = Regex("""(?<![\d.,:])([01]?\d|2[0-3])[:.]([0-5]\d)(?![\d.,:])""")
+    // `[\:` not `[:`: Android's ICU regex reads `[:` as a POSIX property (`[:alpha:]`) and throws on device.
+    private val timePattern = Regex("""(?<![\d.,:])([01]?\d|2[0-3])[\:.]([0-5]\d)(?![\d.,:])""")
 
     private val yearlessPattern = Regex("""(?i)\b(\d{1,2})\s+([a-zà-ÿ]{3,10})\.?\b(?!\s*[,.]?\s*\d{4})""")
 
@@ -60,7 +61,7 @@ object EventResolver {
         """(?i)\b(\d{1,2})\s*(?:-|–|—|t/m|tm|tot en met|to|until|till)\s*(\d{1,2})\s+([a-zà-ÿ]{3,10})\.?(?:\s+(20\d{2}))?\b"""
     )
 
-    private val venuePattern = Regex("""(?i)^\s*(locatie|location|venue|plaats|zaal|adres|address|waar|where)\s*[:：]\s*(.+?)\s*$""")
+    private val venuePattern = Regex("""(?i)^\s*(locatie|location|venue|plaats|zaal|adres|address|waar|where)\s*[\:：]\s*(.+?)\s*$""")
 
     private val weekdays: Map<String, DayOfWeek> = mapOf(
         "maandag" to DayOfWeek.MONDAY, "monday" to DayOfWeek.MONDAY,
