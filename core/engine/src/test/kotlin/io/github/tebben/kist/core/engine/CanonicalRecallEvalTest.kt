@@ -67,9 +67,10 @@ class CanonicalRecallEvalTest {
                 prompt: String,
                 maxTokens: Int,
                 imagePaths: List<String>,
+                systemPrompt: String?,
                 onPartial: (String) -> Unit
             ) =
-                generate(prompt, maxTokens).also(onPartial)
+                generate(listOfNotNull(systemPrompt, prompt).joinToString("\n\n"), maxTokens).also(onPartial)
         }
         val pipeline = HybridRecallPipeline(InMemorySearchSource(records, vectors), embedder, recording)
 
@@ -84,7 +85,7 @@ class CanonicalRecallEvalTest {
         assertTrue(prompt.contains(GroundedPromptBuilder.CONVERSATION_HEADER))
         assertTrue(prompt.contains("User: When did we buy our dishwasher"))
         assertTrue(prompt.contains(GroundedPromptBuilder.NAME_RULE))
-        assertTrue(prompt.trimEnd().endsWith("Question: And where was that?\nAnswer:"))
+        assertTrue(prompt.trimEnd().endsWith("Question: And where was that?"))
 
         // A new topic in the same conversation is searched on its own words.
         val vacation = pipeline.ask("Who was talking about Matera to visit on our next vacation?", today, history = history)
@@ -152,8 +153,9 @@ class CanonicalRecallEvalTest {
                 prompt: String,
                 maxTokens: Int,
                 imagePaths: List<String>,
+                systemPrompt: String?,
                 onPartial: (String) -> Unit
-            ) = generate(prompt, maxTokens).also(onPartial)
+            ) = generate(listOfNotNull(systemPrompt, prompt).joinToString("\n\n"), maxTokens).also(onPartial)
         }
         val pipeline = HybridRecallPipeline(InMemorySearchSource(records, vectors), embedder, recording)
 
@@ -196,8 +198,9 @@ class CanonicalRecallEvalTest {
                 prompt: String,
                 maxTokens: Int,
                 imagePaths: List<String>,
+                systemPrompt: String?,
                 onPartial: (String) -> Unit
-            ) = generate(prompt, maxTokens).also(onPartial)
+            ) = generate(listOfNotNull(systemPrompt, prompt).joinToString("\n\n"), maxTokens).also(onPartial)
         }
         val pipeline = HybridRecallPipeline(InMemorySearchSource(records, vectors), embedder, recording)
 

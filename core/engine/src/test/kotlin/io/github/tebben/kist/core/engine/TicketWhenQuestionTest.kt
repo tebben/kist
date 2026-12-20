@@ -112,9 +112,10 @@ class TicketWhenQuestionTest {
                 prompt: String,
                 maxTokens: Int,
                 imagePaths: List<String>,
+                systemPrompt: String?,
                 onPartial: (String) -> Unit
             ) =
-                generate(prompt, maxTokens).also(onPartial)
+                generate(listOfNotNull(systemPrompt, prompt).joinToString("\n\n"), maxTokens).also(onPartial)
         }
         val pipeline = HybridRecallPipeline(FoldingSearchSource(records), LocalHeuristicEmbeddingEngine(), llm)
 

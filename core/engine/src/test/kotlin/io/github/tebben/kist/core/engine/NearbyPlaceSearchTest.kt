@@ -169,9 +169,10 @@ class NearbyPlaceSearchTest {
                 prompt: String,
                 maxTokens: Int,
                 imagePaths: List<String>,
+                systemPrompt: String?,
                 onPartial: (String) -> Unit
             ) =
-                generate(prompt, maxTokens).also(onPartial)
+                generate(listOfNotNull(systemPrompt, prompt).joinToString("\n\n"), maxTokens).also(onPartial)
         }
         val pipeline = HybridRecallPipeline(source, LocalHeuristicEmbeddingEngine(), llm)
         val candidates = pipeline.retrieveTopCandidates("tegels bij Den Haag", null, topK = 5).map { it.raw.id }

@@ -156,7 +156,8 @@ class HybridRecallPipeline(
             val streamed = llmEngine.generateInteractive(
                 prompt = prompt,
                 maxTokens = ANSWER_MAX_TOKENS,
-                imagePaths = listOfNotNull(visualAttachment?.imagePath)
+                imagePaths = listOfNotNull(visualAttachment?.imagePath),
+                systemPrompt = GroundedPromptBuilder.systemPrompt()
             ) { partial ->
                 onPartialAnswer(LlmEnrichmentParser.cleanModelText(partial))
             }

@@ -29,15 +29,17 @@ interface LlmEngine {
     /**
      * Foreground generation for a person waiting on screen (Ask). [onPartial] receives the text so far while it
      * is written, and real engines let this call jump ahead of background captioning. The default makes one
-     * [generate] call and reports its result once.
+     * [generate] call and reports its result once. [systemPrompt] holds the assistant's role and answer rules;
+     * engines with a chat template send it as the system turn, the default puts it in front of [prompt].
      */
     suspend fun generateInteractive(
         prompt: String,
         maxTokens: Int = 256,
         imagePaths: List<String> = emptyList(),
+        systemPrompt: String? = null,
         onPartial: (String) -> Unit = {}
     ): String {
-        val text = generate(prompt, maxTokens)
+        val text = generate(listOfNotNull(systemPrompt, prompt).joinToString("\n\n"), maxTokens)
         onPartial(text)
         return text
     }
