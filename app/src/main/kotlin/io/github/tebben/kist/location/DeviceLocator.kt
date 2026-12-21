@@ -79,7 +79,18 @@ class DeviceLocator(context: Context) {
         return runCatching { manager?.getProviders(true).orEmpty() }.getOrDefault(emptyList())
             .mapNotNull { runCatching { manager?.getLastKnownLocation(it) }.getOrNull() }
             .filter { (now - it.elapsedRealtimeNanos) / 1_000_000 <= maxAgeMs }
-            .minByOrNull { it.accuracy }
+            .let(::freshestFix)
+    }
+
+    /**
+     * The newest fix, or a more accurate one from about the same moment. Never trades recency for accuracy across
+     * hours: a sharp GPS fix from this morning is the wrong place, a rough network fix from a minute ago is not.
+     */
+    private fun freshestFix(fixes: List<Location>): Location? {
+        val newest = fixes.maxOfOrNull { it.elapsedRealtimeNanos } ?: return null
+        return fixes
+            .filter { newest - it.elapsedRealtimeNanos <= SAME_MOMENT_NS }
+            .minByOrNull { if (it.hasAccuracy()) it.accuracy else Float.MAX_VALUE }
     }
 
     private fun Location.toMemoryLocation() = MemoryLocation(
@@ -90,6 +101,7 @@ class DeviceLocator(context: Context) {
     )
 
     companion object {
+        private const val SAME_MOMENT_NS = 2 * 60_000_000_000L
         val PERMISSIONS = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 }

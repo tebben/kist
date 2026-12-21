@@ -54,9 +54,13 @@ data class VaultMapData(
 
 /**
  * The Map page (ADR 0017): a full-bleed map with its keys, labels and tray in the Index look (needs
- * `LocalIndexColors`). Opens on the phone's current location (unless opened directly from a specific memory),
- * shows the live `lon, lat` of its centre under a hairline reticle, avoids world-level zooms on wide searches,
- * and offers a recentre key whenever panned away from the phone's position.
+ * `LocalIndexColors`). Shows the live `lon, lat` of its centre under a hairline reticle, avoids world-level zooms
+ * on wide searches, and offers a recentre key whenever panned away from the phone's position.
+ *
+ * The camera follows the phone's position until something else claims it: the person moves the map by hand, the
+ * map opens on a memory, a search frames its results, or Fit all. So a fresher fix that arrives after opening
+ * (the usual case: a cached fix first, a live one seconds later) still moves the map, and "My location" hands
+ * the camera back to the phone.
  */
 @Composable
 fun VaultMapPane(
@@ -75,6 +79,8 @@ fun VaultMapPane(
     onFocusConsumed: () -> Unit = {},
     /** Phone's current GPS position (`latitude to longitude`), when location permission is granted. */
     userLocation: Pair<Double, Double>? = null,
+    /** No phone position yet: the "My location" key calls this to ask for the permission or a fresh fix. */
+    onFindMe: (() -> Unit)? = null,
     /** Online tiles on: offer saving the visible area for offline use. */
     canSaveArea: Boolean = false,
     saveProgress: Float? = null,
@@ -105,15 +111,17 @@ fun VaultMapPane(
     }
     val defaultZoom = remember(focusMemoryId) {
         when {
-            userLocation != null -> 13.5
+            userLocation != null -> PHONE_ZOOM
             knownPlaces.isNotEmpty() || pins.isNotEmpty() -> 12.0
             else -> 6.5
         }
     }
 
     var cameraCenter by remember { mutableStateOf(defaultCenter) }
-    var userHasInteracted by remember { mutableStateOf(false) }
-    var centeredOnLiveGps by remember { mutableStateOf(userLocation != null) }
+    // The phone owns the camera until the person, a memory or a search takes it.
+    var followPhone by remember { mutableStateOf(focusMemoryId == null) }
+    // The camera already sits on a phone fix (so a newer fix keeps the zoom the person is at).
+    var onPhone by remember { mutableStateOf(focusMemoryId == null && userLocation != null) }
 
     fun frameSmart(animate: Boolean) {
         val bounds = smartBoundsForPins(pins, reference = cameraCenter) ?: return
@@ -126,15 +134,14 @@ fun VaultMapPane(
         }
     }
 
-    // If a fresh GPS fix arrives shortly after opening normally (and no memory/search has claimed the camera),
-    // smoothly glide to the phone's position once.
+    // Every newer phone fix moves the camera while the phone owns it.
     LaunchedEffect(userLocation) {
         val loc = userLocation ?: return@LaunchedEffect
-        if (!centeredOnLiveGps && !userHasInteracted && focusMemoryId == null && !data.isSearching) {
-            centeredOnLiveGps = true
-            cameraCenter = loc
-            controller.moveTo(loc.first, loc.second, 13.5, animate = true)
-        }
+        if (!followPhone || focusMemoryId != null || data.isSearching) return@LaunchedEffect
+        val zoom = if (onPhone) controller.zoom() ?: PHONE_ZOOM else PHONE_ZOOM
+        onPhone = true
+        cameraCenter = loc
+        controller.moveTo(loc.first, loc.second, zoom, animate = true)
     }
 
     // Frame smartly only when the user actually changes search or filters (not on fresh normal open,
@@ -144,7 +151,7 @@ fun VaultMapPane(
         if (focusMemoryId == null && fitKey != lastFitKey) {
             lastFitKey = fitKey
             if (pins.isNotEmpty()) {
-                userHasInteracted = true
+                followPhone = false
                 frameSmart(animate = true)
             }
         }
@@ -155,7 +162,7 @@ fun VaultMapPane(
         val pin = pins.firstOrNull { it.memoryId == id } ?: (data.others + data.records)
             .firstOrNull { it.raw.id == id }?.location?.let { MapPin(id, it.latitude, it.longitude) }
         if (pin != null) {
-            userHasInteracted = true
+            followPhone = false
             cameraCenter = pin.latitude to pin.longitude
             controller.moveTo(pin.latitude, pin.longitude, 16.0, animate = false)
             selectedIds = listOf(id)
@@ -194,12 +201,8 @@ fun VaultMapPane(
                 initialCenter = defaultCenter,
                 initialZoom = defaultZoom,
                 onPinsTapped = { ids -> selectedIds = ids },
-                onCameraMove = { lat, lon, _ ->
-                    if (GeoMath.distanceMeters(lat, lon, cameraCenter.first, cameraCenter.second) > 25.0) {
-                        userHasInteracted = true
-                    }
-                    cameraCenter = lat to lon
-                }
+                onCameraMove = { lat, lon, _ -> cameraCenter = lat to lon },
+                onUserGesture = { followPhone = false }
             )
 
             // Subtle non-interactive center reticle crosshair aligned with the live lon/lat readout below.
@@ -230,7 +233,20 @@ fun VaultMapPane(
                         description = "Center on phone location",
                         onClick = {
                             haptics.tick()
+                            followPhone = true
+                            onPhone = true
                             controller.moveTo(userLocation.first, userLocation.second, 14.5, animate = true)
+                        }
+                    )
+                } else if (userLocation == null && onFindMe != null) {
+                    IxMapKey(
+                        label = "My location",
+                        description = "Find the phone's location",
+                        onClick = {
+                            haptics.tick()
+                            followPhone = true
+                            onPhone = false
+                            onFindMe()
                         }
                     )
                 }
@@ -240,6 +256,7 @@ fun VaultMapPane(
                         description = "Show all on the map",
                         onClick = {
                             haptics.tick()
+                            followPhone = false
                             frameAllExplicit(animate = true)
                         }
                     )
@@ -299,6 +316,9 @@ fun VaultMapPane(
         }
     }
 }
+
+/** Zoom the map opens at on the phone's position: streets around you. */
+private const val PHONE_ZOOM = 13.5
 
 /**
  * Picks smart framing bounds for search results on the map so far-flung global hits don't force an
