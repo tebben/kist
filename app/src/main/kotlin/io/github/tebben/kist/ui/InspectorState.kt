@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.tebben.kist.core.data.EnrichmentQueue
 import io.github.tebben.kist.core.data.KistRepository
+import io.github.tebben.kist.core.engine.LinkReason
 import io.github.tebben.kist.core.model.DateSuggestion
 import io.github.tebben.kist.core.model.DuplicateMatch
 import io.github.tebben.kist.core.model.EventDate
@@ -53,6 +54,10 @@ internal class InspectorState(
     private var linksOf by mutableStateOf<Long?>(null)
     private var linked by mutableStateOf<List<MemoryRecord>>(emptyList())
 
+    /** Memories that may belong with the one in [suggestedOf], with the reason (ADR 0028). */
+    private var suggestedOf by mutableStateOf<Long?>(null)
+    private var suggested by mutableStateOf<List<Pair<MemoryRecord, LinkReason>>>(emptyList())
+
     var duplicates by mutableStateOf<List<DuplicateMatch>>(emptyList())
         private set
     var dateSuggestions by mutableStateOf<List<DateSuggestion>>(emptyList())
@@ -76,6 +81,27 @@ internal class InspectorState(
         if (current?.raw?.id != id) return
         linked = records
         linksOf = id
+    }
+
+    fun suggestedFor(memoryId: Long): List<Pair<MemoryRecord, LinkReason>> = if (suggestedOf == memoryId) suggested else emptyList()
+
+    /** Looked up once per page: rows that come and go under the finger while Kist reads other memories would be worse. */
+    suspend fun loadSuggestions() {
+        val id = current?.raw?.id ?: return
+        suggestedOf = null
+        val found = repository.suggestLinks(id)
+        if (current?.raw?.id != id) return
+        suggested = found
+        suggestedOf = id
+    }
+
+    fun dismissSuggestion(memoryId: Long, other: Long) {
+        dropSuggestions(memoryId, setOf(other))
+        scope.launch { repository.dismissLinkSuggestion(memoryId, other) }
+    }
+
+    private fun dropSuggestions(memoryId: Long, others: Set<Long>) {
+        if (suggestedOf == memoryId) suggested = suggested.filter { it.first.raw.id !in others }
     }
 
     /** Opens a memory from the page of another one; [back] returns there. */
@@ -110,6 +136,7 @@ internal class InspectorState(
     }
 
     fun link(memoryId: Long, others: Set<Long>) {
+        dropSuggestions(memoryId, others)
         scope.launch {
             repository.linkMemories(memoryId, others)
             loadLinks()

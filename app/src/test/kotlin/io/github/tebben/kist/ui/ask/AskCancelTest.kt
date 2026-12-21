@@ -22,7 +22,6 @@ import io.github.tebben.kist.screenshots.ScreenshotKistApplication
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
@@ -101,7 +100,8 @@ class AskCancelTest {
             override suspend fun unload() = Unit
         }
         val app = ApplicationProvider.getApplicationContext<KistApplication>()
-        val jobScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        // One thread, as in the app: AskState keeps its state on the main thread and is not safe to share.
+        val jobScope = CoroutineScope(coroutineContext + SupervisorJob())
         try {
             val state = AskState(
                 store = AskSessionStore(File(tmp.root, "ask_session.json")),

@@ -121,6 +121,27 @@ open class LinksScreenshotTest {
             assertEquals(emptyList<Long>(), runBlocking { repo.linkedMemories(order.raw.id) }.map { it.raw.id })
         }
     }
+
+    @Test
+    fun suggestAndDismiss() {
+        DebugDemoSeeder.seed(app)
+        val all = runBlocking { repo.listAllMemories() }
+        val order = all.first { it.raw.text.startsWith("AEG dishwasher") }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            settle()
+            composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("AEG dishwasher replacement order"))
+            composeRule.onNodeWithText("AEG dishwasher replacement order").performClick()
+            settle()
+            waitForText("SAME CODE · SX74HY21CE")
+            toEnd()
+            shot("06_suggested")
+            composeRule.onNodeWithContentDescription("does not belong with this", substring = true).performClick()
+            settle()
+            composeRule.onNodeWithText("SAME CODE · SX74HY21CE").assertDoesNotExist()
+            assertEquals(0, runBlocking { repo.suggestLinks(order.raw.id) }.size)
+            assertEquals(0, runBlocking { repo.linkedMemories(order.raw.id) }.size)
+        }
+    }
 }
 
 /** Same steps with the system in dark mode. */

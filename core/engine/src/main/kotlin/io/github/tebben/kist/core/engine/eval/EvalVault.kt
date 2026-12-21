@@ -437,6 +437,19 @@ object EvalVault {
         "partner_party" to "partner_phone"
     )
 
+    /**
+     * Pairs that belong together, labelled by hand before Kist could suggest links (ADR 0028). [EvalLinks] scores the
+     * suggestions against these; the labels are one opinion on a small set, so read the pairs, not only the numbers.
+     */
+    val related: Set<Set<String>> = setOf(
+        setOf("klm_lisbon", "lisbon_tips"), setOf("klm_lisbon", "travel_insurance"), setOf("klm_lisbon", "lisbon_tram"),
+        setOf("lisbon_tips", "lisbon_tram"), setOf("ah_dec05", "stamppot_recipe"),
+        setOf("partner_party", "partner_birthdate"), setOf("partner_party", "book_tip"), setOf("partner_party", "partner_phone"),
+        setOf("scheveningen_sunset", "scheveningen_fish"), setOf("dentist_jan", "dentist_june"),
+        setOf("ah_bonus_note", "ah_nov21"), setOf("ah_bonus_note", "ah_dec05"), setOf("ah_bonus_note", "ah_dec16"),
+        setOf("retro_notes", "whiteboard_sprint"), setOf("office_party", "paard_ticket")
+    )
+
     /** Memory for [key]; throws on a typo so a broken question fails loudly. */
     fun memory(key: String): Memory = memories.firstOrNull { it.key == key } ?: error("No eval memory '$key'")
 }

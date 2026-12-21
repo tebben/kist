@@ -72,6 +72,10 @@ answers in the report before trusting a single number.
 Then a before/after section (which questions now pass or fail, and rank moves), scores by category and language,
 every failure with its answer and the memories Gemma saw, and a table of all answers.
 
+The report ends with **Suggested links** (`EvalLinks`): how many of the pairs Kist would suggest belong together
+(`EvalVault.related`, labelled by hand) at minimum scores from 0,40 to 0,90, every suggested pair with its reason and
+score, and the pairs it missed. It sets `LinkSuggester.MIN_SCORE` (ADR 0028).
+
 ## Changing the set
 
 - Add memories to `EvalVault` and questions to `AskEvalSet`; never reuse or rename a case id, since runs are
