@@ -123,44 +123,36 @@ internal fun FindHome(
         itemsIndexed(TRY_ASKING) { index, question ->
             Column(Modifier.fillMaxWidth().clickable { onAsk(question) }.padding(horizontal = 16.dp)) {
                 if (index > 0) IxRule(thick = 1.dp, color = c.hair)
-                Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(question, style = Ix.heavy(18f, -0.02f).copy(fontWeight = FontWeight(700), lineHeight = 22.sp), color = c.ink, modifier = Modifier.weight(1f))
                     IxIcon(IxGlyph.UP, c.ink3, 18.dp)
                 }
             }
         }
         // Browsing stays in Find: a Space or a type opens its entries right here, and the line below searches inside it.
-        item { SectionLabel("Spaces", action = "New space", onAction = onNewSpace) }
         item {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                spaces.forEach { space ->
-                    val editable = space.id != DefaultSpaces.Inbox.id
-                    LeaderRow(
-                        space.name,
-                        counts?.bySpace?.get(space.id)?.let(::groupedCount) ?: if (counts != null) "0" else null,
-                        { onBrowseSpace(space.id) },
-                        divider = false,
-                        swatch = Color(space.colorHex),
-                        onLongClick = if (editable) ({ onEditSpace(space) }) else null
-                    )
-                }
-                IxLabel("Hold a Space to rename or recolour it", modifier = Modifier.padding(top = 6.dp))
+            val canEdit = spaces.any { it.id != DefaultSpaces.Inbox.id }
+            SectionLabel(if (canEdit) "Spaces · hold to edit" else "Spaces", action = "New space", onAction = onNewSpace)
+        }
+        item {
+            LeaderGrid(spaces) { space, cell ->
+                LeaderRow(
+                    space.name,
+                    counts?.let { groupedCount(it.bySpace[space.id] ?: 0) },
+                    { onBrowseSpace(space.id) },
+                    cell,
+                    swatch = Color(space.colorHex),
+                    onLongClick = if (space.id != DefaultSpaces.Inbox.id) ({ onEditSpace(space) }) else null
+                )
             }
         }
-        item { SectionLabel("Types") }
+        item { SectionLabel("Types", topPadding = 14) }
         item {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                // A type with nothing in it is not worth a line; before the counts are in, all of them show.
-                val types = VaultFilter.entries.filter { type -> counts == null || (counts.byType[type] ?: 0) > 0 }
-                if (types.isEmpty()) Text("Nothing saved yet.", style = Ix.body, color = c.ink3, modifier = Modifier.padding(vertical = 12.dp))
-                types.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        pair.forEach { type ->
-                            LeaderRow(filterWord(type), counts?.byType?.get(type)?.let(::groupedCount), { onBrowse(type) }, Modifier.weight(1f), divider = false, small = true)
-                        }
-                        if (pair.size == 1) Box(Modifier.weight(1f))
-                    }
-                }
+            // A type with nothing in it is not worth a line; before the counts are in, all of them show.
+            val types = VaultFilter.entries.filter { type -> counts == null || (counts.byType[type] ?: 0) > 0 }
+            if (types.isEmpty()) Text("Nothing saved yet.", style = Ix.body, color = c.ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            LeaderGrid(types) { type, cell ->
+                LeaderRow(filterWord(type), counts?.byType?.get(type)?.let(::groupedCount), { onBrowse(type) }, cell)
             }
         }
         if (recent.isNotEmpty()) {
@@ -179,6 +171,19 @@ internal fun FindHome(
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 NavRow("Settings", "Look, on-device AI, places, reminders, lock, backup", onSettings, divider = false)
+            }
+        }
+    }
+}
+
+/** Two columns of [LeaderRow]s, read left to right, so every Space and type fits on the page together. */
+@Composable
+private fun <T> LeaderGrid(entries: List<T>, row: @Composable (T, Modifier) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp).padding(top = 2.dp)) {
+        entries.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                pair.forEach { entry -> row(entry, Modifier.weight(1f)) }
+                if (pair.size == 1) Box(Modifier.weight(1f))
             }
         }
     }

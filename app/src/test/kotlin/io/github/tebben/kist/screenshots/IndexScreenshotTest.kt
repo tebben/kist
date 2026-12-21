@@ -47,7 +47,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.engine.backup.BackupManifest
+import io.github.tebben.kist.core.model.DefaultSpaces
 import io.github.tebben.kist.core.model.KnownPlace
+import io.github.tebben.kist.core.model.Space
+import io.github.tebben.kist.core.model.SpaceColorPalette
+import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.ui.engine.BackupUiState
 import io.github.tebben.kist.ui.index.BackupMessageContent
 import io.github.tebben.kist.ui.index.BackupWorkingContent
@@ -55,7 +59,9 @@ import io.github.tebben.kist.ui.index.BarPage
 import io.github.tebben.kist.ui.index.ConfirmRestoreContent
 import io.github.tebben.kist.ui.index.ExportPassphraseContent
 import io.github.tebben.kist.ui.index.FindBarState
+import io.github.tebben.kist.ui.index.FindHome
 import io.github.tebben.kist.ui.index.IndexBar
+import io.github.tebben.kist.ui.index.IndexCounts
 import io.github.tebben.kist.ui.index.IndexDark
 import io.github.tebben.kist.ui.index.IndexLight
 import io.github.tebben.kist.ui.index.IxRule
@@ -273,6 +279,40 @@ open class IndexScreenshotTest {
     @Test
     fun backupDone() = renderSheet("14_backup_done") {
         BackupMessageContent("Backup saved", "1 284 memories and 412 files are in kist-backup-2026-12-16.kistbackup.", isError = false, onDismiss = {})
+    }
+
+    /** Find with a used vault: eight Spaces and every type stand on the page with the bar, without scrolling. */
+    @Test
+    fun findWithManySpaces() = renderIndex("02b_find_spaces") {
+        val c = LocalIndexColors.current
+        val names = listOf("Work", "House", "Family", "Travel", "Garden", "Health", "Weekend projects and repairs")
+        val spaces = listOf(DefaultSpaces.Inbox) + names.mapIndexed { index, name ->
+            Space(id = index + 2L, code = name.uppercase(), name = name, colorHex = SpaceColorPalette.options[index])
+        }
+        val counts = IndexCounts(
+            bySpace = spaces.associate { it.id to (1_284 / (it.id * it.id)).toInt() },
+            byType = VaultFilter.entries.associateWith { 640 / (it.ordinal + 1) },
+            upcoming = 0,
+            located = 0
+        )
+        Column(Modifier.fillMaxSize().background(c.bg)) {
+            FindHome(
+                memoryCount = 1_284,
+                recent = listOf(),
+                onAsk = {},
+                onSearch = {},
+                onClearRecent = {},
+                onBrowse = {},
+                spaces = spaces,
+                counts = counts,
+                onSettings = {},
+                onBrowseSpace = {},
+                onNewSpace = {},
+                onEditSpace = {},
+                modifier = Modifier.weight(1f)
+            )
+            Bar(Modifier.fillMaxWidth(), page = BarPage.FIND)
+        }
     }
 
     /** The bar's states under each other, on a phone of ordinary width: 411 dp, and once on a narrow one. */
