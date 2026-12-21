@@ -120,10 +120,10 @@ class SpendingAndDatesTest {
 
     @Test
     fun `month without a year is the latest past occurrence`() {
-        assertEquals("2026-03", SpendingAnalyzer.parsePeriod("uitgaven in maart", today)!!.label)
+        assertEquals("2026-03", PeriodParser.parse("uitgaven in maart", today)!!.label)
         val january = LocalDate.of(2027, 1, 10)
-        assertEquals("2026-12", SpendingAnalyzer.parsePeriod("spent in december", january)!!.label)
-        assertEquals("2025", SpendingAnalyzer.parsePeriod("hoeveel in 2025", today)!!.label)
+        assertEquals("2026-12", PeriodParser.parse("spent in december", january)!!.label)
+        assertEquals("2025", PeriodParser.parse("hoeveel in 2025", today)!!.label)
     }
 
     @Test

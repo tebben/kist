@@ -63,7 +63,7 @@ object EventResolver {
 
     private val venuePattern = Regex("""(?i)^\s*(locatie|location|venue|plaats|zaal|adres|address|waar|where)\s*[\:：]\s*(.+?)\s*$""")
 
-    private val weekdays: Map<String, DayOfWeek> = mapOf(
+    internal val weekdays: Map<String, DayOfWeek> = mapOf(
         "maandag" to DayOfWeek.MONDAY, "monday" to DayOfWeek.MONDAY,
         "dinsdag" to DayOfWeek.TUESDAY, "tuesday" to DayOfWeek.TUESDAY,
         "woensdag" to DayOfWeek.WEDNESDAY, "wednesday" to DayOfWeek.WEDNESDAY,
@@ -81,7 +81,7 @@ object EventResolver {
     private val weekdayPattern = Regex(
         """(?i)\b(${weekdays.keys.joinToString("|")})(?:avond|middag|ochtend|morgen|nacht)?\b"""
     )
-    private val COUNT_WORDS: Map<String, Int> = mapOf(
+    internal val countWords: Map<String, Int> = mapOf(
         "een" to 1, "één" to 1, "a" to 1, "one" to 1, "twee" to 2, "two" to 2, "drie" to 3, "three" to 3,
         "vier" to 4, "four" to 4, "vijf" to 5, "five" to 5, "zes" to 6, "six" to 6, "zeven" to 7, "seven" to 7,
         "acht" to 8, "eight" to 8, "negen" to 9, "nine" to 9, "tien" to 10, "ten" to 10
@@ -92,13 +92,13 @@ object EventResolver {
 
     /** `over 3 dagen`, `over twee weken`, `in 5 days`, `in a week`. */
     private val inCountDays = Regex(
-        """(?i)\b(?:over|in)\s+(\d{1,2}|${COUNT_WORDS.keys.joinToString("|")})\s+(dagen|dag|days|day|weken|week|weeks)\b"""
+        """(?i)\b(?:over|in)\s+(\d{1,2}|${countWords.keys.joinToString("|")})\s+(dagen|dag|days|day|weken|week|weeks)\b"""
     )
     private val dayAfterTomorrow = Regex("""(?i)\b(overmorgen|day after tomorrow)\b""")
     private val tomorrow = Regex("""(?i)\b(morgen(?:avond|middag|ochtend)?|tomorrow)\b""")
 
     /** Short month words that are also everyday words (Italian `set`, `mag`…): only trusted next to a year. */
-    private val ambiguousMonthWords = setOf("set", "gen", "mag", "ago", "dic", "lug", "ott", "giu", "mai", "mars")
+    internal val ambiguousMonthWords = setOf("set", "gen", "mag", "ago", "dic", "lug", "ott", "giu", "mai", "mars")
 
     const val MAX_VENUE = 32
 
@@ -247,7 +247,7 @@ object EventResolver {
     private fun relativeIn(text: String, savedDate: LocalDate): EventDate? {
         for (line in text.lines()) {
             val date = inCountDays.find(line)?.let { m ->
-                val count = m.groupValues[1].toIntOrNull() ?: COUNT_WORDS.getValue(m.groupValues[1].lowercase())
+                val count = m.groupValues[1].toIntOrNull() ?: countWords.getValue(m.groupValues[1].lowercase())
                 val unitDays = if (m.groupValues[2].lowercase().startsWith("d")) 1L else 7L
                 count.toLong().takeIf { it in 1..MAX_COUNT }?.let { savedDate.plusDays(it * unitDays) }
             } ?: nextWeekDay.find(line)?.let { m ->

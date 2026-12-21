@@ -44,6 +44,9 @@ object HybridRanker {
      *
      * [nearbyIds] are memories closest first to a place the query named ("near Den Haag"). They add a fourth list,
      * scaled by [nearbyWeight]: a boost for memories that also match on words or meaning, never a filter.
+     *
+     * [periodIds] are memories from the day or period the query named ("5 december"), most relevant first: a fifth
+     * list, scaled by [periodWeight], and a boost like the nearby one.
      */
     fun fuseReciprocalRank(
         ftsIds: List<Long>,
@@ -51,7 +54,9 @@ object HybridRanker {
         k: Int = 60,
         imageHits: List<RankedHit> = emptyList(),
         nearbyIds: List<Long> = emptyList(),
-        nearbyWeight: Double = 1.0
+        nearbyWeight: Double = 1.0,
+        periodIds: List<Long> = emptyList(),
+        periodWeight: Double = 1.0
     ): List<RankedHit> {
         require(k > 0) { "RRF constant k must be positive" }
         val scores = LinkedHashMap<Long, Double>()
@@ -77,6 +82,11 @@ object HybridRanker {
 
         nearbyIds.forEachIndexed { index, id ->
             val contribution = nearbyWeight / (k + index + 1)
+            scores[id] = (scores[id] ?: 0.0) + contribution
+        }
+
+        periodIds.forEachIndexed { index, id ->
+            val contribution = periodWeight / (k + index + 1)
             scores[id] = (scores[id] ?: 0.0) + contribution
         }
 

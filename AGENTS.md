@@ -27,7 +27,7 @@ just screenshots
 # Roborazzi screenshot comparisons on demand (workflow_dispatch). Screenshot tests pin the wall clock via
 # KistClock in ScreenshotKistApplication; read time through KistClock, never LocalDate.now(), so renders stay repeatable.
 
-# Ask eval with the REAL on-device models (EmbeddingGemma 2 + selected Gemma) on the phone: 66 NL/EN questions over a
+# Ask eval with the REAL on-device models (EmbeddingGemma 2 + selected Gemma) on the phone: 70 NL/EN questions over a
 # fixed eval vault in its own kist_eval.db (Kist Dev's vault untouched). Report → eval-results/<run>/report.md, compared
 # with the previous run. Run before and after any retrieval, prompt or model change. See docs/spec/ask-eval.md.
 just eval <label>                 # e.g. just eval before-nearby; `just eval x place,ticket` for a subset

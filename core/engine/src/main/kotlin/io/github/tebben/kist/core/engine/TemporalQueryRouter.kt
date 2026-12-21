@@ -5,20 +5,8 @@ import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.QueryTokenizer
 import java.text.Normalizer
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.YearMonth
-import java.time.temporal.TemporalAdjusters
-
-/** Inclusive calendar window parsed from a Dutch or English question. */
-data class DateWindow(
-    val start: LocalDate,
-    val endInclusive: LocalDate,
-    val label: String
-) {
-    operator fun contains(date: LocalDate): Boolean = !date.isBefore(start) && !date.isAfter(endInclusive)
-}
 
 /** Optional media filter when a capture-window query asks specifically for notes, photos, or receipts. */
 enum class CaptureKindFilter { NOTES, PHOTOS, RECEIPTS }
@@ -64,44 +52,8 @@ object TemporalQueryRouter {
     private const val MAX_HINT_ITEMS = 8
     private const val MAX_NEXT_HINT_ITEMS = 3
     private const val MAX_TITLE_CHARS = 72
-    private const val MAX_RECENT_DAYS = 90
-    private const val DEFAULT_RECENT_DAYS = 14L
 
     private val combiningMarks = Regex("""\p{Mn}+""")
-
-    private val monthNames = mapOf(
-        "januari" to 1, "january" to 1, "januar" to 1,
-        "februari" to 2, "february" to 2, "februar" to 2,
-        "maart" to 3, "march" to 3, "märz" to 3, "maerz" to 3,
-        "april" to 4,
-        "mei" to 5, "mai" to 5,
-        "juni" to 6, "june" to 6,
-        "juli" to 7, "july" to 7,
-        "augustus" to 8, "august" to 8,
-        "september" to 9,
-        "oktober" to 10, "october" to 10,
-        "november" to 11,
-        "december" to 12, "dezember" to 12
-    )
-    private val futureMonthPattern = Regex(
-        """(?i)\b(${monthNames.keys.joinToString("|")}|in\s+may|may(?=\s+\d{4}))\b(?:\s+(20\d{2}))?"""
-    )
-
-    private val todayPattern = Regex("""(?i)\b(?:today|vandaag)\b""")
-    private val dayBeforeYesterdayPattern = Regex("""(?i)\b(?:day\s+before\s+yesterday|eergisteren)\b""")
-    private val yesterdayPattern = Regex("""(?i)\b(?:yesterday|gisteren)\b""")
-    private val dayAfterTomorrowPattern = Regex("""(?i)\b(?:day\s+after\s+tomorrow|overmorgen)\b""")
-    private val tomorrowPattern = Regex("""(?i)(?<!'s\s)(?<!’s\s)\b(?:tomorrow|morgen(?:avond|middag|ochtend)?)\b""")
-    private val thisWeekendPattern = Regex("""(?i)\b(?:this|dit)\s+weekend\b""")
-    private val lastWeekendPattern = Regex("""(?i)\b(?:last|vorig|afgelopen)\s+weekend\b""")
-    private val nextWeekendPattern = Regex("""(?i)\b(?:next|volgend)\s+weekend\b""")
-    private val upcomingWeekendPattern = Regex("""(?i)\b(?:upcoming|komend)\s+weekend\b""")
-    private val nextWeekPattern = Regex("""(?i)\b(?:next|volgende|komende)\s+week\b""")
-    private val thisWeekPattern = Regex("""(?i)\b(?:this|deze)\s+week\b""")
-    private val lastWeekPattern = Regex("""(?i)\b(?:last|vorige|afgelopen)\s+week\b""")
-    private val nextMonthPattern = Regex("""(?i)\b(?:next\s+month|(?:volgende|komende)\s+maand)\b""")
-    private val lastNDaysPattern = Regex("""(?i)\b(?:last|past|afgelopen)\s+(\d{1,2})\s+(?:days|dagen)\b""")
-    private val recentPattern = Regex("""(?i)\b(?:recent|recently|lately|onlangs|recentelijk)\b""")
 
     private val agendaNouns = Regex(
         """(?i)\b(?:agenda|schedule|calendar|kalender|planning|plans|plannen|appointments?|afspra(?:ak|ken)|""" +
@@ -139,6 +91,14 @@ object TemporalQueryRouter {
     private val photosFilterRegex = Regex("""(?i)\b(?:photos?|foto'?s|fotos|pictures?)\b""")
     private val receiptsFilterRegex = Regex("""(?i)\b(?:receipts?|bonnetjes?|bonnen)\b""")
 
+    /** Words that only name the period, which [PeriodParser] has already read. */
+    private val periodTerms = PeriodParser.monthNames.keys + ReceiptFactExtractor.monthMap.keys + EventResolver.weekdayNames + setOf(
+        "tonight", "vanavond", "vanmiddag", "vanochtend", "vanmorgen", "night", "gisteravond", "gistermiddag", "gisterochtend",
+        "days", "dagen", "weeks", "weken", "months", "maanden", "ago", "geleden", "since", "sinds", "vanaf", "until", "tot",
+        "last", "vorig", "vorige", "afgelopen", "laatste", "coming", "aanstaande", "volgende", "volgend", "komende", "komend"
+    )
+    private val numberTerm = Regex("""\d+(?:st|nd|rd|th|ste|de|e)?""")
+
     private val genericAgendaTerms = setOf(
         "agenda", "schedule", "calendar", "kalender", "planning", "plans", "plannen",
         "event", "events", "evenement", "evenementen",
@@ -150,7 +110,7 @@ object TemporalQueryRouter {
         "year", "jaar", "do", "have", "er", "op", "het", "programma", "welke", "wat", "wanneer",
         "is", "my", "mijn", "de", "in", "on", "for", "allemaal", "nog", "all", "any", "anything", "got", "ik", "we", "me", "voor", "this", "that", "there", "are", "whats",
         "what's"
-    ) + monthNames.keys
+    ) + periodTerms
 
     private val captureIgnoredTerms = setOf(
         "save", "saved", "capture", "captured", "add", "added", "store", "stored", "log", "logged",
@@ -172,7 +132,7 @@ object TemporalQueryRouter {
         "er", "voor", "met", "naar", "bij", "in", "aan", "uit", "om", "over", "van", "did", "all",
         "any", "anything", "show", "list", "tell", "me", "toon", "geef", "laat", "zien",
         "welke", "wat", "hoe", "from", "during", "since", "in", "may"
-    ) + monthNames.keys
+    ) + periodTerms
 
     private val topicSynonyms: List<Set<String>> = listOf(
         setOf("concert", "concerts", "concerten", "optreden", "live", "poppodium", "show", "festival"),
@@ -185,107 +145,12 @@ object TemporalQueryRouter {
         setOf("meeting", "meetings", "vergadering", "vergaderingen", "call", "overleg")
     )
 
-    /** Parses a relative or named calendar window from [question] anchored at [today]. */
-    fun parseDateWindow(question: String, today: LocalDate, preferFuture: Boolean = false): DateWindow? {
-        val q = question.lowercase()
-        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val saturday = monday.plusDays(5)
-        val sunday = monday.plusDays(6)
-
-        when {
-            dayBeforeYesterdayPattern.containsMatchIn(q) -> {
-                val d = today.minusDays(2)
-                return DateWindow(d, d, d.toString())
-            }
-            dayAfterTomorrowPattern.containsMatchIn(q) -> {
-                val d = today.plusDays(2)
-                return DateWindow(d, d, d.toString())
-            }
-            yesterdayPattern.containsMatchIn(q) -> {
-                val d = today.minusDays(1)
-                return DateWindow(d, d, d.toString())
-            }
-            todayPattern.containsMatchIn(q) -> {
-                return DateWindow(today, today, today.toString())
-            }
-            tomorrowPattern.containsMatchIn(q) -> {
-                val d = today.plusDays(1)
-                return DateWindow(d, d, d.toString())
-            }
-            lastWeekendPattern.containsMatchIn(q) -> {
-                val start = monday.minusDays(2)
-                val end = monday.minusDays(1)
-                return DateWindow(start, end, "$start–$end")
-            }
-            nextWeekendPattern.containsMatchIn(q) -> {
-                val start = saturday.plusWeeks(1)
-                val end = sunday.plusWeeks(1)
-                return DateWindow(start, end, "$start–$end")
-            }
-            upcomingWeekendPattern.containsMatchIn(q) -> {
-                val start = if (today.dayOfWeek < DayOfWeek.SATURDAY) saturday else saturday.plusWeeks(1)
-                val end = start.plusDays(1)
-                return DateWindow(start, end, "$start–$end")
-            }
-            thisWeekendPattern.containsMatchIn(q) -> {
-                return DateWindow(saturday, sunday, "$saturday–$sunday")
-            }
-            nextWeekPattern.containsMatchIn(q) -> {
-                val start = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
-                val end = start.plusDays(6)
-                return DateWindow(start, end, "$start–$end")
-            }
-            lastWeekPattern.containsMatchIn(q) -> {
-                val start = monday.minusWeeks(1)
-                val end = start.plusDays(6)
-                return DateWindow(start, end, "$start–$end")
-            }
-            thisWeekPattern.containsMatchIn(q) -> {
-                return if (preferFuture) {
-                    DateWindow(today, sunday, "$today–$sunday")
-                } else {
-                    DateWindow(monday, today, "$monday–$today")
-                }
-            }
-            nextMonthPattern.containsMatchIn(q) -> {
-                val ym = YearMonth.from(today).plusMonths(1)
-                return DateWindow(ym.atDay(1), ym.atEndOfMonth(), ym.toString())
-            }
-        }
-
-        lastNDaysPattern.find(q)?.let { match ->
-            val days = match.groupValues[1].toIntOrNull()?.coerceIn(1, MAX_RECENT_DAYS) ?: return@let
-            val start = today.minusDays(days.toLong())
-            return DateWindow(start, today, "$start–$today")
-        }
-
-        if (recentPattern.containsMatchIn(q)) {
-            val start = today.minusDays(DEFAULT_RECENT_DAYS)
-            return DateWindow(start, today, "$start–$today")
-        }
-
-        if (preferFuture) {
-            futureMonthPattern.find(q)?.let { m ->
-                val rawName = m.groupValues[1].removePrefix("in").trim()
-                val monthValue = monthNames[rawName] ?: if (rawName == "may") 5 else return@let
-                val explicitYear = m.groupValues[2].toIntOrNull()
-                val yearValue = explicitYear ?: if (monthValue < today.monthValue) today.year + 1 else today.year
-                val ym = YearMonth.of(yearValue, monthValue)
-                return DateWindow(ym.atDay(1), ym.atEndOfMonth(), ym.toString())
-            }
-        }
-
-        return SpendingAnalyzer.parsePeriod(q, today)?.let { p ->
-            DateWindow(p.start, p.endInclusive, p.label)
-        }
-    }
-
     /** Classifies [question] into a temporal intent, or `null` when normal hybrid retrieval should run. */
     fun classify(question: String, today: LocalDate): TemporalIntent? {
         val trimmed = question.trim()
         if (trimmed.isEmpty()) return null
 
-        val futureWindow = parseDateWindow(trimmed, today, preferFuture = true)
+        val futureWindow = PeriodParser.parse(trimmed, today, preferFuture = true)
         val windowIsFutureCapable = futureWindow != null && !futureWindow.endInclusive.isBefore(today)
         val hasUpcoming = upcomingCues.containsMatchIn(trimmed)
         val hasAgendaNoun = agendaNouns.containsMatchIn(trimmed)
@@ -295,7 +160,7 @@ object TemporalQueryRouter {
         if (hasUpcoming || (hasAgendaNoun && !hasPast && (hasNext || windowIsFutureCapable))) {
             val topicTerms = QueryTokenizer.contentTerms(trimmed, minLength = 3)
                 .map(::fold)
-                .filter { it !in genericAgendaTerms }
+                .filter { it !in genericAgendaTerms && !numberTerm.matches(it) }
                 .distinct()
             val nextOnly = hasNext && futureWindow == null && singularNextPattern.containsMatchIn(trimmed)
             return TemporalIntent.Agenda(
@@ -305,7 +170,7 @@ object TemporalQueryRouter {
             )
         }
 
-        val pastWindow = parseDateWindow(trimmed, today, preferFuture = false) ?: return null
+        val pastWindow = PeriodParser.parse(trimmed, today) ?: return null
         if (pastWindow.start.isAfter(today)) return null
 
         val hasCaptureVerb = captureVerbs.containsMatchIn(trimmed)
@@ -314,7 +179,7 @@ object TemporalQueryRouter {
 
         val residualTerms = QueryTokenizer.contentTerms(trimmed, minLength = 2)
             .map(::fold)
-            .filter { it !in captureIgnoredTerms && !it.all(Char::isDigit) }
+            .filter { it !in captureIgnoredTerms && !numberTerm.matches(it) }
         if (residualTerms.isNotEmpty()) return null
 
         val kindFilter = when {

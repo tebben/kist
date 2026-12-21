@@ -3,6 +3,7 @@ package io.github.tebben.kist.core.engine
 import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.AskResult
 import io.github.tebben.kist.core.model.DateMath
+import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.HybridRanker
 import io.github.tebben.kist.core.model.MemoryRecord
@@ -85,17 +86,20 @@ class HybridRecallPipeline(
 
         onProgress(AskProgress.Retrieving)
         // A follow-up searches with the previous question's words too and keeps the memories it cited.
+        val fullQuestion = AskConversation.fullQuestion(trimmed, history)
+        val routingQuestion = AskConversation.routingQuestion(trimmed, history)
         val carriedIds = AskConversation.carriedMemoryIds(trimmed, history)
         val carried = if (carriedIds.isEmpty()) emptyList() else searchSource.getRecordsByIds(carriedIds)
             .filter { spaceId == null || it.space.id == spaceId }
-        val retrieval = retrieve(AskConversation.retrievalQuery(trimmed, history), spaceId, topK)
-        val retrieved = (carried + retrieval.records).distinctBy { it.raw.id }
-        val spending = SpendingAnalyzer.parse(trimmed, today)?.let { q ->
+        val retrieval = retrieve(fullQuestion, spaceId, topK, today)
+        // The memories of the previous answer never take every place: the follow-up may need others.
+        val retrieved = (carried.take(unreserved(topK)) + retrieval.records + carried).distinctBy { it.raw.id }
+        val spending = SpendingAnalyzer.parse(routingQuestion, today)?.let { q ->
             SpendingAnalyzer.summarize(q, searchSource.listReceipts(spaceId).mapNotNull(SpendingAnalyzer::fromRecord))
         }
         val temporal = if (spending == null) {
             TemporalQueryRouter.resolve(
-                question = trimmed,
+                question = routingQuestion,
                 today = today,
                 spaceId = spaceId,
                 searchSource = searchSource,
@@ -111,7 +115,7 @@ class HybridRecallPipeline(
         val lead = spendRecords.take(SPENDING_PROMPT_RECORDS) + temporalRecords
         // Agenda and spending records join the search hits; only a question that is nothing but an agenda or a
         // "what did I save" question may fill every place.
-        val leadPlaces = if (temporal?.isWholeQuestion == true) topK else (topK - RESERVED_SEARCH_RECORDS).coerceAtLeast(1)
+        val leadPlaces = if (temporal?.isWholeQuestion == true) topK else unreserved(topK)
         val candidates = (lead.take(leadPlaces) + retrieved + lead)
             .distinctBy { it.raw.id }
             .take(topK)
@@ -126,9 +130,11 @@ class HybridRecallPipeline(
             )
         }
 
-        val birthdayHints = computeDateHints(trimmed, today, candidates)
-        val dateHints = birthdayHints +
-            eventDateHints(trimmed, today, candidates) +
+        val birthdayHints = computeDateHints(routingQuestion, today, candidates)
+        // The agenda and spending hints already name the period they computed.
+        val periodHint = if (spending == null && temporal == null) periodHint(retrieval.periods, today) else null
+        val dateHints = listOfNotNull(periodHint) + birthdayHints +
+            eventDateHints(routingQuestion, today, candidates) +
             spending?.let(SpendingAnalyzer::hintLines).orEmpty() +
             temporal?.hints.orEmpty()
         // "Volker" in the question, "Völker" in the records: search folds accents, a small model does not link them.
@@ -148,7 +154,8 @@ class HybridRecallPipeline(
             dateHints = promptHints,
             history = history,
             now = now,
-            attachedImageCode = visualAttachment?.record?.raw?.code
+            attachedImageCode = visualAttachment?.record?.raw?.code,
+            passageQuery = NameSpellingGuard.alignAccents(fullQuestion, nameSources(fullQuestion, candidates).drop(1))
         )
         if (!llmEngine.isWarm) {
             onProgress(AskProgress.LoadingModel(llmEngine.targetModelId))
@@ -171,7 +178,7 @@ class HybridRecallPipeline(
             ""
         }
         val rawAnswer = generated.ifBlank {
-            spending?.let(SpendingAnalyzer::extractiveAnswer) ?: extractiveFallback(trimmed, candidates.first(), birthdayHints)
+            spending?.let(SpendingAnalyzer::extractiveAnswer) ?: extractiveFallback(trimmed, candidates.first(), birthdayHints, today)
         }
 
         val finalAnswer = rawAnswer.trim()
@@ -192,35 +199,110 @@ class HybridRecallPipeline(
     suspend fun retrieveTopCandidates(
         query: String,
         spaceId: Long?,
-        topK: Int
-    ): List<MemoryRecord> = retrieve(query, spaceId, topK).records
+        topK: Int,
+        /** Anchor for days and periods in [query]; `null` searches on words and meaning alone. */
+        today: LocalDate? = null
+    ): List<MemoryRecord> = retrieve(query, spaceId, topK, today).records
+
+    /** Places a carried or routed list may lead with; the rest stays for the best search hits. */
+    private fun unreserved(topK: Int): Int = (topK - RESERVED_SEARCH_RECORDS).coerceAtLeast(1)
 
     private class Retrieval(
         val records: List<MemoryRecord>,
         val nearby: NearbyMatch?,
-        val imageHitIds: Set<Long>
+        val imageHitIds: Set<Long>,
+        val periods: List<DateWindow>
     )
 
-    private suspend fun retrieve(query: String, spaceId: Long?, topK: Int): Retrieval {
+    private suspend fun retrieve(query: String, spaceId: Long?, topK: Int, today: LocalDate?): Retrieval {
         val queryVec = embeddingEngine.embedQuery(query)
+        // "Vrijdag" or "in december" can be behind or ahead of today; memories from either count.
+        val periods = if (today == null) emptyList() else listOfNotNull(
+            PeriodParser.parse(query, today),
+            PeriodParser.parse(query, today, preferFuture = true)
+        ).distinct()
         val ftsIds = searchSource.searchFtsIds(query, spaceId, limit = topK * 3)
-        val vectorHits = searchSource.scoreAllVectors(queryVec, spaceId, limit = topK * 3)
+        val scored = searchSource.scoreAllVectors(queryVec, spaceId, limit = if (periods.isEmpty()) topK * 3 else PERIOD_VECTOR_HITS)
+            .sortedByDescending { it.score }
+        val vectorHits = scored.take(topK * 3)
         val imageHits = searchSource.scoreImageVectors(queryVec, spaceId)
         val imageHitIds = imageHits.map { it.memoryId }.toSet()
         val nearby = searchSource.nearbyMatch(query, spaceId)
-        val fusedIds = HybridRanker.fuseReciprocalRank(
+        val periodIds = if (today == null || periods.isEmpty()) emptyList() else {
+            val relevance = HybridRanker.fuseReciprocalRank(ftsIds, scored, imageHits = imageHits).map { it.memoryId }
+            val matches = HybridRanker.fuseReciprocalRank(ftsIds, vectorHits, imageHits = imageHits).map { it.memoryId }
+            periodIds(periods, relevance, matches, spaceId, today).take(topK * 3)
+        }
+        val ranked = HybridRanker.fuseReciprocalRank(
             ftsIds,
             vectorHits,
             imageHits = imageHits,
             nearbyIds = nearby?.memoryIds?.take(topK * 3).orEmpty(),
-            nearbyWeight = NearbyPlaceSearch.FUSION_WEIGHT
-        )
-            .take(topK)
-            .map { it.memoryId }
+            nearbyWeight = NearbyPlaceSearch.FUSION_WEIGHT,
+            periodIds = periodIds,
+            periodWeight = PERIOD_FUSION_WEIGHT
+        ).map { it.memoryId }
+        // The best memories of the period always get in; the other places go by rank, so a memory that matches the
+        // question well is still found when the user has the day wrong.
+        val ofPeriod = periodIds.take(unreserved(topK)).toSet()
+        val others = ranked.filter { it !in ofPeriod }.take(topK - ofPeriod.size)
+        val fusedIds = ranked.filter { it in ofPeriod || it in others }
 
-        if (fusedIds.isEmpty()) return Retrieval(emptyList(), nearby, imageHitIds)
+        if (fusedIds.isEmpty()) return Retrieval(emptyList(), nearby, imageHitIds, periods)
         val fetched = searchSource.getRecordsByIds(fusedIds).associateBy { it.raw.id }
-        return Retrieval(fusedIds.mapNotNull { fetched[it] }, nearby, imageHitIds)
+        return Retrieval(fusedIds.mapNotNull { fetched[it] }, nearby, imageHitIds, periods)
+    }
+
+    /**
+     * Memories from [periods], by the day they were captured or a date they name, most relevant to the question first.
+     * For a few days that is all of them: "what did I do on 5 december?" shares no word with that day's notes. A
+     * longer period holds too much for that, so there only memories among [matches] on words or meaning count.
+     */
+    private suspend fun periodIds(
+        periods: List<DateWindow>,
+        relevance: List<Long>,
+        matches: List<Long>,
+        spaceId: Long?,
+        today: LocalDate
+    ): List<Long> {
+        val (short, long) = periods.partition { it.days <= SHORT_PERIOD_DAYS }
+        val inPeriod = mutableSetOf<Long>()
+        if (short.isNotEmpty()) {
+            short.forEach { period ->
+                searchSource.listByCapturedDateRange(period.start.toString(), period.endInclusive.toString(), spaceId, PERIOD_RECORDS)
+                    .mapTo(inPeriod) { it.raw.id }
+            }
+            searchSource.listEventCandidates(spaceId)
+                .filter { rec -> short.any { isDatedIn(rec, it, today) } }
+                .mapTo(inPeriod) { it.raw.id }
+        }
+        if (long.isNotEmpty() && matches.isNotEmpty()) {
+            searchSource.getRecordsByIds(matches)
+                .filter { rec -> long.any { isCapturedIn(rec, it) || isDatedIn(rec, it, today) } }
+                .mapTo(inPeriod) { it.raw.id }
+        }
+        val rank = relevance.withIndex().associate { (index, id) -> id to index }
+        return inPeriod.sortedBy { rank[it] ?: Int.MAX_VALUE }
+    }
+
+    private fun isCapturedIn(rec: MemoryRecord, period: DateWindow): Boolean =
+        runCatching { LocalDate.parse(rec.raw.capturedDate) }.getOrNull()?.let { it in period } == true
+
+    /** Whether [rec] names a day in [period], or its event runs through it. */
+    private fun isDatedIn(rec: MemoryRecord, period: DateWindow, today: LocalDate): Boolean {
+        val event = EventResolver.resolve(rec, today)
+        if (event != null && !event.lastDate.isBefore(period.start) && !event.start.date.isAfter(period.endInclusive)) return true
+        return rec.derived.eventDates.any { it.date in period }
+    }
+
+    /**
+     * The dates "last weekend" or "vorige maand" stand for, so the model need not count back itself. Left out when
+     * the period can be read as past or future.
+     */
+    private fun periodHint(periods: List<DateWindow>, today: LocalDate): String? {
+        val period = periods.singleOrNull() ?: return null
+        val label = if (period.days == 1L) GroundedPromptBuilder.describeDate(EventDate(period.start), today) else period.label
+        return "The period the question names: $label"
     }
 
     /**
@@ -266,10 +348,10 @@ class HybridRecallPipeline(
         candidates: List<MemoryRecord>
     ): List<String> {
         if (!TimeQuestion.isAboutTime(question)) return emptyList()
-        return candidates.filter { GroundedPromptBuilder.datesFor(it).isNotEmpty() }
+        return candidates.filter { GroundedPromptBuilder.datesFor(it, today).isNotEmpty() }
             .take(EVENT_HINT_RECORDS)
             .map { rec ->
-                val dates = GroundedPromptBuilder.datesFor(rec).take(GroundedPromptBuilder.MAX_DATES_PER_RECORD)
+                val dates = GroundedPromptBuilder.datesFor(rec, today).take(GroundedPromptBuilder.MAX_DATES_PER_RECORD)
                     .joinToString(", ") { GroundedPromptBuilder.describeDate(it, today) }
                 "[${rec.raw.code}] date named in the record: $dates; saved in Kist on ${rec.raw.capturedDate}"
             }
@@ -281,13 +363,13 @@ class HybridRecallPipeline(
             listOf(rec.raw.text, rec.raw.mediaName, PlaceLabels.display(rec), rec.derived.ocrText, rec.derived.structuredFacts)
         }
 
-    private fun extractiveFallback(question: String, top: MemoryRecord, birthdayHints: List<String>): String {
+    private fun extractiveFallback(question: String, top: MemoryRecord, birthdayHints: List<String>, today: LocalDate): String {
         if (birthdayHints.isNotEmpty()) {
             return "${top.raw.text} (${birthdayHints.first()}) [${top.raw.code}]"
         }
         val detail = top.derived.summary?.takeIf { it.isNotBlank() } ?: top.raw.text
         // A date the record names (the concert, the appointment) answers "when" better than the save date.
-        val eventOrSaved = GroundedPromptBuilder.datesFor(top).firstOrNull()?.label ?: top.raw.capturedDate
+        val eventOrSaved = GroundedPromptBuilder.datesFor(top, today).firstOrNull()?.label ?: top.raw.capturedDate
         val date = if (TimeQuestion.shouldAddCaptureDate(question, detail)) " ($eventOrSaved)" else ""
         return "$detail$date [${top.raw.code}]"
     }
@@ -299,5 +381,15 @@ class HybridRecallPipeline(
 
         /** Places in the prompt the best search hits keep when agenda or spending records lead. */
         const val RESERVED_SEARCH_RECORDS = 2
+
+        /** Two weeks: up to here every memory of the period counts, not only those that match the question. */
+        const val SHORT_PERIOD_DAYS = 14L
+        const val PERIOD_RECORDS = 200
+
+        /** Enough meaning scores to order a whole period by relevance. */
+        const val PERIOD_VECTOR_HITS = 500
+
+        /** As strong as a match on words and meaning together, since the question names the period outright. */
+        const val PERIOD_FUSION_WEIGHT = 2.0
     }
 }

@@ -53,12 +53,13 @@ object GroundedPromptBuilder {
     const val MAX_DATES_PER_RECORD = 3
 
     /**
-     * Dates to tell the model about [rec]: the date the user set as its event (ADR 0023) first, then the other dates
-     * its text names.
+     * Dates to tell the model about [rec]: its event as Calendar shows it (ADR 0023) first, then the other dates its
+     * text names. [EventResolver] also reads "morgen", "zaterdag" and dates without a year, against the day the note
+     * was saved, which a small model gets wrong.
      */
-    fun datesFor(rec: MemoryRecord): List<EventDate> {
-        val set = rec.raw.userEvent?.start ?: return rec.derived.eventDates
-        return listOf(set) + rec.derived.eventDates.filter { it.date != set.date }
+    fun datesFor(rec: MemoryRecord, today: LocalDate): List<EventDate> {
+        val event = EventResolver.resolve(rec, today)?.start ?: return rec.derived.eventDates
+        return listOf(event) + rec.derived.eventDates.filter { it.date != event.date }
     }
 
     /**
@@ -175,6 +176,8 @@ object GroundedPromptBuilder {
         now: LocalTime? = null,
         /** Code of the record whose image is attached to this multimodal request (e.g. `MEM·014`), or null. */
         attachedImageCode: String? = null,
+        /** What long records are excerpted around: for a follow-up, its words plus those of the question it continues. */
+        passageQuery: String = question,
         charBudget: Int = PROMPT_CHAR_BUDGET - systemPrompt().length
     ): String {
         val head = buildString {
@@ -205,7 +208,7 @@ object GroundedPromptBuilder {
         var rawCap = MAX_RAW_CHARS_PER_RECORD
         var ocrCap = MAX_OCR_CHARS_PER_RECORD
         var kept = candidates
-        var archive = renderArchive(kept, question, rawCap, ocrCap)
+        var archive = renderArchive(kept, today, passageQuery, rawCap, ocrCap)
         while (archive.length > recordBudget && kept.size > 1) {
             if (rawCap > MIN_EXCERPT_CHARS || ocrCap > MIN_EXCERPT_CHARS) {
                 rawCap = maxOf(MIN_EXCERPT_CHARS, rawCap * 3 / 4)
@@ -213,26 +216,26 @@ object GroundedPromptBuilder {
             } else {
                 kept = kept.dropLast(1)
             }
-            archive = renderArchive(kept, question, rawCap, ocrCap)
+            archive = renderArchive(kept, today, passageQuery, rawCap, ocrCap)
         }
         return head + archive + tail
     }
 
-    private fun renderArchive(records: List<MemoryRecord>, question: String, rawCap: Int, ocrCap: Int): String =
-        buildString { records.forEach { appendRecord(it, question, rawCap, ocrCap) } }
+    private fun renderArchive(records: List<MemoryRecord>, today: LocalDate, query: String, rawCap: Int, ocrCap: Int): String =
+        buildString { records.forEach { appendRecord(it, today, query, rawCap, ocrCap) } }
 
-    private fun StringBuilder.appendRecord(rec: MemoryRecord, question: String, rawCap: Int, ocrCap: Int) {
+    private fun StringBuilder.appendRecord(rec: MemoryRecord, today: LocalDate, query: String, rawCap: Int, ocrCap: Int) {
         append("[${rec.raw.code}] (${rec.raw.capturedDate} ${rec.raw.capturedTime}")
         PlaceLabels.display(rec)?.let { append(" · $it") }
         appendLine(" · ${rec.space.name}):")
         val rawExcerpt = PassageExtractor.extract(
             text = rec.raw.text,
-            query = question,
+            query = query,
             maxChars = rawCap,
             flattenNewlines = false
         )
         appendLine("Raw: $rawExcerpt")
-        datesFor(rec).take(MAX_DATES_PER_RECORD).takeIf { it.isNotEmpty() }?.let { dates ->
+        datesFor(rec, today).take(MAX_DATES_PER_RECORD).takeIf { it.isNotEmpty() }?.let { dates ->
             appendLine("$DATES_LABEL ${dates.joinToString(", ") { describeDate(it) }}")
         }
         rec.raw.mediaName?.let { appendLine("File: $it") }
@@ -240,7 +243,7 @@ object GroundedPromptBuilder {
         ocr?.let {
             val ocrExcerpt = PassageExtractor.extract(
                 text = it,
-                query = question,
+                query = query,
                 maxChars = ocrCap,
                 flattenNewlines = true
             )
