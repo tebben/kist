@@ -5,6 +5,7 @@ import io.github.tebben.kist.core.engine.ConversationTurn
 import io.github.tebben.kist.core.engine.EmbeddingDocument
 import io.github.tebben.kist.core.engine.GroundedPromptBuilder
 import io.github.tebben.kist.core.engine.HybridRecallPipeline
+import io.github.tebben.kist.core.engine.LinkSuggester
 import io.github.tebben.kist.core.engine.LlmEngine
 import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
 import io.github.tebben.kist.core.engine.MemorySearchSource
@@ -220,6 +221,21 @@ class AskEvalSetTest {
             assertEquals(question, without, keys)
             assertFalse(prompt.contains(GroundedPromptBuilder.LINKED_LABEL))
         }
+    }
+
+    @Test
+    fun `suggested links report counts right, wrong and missed pairs`() = runBlocking {
+        val records = buildRecords()
+        val keyById = records.associate { it.raw.id to EvalVault.memories[(it.raw.id - 1).toInt()].key }
+        assertTrue(EvalVault.related.flatten().toSet().all { it in keyById.values })
+        val suggester = LinkSuggester(records, EvalVault.TODAY)
+        // Every pair equally close: what the second sign alone lets through.
+        val report = EvalLinks.report(suggester, keyById) { id -> keyById.keys.filter { it != id }.associateWith { 0.8 } }
+        File("build/reports/ask-eval").mkdirs()
+        File("build/reports/ask-eval/links.md").writeText(report)
+        assertTrue(report, report.contains("| 0.70 |") && report.contains("Missed:"))
+        // Without meaning scores only codes count, and no two memories of the eval vault share one.
+        assertTrue(EvalLinks.report(suggester, keyById) { emptyMap() }.contains("| 0.70 | 0 | 0 | - |"))
     }
 
     @Test

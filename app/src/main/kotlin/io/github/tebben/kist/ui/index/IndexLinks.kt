@@ -3,6 +3,7 @@ package io.github.tebben.kist.ui.index
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,7 +30,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.tebben.kist.core.engine.LinkReason
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.VaultSearchResult
 import kotlinx.coroutines.delay
@@ -38,6 +43,8 @@ import java.io.File
 /** The memories linked to the open one (ADR 0028) and everything its page can do with them. */
 internal class MemoryLinks(
     val linked: List<MemoryRecord>,
+    /** Memories that may belong here too, with the reason; nothing is linked until the user says so. */
+    val suggested: List<Pair<MemoryRecord, LinkReason>>,
     val mediaFile: (MemoryRecord) -> File?,
     /** The vault's own search; a blank query lists the newest memories. */
     val search: suspend (String) -> VaultSearchResult,
@@ -45,7 +52,9 @@ internal class MemoryLinks(
     /** A code typed in the note, such as `MEM·014`. */
     val onOpenCode: (Long) -> Unit,
     val onLink: (Set<Long>) -> Unit,
-    val onUnlink: (Long) -> Unit
+    val onUnlink: (Long) -> Unit,
+    /** The user says a suggestion does not belong here; it never comes back. */
+    val onDismiss: (Long) -> Unit
 )
 
 /**
@@ -79,9 +88,50 @@ internal fun LinkedSection(links: MemoryLinks, onAdd: () -> Unit) {
             }
         }
     }
-    Column(Modifier.padding(horizontal = 16.dp).padding(top = if (links.linked.isEmpty()) 14.dp else 0.dp)) {
+    if (links.suggested.isNotEmpty()) SuggestedLinks(links)
+    Column(Modifier.padding(horizontal = 16.dp).padding(top = if (links.linked.isEmpty() && links.suggested.isEmpty()) 14.dp else 0.dp)) {
         NavRow("Link a memory", null, onAdd)
     }
+}
+
+/** What may belong with this memory and why. Lighter than the linked rows: these are questions, not facts. */
+@Composable
+private fun SuggestedLinks(links: MemoryLinks) {
+    val c = LocalIndexColors.current
+    SectionLabel(if (links.suggested.size == 1) "Belongs with this?" else "Belong with this?", topPadding = 24)
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        links.suggested.forEachIndexed { index, (record, reason) ->
+            if (index > 0) IxRule(thick = 1.dp, color = c.hair)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable { links.onOpen(record) }.padding(vertical = 10.dp).padding(end = 4.dp)) {
+                    Text(
+                        entryText(record).title,
+                        style = Ix.title.copy(fontWeight = FontWeight(500), fontSize = 15.5.sp),
+                        color = c.ink2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    IxLabel(reasonText(reason), modifier = Modifier.padding(top = 3.dp))
+                }
+                IxKey("Link", { links.onLink(setOf(record.raw.id)) }, icon = IxGlyph.LINK, height = 42.dp)
+                IxKey(
+                    null,
+                    { links.onDismiss(record.raw.id) },
+                    Modifier.width(42.dp),
+                    icon = IxGlyph.CLOSE,
+                    height = 42.dp,
+                    description = "${record.raw.code} does not belong with this"
+                )
+            }
+        }
+    }
+}
+
+private fun reasonText(reason: LinkReason): String = when (reason) {
+    is LinkReason.SharedCode -> "Same code · ${reason.code}"
+    is LinkReason.SameEvent -> "Same date · ${IxDates.full(reason.date)}"
+    LinkReason.SameDayAndPlace -> "Same day and place"
+    is LinkReason.SharedName -> "Both mention ${reason.name}"
 }
 
 /**

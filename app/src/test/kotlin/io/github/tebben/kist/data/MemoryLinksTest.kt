@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.core.data.KistDatabaseHelper
+import io.github.tebben.kist.core.engine.LinkReason
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -38,6 +39,28 @@ class MemoryLinksTest {
         assertEquals(setOf(a, c), linked(b))
         assertEquals(setOf(b), linked(c))
         assertEquals(mapOf(a to listOf(b), b to listOf(a, c), c to listOf(b)), repo.allLinks().mapValues { it.value.sorted() })
+    }
+
+    @Test
+    fun `suggestions stop once a pair is linked, dismissed or unlinked`() = runBlocking {
+        val order = capture("Dishwasher order SX74HY21CE")
+        val (warranty, manual) = listOf(capture("Warranty for sx74hy21ce"), capture("Manual SX-74HY21CE"))
+        fun suggested(id: Long) = runBlocking { repo.suggestLinks(id).map { it.first.raw.id }.toSet() }
+        assertEquals(setOf(warranty, manual), suggested(order))
+        assertEquals(LinkReason.SharedCode("SX74HY21CE"), repo.suggestLinks(order).first().second)
+
+        repo.dismissLinkSuggestion(manual, order)
+        assertEquals(setOf(warranty), suggested(order))
+        assertEquals(setOf(warranty), suggested(manual))
+        repo.linkMemories(order, setOf(warranty))
+        repo.dismissLinkSuggestion(order, warranty)
+        assertEquals("a dismissal never undoes a link", setOf(warranty), linked(order))
+        assertEquals(emptySet<Long>(), suggested(order))
+        repo.unlinkMemories(order, warranty)
+        assertEquals(emptySet<Long>(), suggested(order))
+        // The user can still link a dismissed pair by hand.
+        repo.linkMemories(order, setOf(manual))
+        assertEquals(setOf(manual), linked(order))
     }
 
     @Test
