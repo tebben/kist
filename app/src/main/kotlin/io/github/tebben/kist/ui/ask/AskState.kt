@@ -10,9 +10,15 @@ import io.github.tebben.kist.core.engine.HybridRecallPipeline
 import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.Space
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Asking in Find: the one active conversation (kept in [store] so it survives leaving the app and process death, and
@@ -25,7 +31,9 @@ internal class AskState(
     private val recallPipeline: HybridRecallPipeline,
     private val scope: CoroutineScope,
     /** Called after an answer was saved as a memory. */
-    private val onSaved: suspend () -> Unit
+    private val onSaved: suspend () -> Unit,
+    /** Where search and prompt building run, off the main thread so the page keeps moving. */
+    private val workDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
     var session by mutableStateOf(store.load().freshIfIdle(KistClock.millis()))
         private set
@@ -72,25 +80,36 @@ internal class AskState(
         isQuerying = true
         pendingAsk = PendingAsk.start(trimmed)
         val history = session.answers.map { it.toTurn() }
+        val spaceId = scopeSpace?.id
         val requestId = ++activeRequestId
         activeJob = scope.launch {
             try {
-                val res = recallPipeline.ask(
-                    question = trimmed,
-                    today = KistClock.today(),
-                    now = KistClock.time(),
-                    spaceId = scopeSpace?.id,
-                    history = history,
-                    onProgress = { stage ->
-                        if (activeRequestId == requestId) pendingAsk = pendingAsk?.advance(stage)
-                    },
-                    onPartialAnswer = { text ->
-                        if (activeRequestId == requestId) pendingAsk = pendingAsk?.copy(partialAnswer = text)
+                // The pipeline reports from its own threads, many times a second while it writes. Its latest state
+                // waits here and the page takes it at an even pace, on the main thread.
+                val live = MutableStateFlow(pendingAsk ?: PendingAsk.start(trimmed))
+                val painter = launch {
+                    live.collect { latest ->
+                        if (activeRequestId == requestId) pendingAsk = latest
+                        delay(PAINT_GAP_MS)
                     }
-                )
+                }
+                val res = try {
+                    withContext(workDispatcher) {
+                        recallPipeline.ask(
+                            question = trimmed,
+                            today = KistClock.today(),
+                            now = KistClock.time(),
+                            spaceId = spaceId,
+                            history = history,
+                            onProgress = { stage -> live.update { it.advance(stage) } },
+                            onPartialAnswer = { text -> live.update { it.copy(partialAnswer = text) } }
+                        )
+                    }
+                } finally {
+                    painter.cancel()
+                }
                 if (activeRequestId == requestId) {
-                    val answered = pendingAsk?.complete(res) ?: AnsweredAsk(res)
-                    update(AskSession(session.answers + answered, KistClock.millis()))
+                    update(AskSession(session.answers + live.value.complete(res), KistClock.millis()))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -142,5 +161,10 @@ internal class AskState(
                 onSaved()
             }
         }
+    }
+
+    private companion object {
+        /** At most this often a new piece of the answer is laid out; each one costs a full text layout. */
+        const val PAINT_GAP_MS = 100L
     }
 }
