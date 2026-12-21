@@ -3,20 +3,12 @@ package io.github.tebben.kist.core.engine
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.PlaceLabels
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.YearMonth
-import java.time.temporal.TemporalAdjusters
-
-/** Inclusive date range a spending question is about. */
-data class SpendingPeriod(val start: LocalDate, val endInclusive: LocalDate, val label: String) {
-    operator fun contains(date: LocalDate): Boolean = !date.isBefore(start) && !date.isAfter(endInclusive)
-}
 
 /** A question that asks for money spent, with its optional period. */
 data class SpendingQuestion(
     val text: String,
-    val period: SpendingPeriod?,
+    val period: DateWindow?,
     val asksTotal: Boolean,
     /** False for a bare "how much did I …", which is only about money when it names a store Kist has receipts of. */
     val namesMoney: Boolean = true
@@ -69,59 +61,11 @@ object SpendingAnalyzer {
     )
     private val totalWords = Regex("""(?i)\b(?:in\s+totaal|totaal|total|altogether|samen|insgesamt|gesamt)\b""")
 
-    private val monthNames = mapOf(
-        "januari" to 1, "january" to 1, "januar" to 1,
-        "februari" to 2, "february" to 2, "februar" to 2,
-        "maart" to 3, "march" to 3, "märz" to 3, "maerz" to 3,
-        "april" to 4,
-        "mei" to 5, "mai" to 5,
-        "juni" to 6, "june" to 6,
-        "juli" to 7, "july" to 7,
-        "augustus" to 8, "august" to 8,
-        "september" to 9,
-        "oktober" to 10, "october" to 10,
-        "november" to 11,
-        "december" to 12, "dezember" to 12
-    )
-    private val monthPattern = Regex("""(?i)\b(${monthNames.keys.joinToString("|")}|in\s+may|may(?=\s+\d{4}))\b(?:\s+(\d{4}))?""")
-    private val yearPattern = Regex("""\b(20\d{2})\b""")
-
     /** `null` when [question] is not about money spent. */
     fun parse(question: String, today: LocalDate): SpendingQuestion? {
         val namesMoney = moneyWords.containsMatchIn(question)
         if (!namesMoney && !bareAmount.containsMatchIn(question)) return null
-        return SpendingQuestion(question, parsePeriod(question.lowercase(), today), totalWords.containsMatchIn(question), namesMoney)
-    }
-
-    fun parsePeriod(q: String, today: LocalDate): SpendingPeriod? {
-        fun month(ym: YearMonth) = SpendingPeriod(ym.atDay(1), ym.atEndOfMonth(), ym.toString())
-        fun year(y: Int) = SpendingPeriod(LocalDate.of(y, 1, 1), LocalDate.of(y, 12, 31), y.toString())
-        val thisMonth = YearMonth.from(today)
-        when {
-            Regex("""\b(?:vorige|afgelopen)\s+maand\b|\blast\s+month\b|\bletzten\s+monat\b""").containsMatchIn(q) ->
-                return month(thisMonth.minusMonths(1))
-            Regex("""\bdeze\s+maand\b|\bthis\s+month\b|\bdiesen\s+monat\b""").containsMatchIn(q) -> return month(thisMonth)
-            Regex("""\b(?:vorige|afgelopen)\s+week\b|\blast\s+week\b|\bletzte\s+woche\b""").containsMatchIn(q) -> {
-                val start = today.minusWeeks(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                return SpendingPeriod(start, start.plusDays(6), "$start–${start.plusDays(6)}")
-            }
-            Regex("""\bdeze\s+week\b|\bthis\s+week\b|\bdiese\s+woche\b""").containsMatchIn(q) -> {
-                val start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                return SpendingPeriod(start, today, "$start–$today")
-            }
-            Regex("""\bvorig\s+jaar\b|\blast\s+year\b|\bletztes\s+jahr\b""").containsMatchIn(q) -> return year(today.year - 1)
-            Regex("""\bdit\s+jaar\b|\bthis\s+year\b|\bdieses\s+jahr\b""").containsMatchIn(q) -> return year(today.year)
-        }
-        monthPattern.find(q)?.let { m ->
-            val name = m.groupValues[1].removePrefix("in").trim()
-            val monthValue = monthNames[name] ?: if (name == "may") 5 else return@let
-            val explicitYear = m.groupValues[2].toIntOrNull()
-            // Without a year, the latest such month that is not in the future.
-            val yearValue = explicitYear ?: if (monthValue > today.monthValue) today.year - 1 else today.year
-            return month(YearMonth.of(yearValue, monthValue))
-        }
-        yearPattern.find(q)?.let { return year(it.groupValues[1].toInt()) }
-        return null
+        return SpendingQuestion(question, PeriodParser.parseNamed(question, today), totalWords.containsMatchIn(question), namesMoney)
     }
 
     /** Receipt amount, store, and date of [record]; `null` when it is not a receipt or has no total. */
@@ -189,10 +133,11 @@ object SpendingAnalyzer {
     private val determiners = setOf("de", "het", "een", "the", "a", "an", "mijn", "my", "onze", "ons", "our", "al", "alle", "all", "der", "die", "das")
 
     /** Words that end a qualifier: time, people, auxiliaries and the money words themselves. */
-    private val qualifierEnds = monthNames.keys + setOf(
+    private val qualifierEnds = PeriodParser.monthNames.keys + ReceiptFactExtractor.monthMap.keys + EventResolver.weekdayNames + setOf(
         "maand", "maanden", "month", "months", "week", "weken", "weeks", "weekend", "jaar", "jaren", "year", "years", "dag", "dagen",
-        "day", "days", "vandaag", "today", "gisteren", "yesterday", "vorige", "vorig", "afgelopen", "deze", "dit", "last", "this",
-        "past", "may", "totaal", "total", "samen", "altogether", "heb", "hebben", "heeft", "have", "has", "did", "do", "was", "were",
+        "day", "days", "vandaag", "today", "vanavond", "tonight", "gisteren", "gisteravond", "eergisteren", "yesterday", "ago", "geleden",
+        "since", "sinds", "vanaf", "before", "until", "next", "volgende", "komende", "laatste", "vorige", "vorig", "afgelopen",
+        "deze", "dit", "last", "this", "past", "may", "totaal", "total", "samen", "altogether", "heb", "hebben", "heeft", "have", "has", "did", "do", "was", "were",
         "is", "zijn", "waren", "ik", "je", "jij", "we", "wij", "i", "you", "me", "mij", "us", "elkaar", "gekocht", "bought", "en", "and",
         "of", "or", "so", "tot", "nu", "now", "far", "toe"
     )
@@ -211,16 +156,31 @@ object SpendingAnalyzer {
             if (cue !in storeCues && cue !in topicCues) continue
             val named = words.drop(index + 1)
                 .dropWhile { it.lowercase() in determiners }
-                .takeWhile { w ->
-                    val lower = w.lowercase()
-                    lower !in storeCues && lower !in topicCues && lower !in qualifierEnds &&
-                        !lower.all(Char::isDigit) && !moneyWords.matches(lower)
-                }
+                .takeWhile { !endsQualifier(it) }
                 .take(MAX_QUALIFIER_WORDS)
             if (named.isNotEmpty()) found += Qualifier(named, isStore = cue in storeCues)
         }
         found
     }.toList()
+
+    /** Where [text] names a store or person after "bij" or "at": the character range of the name, `null` when it does not. */
+    internal fun storeNameIn(text: String): IntRange? {
+        val words = wordPattern.findAll(text).toList()
+        val cue = words.indexOfFirst { it.value.lowercase() in storeCues }
+        if (cue < 0) return null
+        val clauseEnd = text.indexOfAny(charArrayOf(',', ';', '.', '?', '!'), words[cue].range.last).let { if (it < 0) text.length else it }
+        val named = words.drop(cue + 1)
+            .takeWhile { it.range.first < clauseEnd }
+            .dropWhile { it.value.lowercase() in determiners }
+            .takeWhile { !endsQualifier(it.value) }
+            .take(MAX_QUALIFIER_WORDS)
+        return if (named.isEmpty()) null else named.first().range.first..named.last().range.last
+    }
+
+    private fun endsQualifier(word: String): Boolean {
+        val lower = word.lowercase()
+        return lower in storeCues || lower in topicCues || lower in qualifierEnds || lower.all(Char::isDigit) || moneyWords.matches(lower)
+    }
 
     private fun mentionsAny(receipt: ReceiptSpend, terms: List<String>): Boolean {
         val record = receipt.record

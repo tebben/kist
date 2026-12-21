@@ -43,7 +43,7 @@ weekend" and "deze maand" mean the same thing on every run.
 
 ## The questions
 
-66 questions, 36 Dutch and 30 English: receipts, exact spending sums, tickets, appointments, notes, photo captions,
+70 questions, 39 Dutch and 31 English: receipts, exact spending sums, tickets, appointments, notes, photo captions,
 relative dates, names (Marieke, Völker asked as "Volker", pastéis asked as "pasteis"), places (`in`, `bij`, `near`,
 `in de buurt van`, a PDF about Den Haag without GPS, the "bij de Lidl" shop trap), three follow-ups, and three
 questions the vault cannot answer, plus the passage, agenda and date questions added with PR 89. The

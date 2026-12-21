@@ -180,6 +180,39 @@ class TemporalQueryRouterTest {
     }
 
     @Test
+    fun `days named by date or weekday reach the agenda and capture routes`() = runBlocking {
+        val christmas = TemporalQueryRouter.resolve("Welke afspraken heb ik op 25 december?", today, null, source)!!
+        assertEquals(listOf(christmasDinner.raw.id), christmas.records.map { it.raw.id })
+        assertTrue(christmas.isWholeQuestion)
+        val tuesday = TemporalQueryRouter.resolve("Which appointments do I have on Tuesday?", today, null, source)!!
+        assertEquals(listOf(nsTrain.raw.id), tuesday.records.map { it.raw.id })
+        val saved = TemporalQueryRouter.resolve("Wat heb ik op 10 december opgeslagen?", today, null, source)!!
+        assertEquals(listOf(lastWeekNote.raw.id), saved.records.map { it.raw.id })
+    }
+
+    @Test
+    fun `the prompt names the same date as Calendar for a relative day in a note`() {
+        val note = record(20, MemoryKind.FACT, "Tandarts morgen 10:00", capturedDate = "2026-12-14")
+        assertEquals("2026-12-15 10:00", GroundedPromptBuilder.datesFor(note, today).single().label)
+        val prompt = GroundedPromptBuilder.buildPrompt("When was the dentist?", today, listOf(note))
+        assertTrue(prompt.contains("Dates named: 2026-12-15 10:00 (Tuesday)"))
+    }
+
+    @Test
+    fun `long records are excerpted around what a follow-up refers to`() {
+        val filler = "Algemene voorwaarden en overige bepalingen van de leverancier. "
+        val manual = record(
+            21, MemoryKind.FILE, "", capturedDate = "2026-12-01",
+            ocrText = filler.repeat(60) + "\n\nVaatwasser onderhoud: het filter kost 24,95 per stuk.\n\n" + filler.repeat(60)
+        )
+        val prompt = GroundedPromptBuilder.buildPrompt(
+            "En hoeveel kost die?", today, listOf(manual), passageQuery = "En hoeveel kost die? Welk filter hoort bij de vaatwasser?"
+        )
+        assertTrue(prompt.contains("24,95"))
+        assertTrue(prompt.trimEnd().endsWith("Question: En hoeveel kost die?"))
+    }
+
+    @Test
     fun `a topic no event is about leaves the places to search`() = runBlocking {
         val missed = TemporalQueryRouter.resolve("Wat staat er gepland voor de badkamer?", today, null, source)!!
         assertTrue(missed.records.isEmpty())

@@ -269,6 +269,16 @@ object AskEvalSet {
             "What did I do in Amsterdam last weekend?",
             listOf("amsterdam_market"), listOf(has("kerstmarkt", "christmas market"))
         ),
+        AskEvalCase(
+            "en-on-5-december", "en", EvalCategory.RELATIVE_DATE,
+            "What did I do on 5 December?",
+            listOf("ah_dec05", "stamppot_recipe"), listOf(has("Albert Heijn", "AH", "stamppot"))
+        ),
+        AskEvalCase(
+            "nl-last-saturday", "nl", EvalCategory.RELATIVE_DATE,
+            "Wat heb ik afgelopen zaterdag gedaan?",
+            listOf("amsterdam_market", "shell_rijswijk"), listOf(has("kerstmarkt", "getankt", "Shell"))
+        ),
 
         // ── Places (for the nearby ranking change) ───────────────────────────────
         AskEvalCase(
@@ -330,6 +340,18 @@ object AskEvalSet {
             "Op welk nummer woont hij?",
             listOf("ladder_neighbour"), listOf(has("9"), not("14")),
             history = listOf("Wie heeft mijn ladder?")
+        ),
+        AskEvalCase(
+            "nl-ah-december-followup", "nl", EvalCategory.FOLLOW_UP,
+            "En in december?",
+            listOf("ah_dec05", "ah_dec16"), listOf(has("46,07", "46.07"), not("31,10", "77,17", "77.17")),
+            history = listOf("Hoeveel heb ik in november bij Albert Heijn uitgegeven?")
+        ),
+        AskEvalCase(
+            "nl-next-week-followup", "nl", EvalCategory.FOLLOW_UP,
+            "En volgende week?",
+            listOf("ns_ticket", "christmas_dinner"), listOf(has("trein", "Amsterdam", "NS"), has("kerstdiner", "kerst", "Lotte")),
+            history = listOf("Wat staat er deze week op de planning?")
         ),
 
         // ── Answer style: every moment of a note, in order, addressed to the user ──

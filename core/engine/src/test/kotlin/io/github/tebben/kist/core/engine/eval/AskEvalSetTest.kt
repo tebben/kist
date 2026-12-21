@@ -1,14 +1,18 @@
 package io.github.tebben.kist.core.engine.eval
 
+import io.github.tebben.kist.core.engine.AskConversation
+import io.github.tebben.kist.core.engine.ConversationTurn
 import io.github.tebben.kist.core.engine.EmbeddingDocument
-import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
 import io.github.tebben.kist.core.engine.HybridRecallPipeline
+import io.github.tebben.kist.core.engine.LlmEngine
+import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
 import io.github.tebben.kist.core.engine.MemorySearchSource
 import io.github.tebben.kist.core.engine.OfflinePlaceIndex
 import io.github.tebben.kist.core.engine.ReceiptFactExtractor
 import io.github.tebben.kist.core.engine.StubLlmEngine
 import io.github.tebben.kist.core.model.DerivedEnrichment
 import io.github.tebben.kist.core.model.EnrichmentStatus
+import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.HybridRanker
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryLocation
@@ -19,15 +23,14 @@ import io.github.tebben.kist.core.model.QueryTokenizer
 import io.github.tebben.kist.core.model.RankedHit
 import io.github.tebben.kist.core.model.RawMemory
 import io.github.tebben.kist.core.model.Space
-import io.github.tebben.kist.core.model.GeoMath
+import java.io.File
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
-import java.io.File
-import java.time.LocalDate
 
 /**
  * Keeps the Ask eval set consistent and runs it end to end with the JVM stand-in models, so the runner, scoring and
@@ -139,6 +142,60 @@ class AskEvalSetTest {
         File("build/reports/ask-eval").mkdirs()
         File("build/reports/ask-eval/jvm-stub.md").writeText(report)
         File("build/reports/ask-eval/jvm-stub.tsv").writeText(tsv)
+    }
+
+    /** What one question puts in front of the model: the memory keys and the whole prompt. */
+    private fun ask(question: String, vararg earlier: ConversationTurn): Pair<List<String>, String> = runBlocking {
+        val records = buildRecords()
+        val embedder = LocalHeuristicEmbeddingEngine()
+        val vectors = records.associate { it.raw.id to embedder.embedDocument(vectorInput(it)) }
+        var seen = ""
+        val llm = object : LlmEngine by StubLlmEngine() {
+            override suspend fun generateInteractive(
+                prompt: String, maxTokens: Int, imagePaths: List<String>, systemPrompt: String?, onPartial: (String) -> Unit
+            ): String {
+                seen = prompt
+                return "ok"
+            }
+        }
+        var keys = emptyList<String>()
+        HybridRecallPipeline(InMemorySource(records, vectors), embedder, llm).ask(
+            question, EvalVault.TODAY, history = earlier.toList(),
+            onCandidates = { found -> keys = found.map { EvalVault.memories[(it.raw.id - 1).toInt()].key } }
+        )
+        keys to seen
+    }
+
+    @Test
+    fun `a day in the question brings up the memories of that day`() {
+        assertTrue(ask("What did I do on 5 December?").first.containsAll(listOf("ah_dec05", "stamppot_recipe")))
+        assertTrue(ask("Wat heb ik afgelopen zaterdag gedaan?").first.containsAll(listOf("amsterdam_market", "shell_rijswijk")))
+        assertTrue("amsterdam_market" in ask("What did I do in Amsterdam last weekend?").first)
+        // The wrong day: that day's memories get in, and so does the one the question is really about.
+        val wrongDay = ask("Wat was de wifi code voor gasten, van 5 december?").first
+        assertTrue(wrongDay.toString(), "wifi_guest" in wrongDay && "ah_dec05" in wrongDay)
+        assertTrue(ask("Wat heb ik afgelopen zaterdag gedaan?").second.contains("The period the question names: 2026-12-12 (Saturday, 6 days ago)"))
+    }
+
+    @Test
+    fun `follow-ups reach the spending and agenda helpers`() {
+        val november = ConversationTurn("Hoeveel heb ik in november bij Albert Heijn uitgegeven?", "€ 31,10 [MEM·001]", listOf(1L))
+        val (keys, prompt) = ask("En in december?", november)
+        assertEquals(setOf("ah_dec05", "ah_dec16"), keys.take(2).toSet())
+        assertTrue(prompt, prompt.contains("46,07") && prompt.contains("in 2026-12"))
+
+        val week = ConversationTurn("Wat staat er deze week op de planning?", "De kerstborrel.")
+        val next = ask("En volgende week?", week)
+        assertTrue(next.first.toString(), next.first.containsAll(listOf("ns_ticket", "christmas_dinner")))
+        assertTrue(next.second.contains("Scheduled events (computed by Kist for 2026-12-21–2026-12-27"))
+    }
+
+    @Test
+    fun `complete questions are never read as follow-ups`() {
+        val earlier = listOf(ConversationTurn("Wat is de code van de fietsenstalling?", "4711"))
+        val flagged = AskEvalSet.cases.filter { it.history.isEmpty() && AskConversation.isFollowUp(it.question, earlier) }.map { it.question }
+        assertEquals(emptyList<String>(), flagged)
+        AskEvalSet.cases.filter { it.history.isNotEmpty() }.forEach { assertTrue(it.question, AskConversation.isFollowUp(it.question, earlier)) }
     }
 
     // region Stand-in vault
