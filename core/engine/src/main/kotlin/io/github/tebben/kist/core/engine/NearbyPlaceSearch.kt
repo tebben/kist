@@ -111,6 +111,13 @@ object NearbyPlaceSearch {
         "new york" to "new york city"
     )
 
+    /** True when [a] and [b] are the Dutch and English (or local) names of one place, e.g. `Berlijn` and `Berlin`. */
+    fun isSamePlace(a: String, b: String): Boolean {
+        val first = normalize(a)
+        val second = normalize(b)
+        return (ALIASES[first] ?: first) == (ALIASES[second] ?: second)
+    }
+
     private val WORD = Regex("""[\p{L}\p{N}'’.\-]+""")
 
     fun match(

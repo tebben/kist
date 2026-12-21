@@ -41,7 +41,14 @@ sealed interface TemporalIntent {
 data class TemporalResult(
     val intent: TemporalIntent,
     val records: List<MemoryRecord>,
-    val hints: List<String>
+    val hints: List<String>,
+    /**
+     * True when the question asks for exactly these records and nothing else ("Welke afspraken heb ik volgende
+     * week?"). When it also names a topic, the best search hits keep their places in the prompt next to them.
+     */
+    val isWholeQuestion: Boolean = true,
+    /** Every memory a hint line names, so an answer built on the hints can cite it. */
+    val hinted: List<MemoryRecord> = records
 )
 
 /**
@@ -104,7 +111,8 @@ object TemporalQueryRouter {
     private val upcomingCues = Regex(
         """(?i)\b(?:coming\s+up|upcoming|binnenkort|aankomende?|op\s+de\s+planning|op\s+het\s+programma|""" +
             """on\s+(?:my|the)\s+schedule|planned|gepland|scheduled|""" +
-            """what'?s\s+(?:happening|on|next)|""" +
+            """what'?s\s+(?:happening|next)|""" +
+            """what'?s\s+on\s+(?:today|tomorrow|tonight|this|next|(?:my|the|our)\s+(?:agenda|calendar|schedule|planning))|""" +
             """wat\s+(?:staat\s+er|heb\s+ik|is\s+er)\s+(?:op\s+de\s+planning|gepland|binnenkort|vandaag|morgen|deze\s+week|volgende\s+week|dit\s+weekend|volgend\s+weekend)|""" +
             """what\s+do\s+i\s+have\s+(?:planned|scheduled|coming\s+up|today|tomorrow|this\s+weekend|this\s+week|next\s+week))\b"""
     )
@@ -140,7 +148,7 @@ object TemporalQueryRouter {
         "staat", "heb", "hebben", "deze", "dit", "morgen", "morgenavond", "morgenmiddag", "morgenochtend",
         "overmorgen", "vandaag", "today", "tomorrow", "week", "weekend", "month", "maand",
         "year", "jaar", "do", "have", "er", "op", "het", "programma", "welke", "wat", "wanneer",
-        "is", "my", "mijn", "de", "in", "on", "for", "voor", "this", "that", "there", "are", "whats",
+        "is", "my", "mijn", "de", "in", "on", "for", "allemaal", "nog", "all", "any", "anything", "got", "ik", "we", "me", "voor", "this", "that", "there", "are", "whats",
         "what's"
     ) + monthNames.keys
 
@@ -358,12 +366,10 @@ object TemporalQueryRouter {
                 .thenBy { it.record.raw.id }
         )
 
-        val selected = if (intent.topicTerms.isNotEmpty()) {
-            val matching = inWindow.filter { matchesTopicTerms(it, intent.topicTerms) }
-            if (matching.isNotEmpty()) matching else inWindow
-        } else {
-            inWindow
-        }
+        val matching = inWindow.filter { intent.topicTerms.isNotEmpty() && matchesTopicTerms(it, intent.topicTerms) }
+        // A topic no event is about: the events stay available as hints, but search answers the question.
+        val topicMissed = intent.topicTerms.isNotEmpty() && matching.isEmpty()
+        val selected = if (matching.isNotEmpty()) matching else inWindow
 
         val scopeLabel = window?.label ?: "upcoming"
         val hintLimit = if (intent.nextOnly) MAX_NEXT_HINT_ITEMS else MAX_HINT_ITEMS
@@ -388,7 +394,13 @@ object TemporalQueryRouter {
                 }
             }
         }
-        return TemporalResult(intent, selected.map { it.record }.take(maxRecords), hints)
+        return TemporalResult(
+            intent = intent,
+            records = if (topicMissed) emptyList() else selected.map { it.record }.take(maxRecords),
+            hints = hints,
+            isWholeQuestion = intent.topicTerms.isEmpty(),
+            hinted = selected.take(hintLimit).map { it.record }
+        )
     }
 
     private suspend fun resolveCaptureWindow(
@@ -431,7 +443,7 @@ object TemporalQueryRouter {
                 }
             }
         }
-        return TemporalResult(intent, filtered.take(maxRecords), hints)
+        return TemporalResult(intent, filtered.take(maxRecords), hints, hinted = filtered.take(MAX_HINT_ITEMS))
     }
 
     private fun matchesTopicTerms(row: DatedMemory, topicTerms: List<String>): Boolean {

@@ -108,7 +108,11 @@ class HybridRecallPipeline(
         // Spending answers lead with a few of the summed receipts; temporal answers lead with matching events/window rows.
         val spendRecords = spending?.receipts.orEmpty().map { it.record }
         val temporalRecords = temporal?.records.orEmpty()
-        val candidates = (spendRecords.take(SPENDING_PROMPT_RECORDS) + temporalRecords + retrieved)
+        val lead = spendRecords.take(SPENDING_PROMPT_RECORDS) + temporalRecords
+        // Agenda and spending records join the search hits; only a question that is nothing but an agenda or a
+        // "what did I save" question may fill every place.
+        val leadPlaces = if (temporal?.isWholeQuestion == true) topK else (topK - RESERVED_SEARCH_RECORDS).coerceAtLeast(1)
+        val candidates = (lead.take(leadPlaces) + retrieved + lead)
             .distinctBy { it.raw.id }
             .take(topK)
         onCandidates(candidates)
@@ -159,9 +163,9 @@ class HybridRecallPipeline(
                 imagePaths = listOfNotNull(visualAttachment?.imagePath),
                 systemPrompt = GroundedPromptBuilder.systemPrompt()
             ) { partial ->
-                onPartialAnswer(LlmEnrichmentParser.cleanModelText(partial))
+                onPartialAnswer(CitationParser.normalize(LlmEnrichmentParser.cleanModelText(partial)))
             }
-            val cleaned = LlmEnrichmentParser.cleanModelText(streamed)
+            val cleaned = CitationParser.normalize(LlmEnrichmentParser.cleanModelText(streamed))
             NameSpellingGuard.restore(cleaned, nameSources(trimmed, candidates))
         } else {
             ""
@@ -170,16 +174,11 @@ class HybridRecallPipeline(
             spending?.let(SpendingAnalyzer::extractiveAnswer) ?: extractiveFallback(trimmed, candidates.first(), birthdayHints)
         }
 
-        val finalAnswer = candidates.firstOrNull()?.let { ensureCitationPresent(rawAnswer, it) } ?: rawAnswer.trim()
-        val uncitedRefusal = CitationParser.extractCitedIds(finalAnswer).isEmpty() && RefusalDetector.isRefusal(finalAnswer)
-        val citations = if (uncitedRefusal) {
-            emptyList()
-        } else {
-            CitationParser.resolveCitations(
-                finalAnswer,
-                (candidates + spendRecords + temporalRecords).distinctBy { it.raw.id }
-            )
-        }
+        val finalAnswer = rawAnswer.trim()
+        val citations = CitationParser.resolveCitations(
+            finalAnswer,
+            (candidates + spendRecords + temporal?.hinted.orEmpty()).distinctBy { it.raw.id }
+        )
 
         return AskResult(
             question = trimmed,
@@ -242,20 +241,15 @@ class HybridRecallPipeline(
         today: LocalDate,
         candidates: List<MemoryRecord>
     ): List<String> {
-        val qLower = question.lowercase()
-        val asksBirthdayOrAge = listOf("birthday", "born", "age", "how old", "verjaardag", "oud")
-            .any { it in qLower }
-        if (!asksBirthdayOrAge) return emptyList()
+        if (!BirthDates.isAskedFor(question)) return emptyList()
 
         val hints = mutableListOf<String>()
         for (rec in candidates) {
             // The user's words plus what was read off the media; the capture date is not a birth date.
-            val combined = listOfNotNull(rec.raw.text, rec.derived.ocrText, rec.derived.structuredFacts).joinToString(" ")
-            for (date in DateMath.extractIsoDates(combined)) {
-                if (!date.isAfter(today) && date.year < today.year - 1) {
-                    val calc = DateMath.calculateNextBirthday(date, today)
-                    hints += "[${rec.raw.code}] birth_date=$date -> next_birthday=${calc.nextBirthday}, turning_age=${calc.turningAge}"
-                }
+            val combined = listOfNotNull(rec.raw.text, rec.derived.ocrText, rec.derived.structuredFacts).joinToString("\n")
+            for (date in BirthDates.findIn(combined, today)) {
+                val calc = DateMath.calculateNextBirthday(date, today)
+                hints += "[${rec.raw.code}] birth_date=$date -> next_birthday=${calc.nextBirthday}, turning_age=${calc.turningAge}"
             }
         }
         return hints
@@ -298,16 +292,12 @@ class HybridRecallPipeline(
         return "$detail$date [${top.raw.code}]"
     }
 
-    private fun ensureCitationPresent(answer: String, fallbackTop: MemoryRecord): String {
-        val trimmed = answer.trim()
-        if (CitationParser.extractCitedIds(trimmed).isNotEmpty()) return trimmed
-        if (RefusalDetector.isRefusal(trimmed)) return trimmed
-        return "$trimmed [${fallbackTop.raw.code}]"
-    }
-
     private companion object {
         const val ANSWER_MAX_TOKENS = 256
         const val SPENDING_PROMPT_RECORDS = 3
         const val EVENT_HINT_RECORDS = 3
+
+        /** Places in the prompt the best search hits keep when agenda or spending records lead. */
+        const val RESERVED_SEARCH_RECORDS = 2
     }
 }

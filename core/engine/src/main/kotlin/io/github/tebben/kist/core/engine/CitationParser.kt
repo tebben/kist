@@ -1,6 +1,7 @@
 package io.github.tebben.kist.core.engine
 
 import io.github.tebben.kist.core.model.CapturePlaceholders
+import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryMarkdown
 import io.github.tebben.kist.core.model.PlaceLabels
@@ -10,6 +11,29 @@ import io.github.tebben.kist.core.model.SourceCitation
 /** Extracts and resolves `[MEM·XXX]` or `[#ID]` citation stamps from synthesized answers. */
 object CitationParser {
     private val citationPattern = Regex("""\[(?:MEM·|#)(\d+)\]""")
+
+    /** One bracketed or parenthesised group that names at least one `MEM` code. */
+    private val citationGroup = Regex("""[\[(]([^\[\]()]*\bMEM[^\[\]()]*)[\])]""", RegexOption.IGNORE_CASE)
+    private val groupCode = Regex("""(?:\bMEM\s*[·•∙.\:\-_]?\s*|#)?(\d{1,9})\b""", RegexOption.IGNORE_CASE)
+    private val groupGlue = Regex("""(?:[\s,;&/+·]|\band\b|\ben\b|\bund\b)*""", RegexOption.IGNORE_CASE)
+    private val bareCode = Regex("""(?<![\[(\w])MEM[·•∙](\d{1,9})\b(?!\])""")
+
+    /**
+     * Rewrites the ways a small model writes a citation (`[MEM·002, MEM·005]`, `(MEM·004)`, `[MEM.4]`, a bare
+     * `MEM·004`) as separate `[MEM·XXX]` stamps. A group with any other words in it is prose and stays as it is.
+     */
+    fun normalize(text: String): String {
+        val grouped = citationGroup.replace(text) { m ->
+            val inside = m.groupValues[1]
+            val ids = groupCode.findAll(inside).mapNotNull { it.groupValues[1].toLongOrNull() }.distinct().toList()
+            if (ids.isEmpty() || !groupGlue.matches(groupCode.replace(inside, " "))) {
+                m.value
+            } else {
+                ids.joinToString(" ") { "[${EuropeanFormat.formatMemoryCode(it)}]" }
+            }
+        }
+        return bareCode.replace(grouped) { m -> "[${EuropeanFormat.formatMemoryCode(m.groupValues[1].toLong())}]" }
+    }
 
     /** Returns ordered unique numeric memory IDs cited in [text]. */
     fun extractCitedIds(text: String): List<Long> =
@@ -27,12 +51,14 @@ object CitationParser {
             .mapNotNull { m -> m.groupValues[1].toLongOrNull()?.let { CitationSpan(m.range, it) } }
             .toList()
 
-    /** Maps cited IDs in [answer] against [candidates], preserving answer citation order. */
+    /**
+     * Maps cited IDs in [answer] against [candidates], preserving answer citation order. An answer that cites
+     * nothing has no sources: guessing the top search hit put unrelated memories under right and wrong answers alike.
+     */
     fun resolveCitations(answer: String, candidates: List<MemoryRecord>): List<SourceCitation> {
         val byId = candidates.associateBy { it.raw.id }
         val resolved = extractCitedIds(answer)
             .mapNotNull { byId[it] }
-            .ifEmpty { candidates.take(1) }
 
         return resolved.map { record ->
             SourceCitation(

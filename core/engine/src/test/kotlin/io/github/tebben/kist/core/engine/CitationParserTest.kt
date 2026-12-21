@@ -75,6 +75,28 @@ class CitationParserTest {
     )
 
     @Test
+    fun `normalizes the citation forms small models write and leaves prose alone`() {
+        mapOf(
+            "Met Lotte [MEM·002, MEM·005]." to "Met Lotte [MEM·002] [MEM·005].",
+            "Zie [MEM·002, 005] en [MEM·7 en MEM·8]." to "Zie [MEM·002] [MEM·005] en [MEM·007] [MEM·008].",
+            "Bij Lidl (MEM·004)." to "Bij Lidl [MEM·004].",
+            "See [MEM.004], [MEM 5] and [MEM004]." to "See [MEM·004], [MEM·005] and [MEM·004].",
+            "Volgens MEM·004 was het 14,48." to "Volgens [MEM·004] was het 14,48.",
+            "Al goed [MEM·014]" to "Al goed [MEM·014]"
+        ).forEach { (written, expected) -> assertEquals(expected, CitationParser.normalize(written)) }
+        listOf("Bon (uit MEM·004 van maart 2026)", "Code (4471) en [notitie]", "The memory (14 March)").forEach {
+            val out = CitationParser.normalize(it)
+            assertEquals(it.replace("MEM·004", "[MEM·004]"), out)
+        }
+    }
+
+    @Test
+    fun `an answer without citations has no sources`() {
+        val candidates = listOf(sampleRecord(14, "MEM·014", null))
+        assertEquals(emptyList<Any>(), CitationParser.resolveCitations("Your notes don't say when it expires.", candidates))
+    }
+
+    @Test
     fun `finds citation spans with ranges including repeated stamps`() {
         val text = "Da Michele [MEM·014], vongole [#14] and Lukas [MEM·005]."
         val spans = CitationParser.findCitationSpans(text)

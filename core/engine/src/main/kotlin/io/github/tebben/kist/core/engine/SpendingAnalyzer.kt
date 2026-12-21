@@ -2,6 +2,7 @@ package io.github.tebben.kist.core.engine
 
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.PlaceLabels
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -13,7 +14,13 @@ data class SpendingPeriod(val start: LocalDate, val endInclusive: LocalDate, val
 }
 
 /** A question that asks for money spent, with its optional period. */
-data class SpendingQuestion(val text: String, val period: SpendingPeriod?, val asksTotal: Boolean)
+data class SpendingQuestion(
+    val text: String,
+    val period: SpendingPeriod?,
+    val asksTotal: Boolean,
+    /** False for a bare "how much did I …", which is only about money when it names a store Kist has receipts of. */
+    val namesMoney: Boolean = true
+)
 
 /** One receipt reduced to what aggregation needs. */
 data class ReceiptSpend(
@@ -29,7 +36,9 @@ data class SpendingSummary(
     val question: SpendingQuestion,
     val storeLabel: String?,
     val receipts: List<ReceiptSpend>,
-    val totals: Map<String?, Long>
+    val totals: Map<String?, Long>,
+    /** What else narrowed the receipts ("aan boodschappen"): only receipts that mention these words are summed. */
+    val mentions: List<String> = emptyList()
 )
 
 /**
@@ -37,15 +46,26 @@ data class SpendingSummary(
  * sum silently misses receipts. This sums every matching receipt deterministically and gives the model the
  * result as a hint, the same way [DateMath][io.github.tebben.kist.core.model.DateMath] handles birthdays.
  *
- * It only runs for questions with a spending verb **and** a scope (a period, a known store name, or an
- * explicit "total"), so "how much did the dishwasher cost?" still goes through normal retrieval.
+ * It only runs for questions about money **and** with a scope (a period, a known store name, or an explicit
+ * "total"), so "how much did the dishwasher cost?" and "hoeveel kilometer heb ik deze maand gelopen?" still go
+ * through normal retrieval.
+ *
+ * The model is told to trust this total, so it must never be wider than the question: a store or topic named after
+ * a preposition ("bij Jumbo", "aan boodschappen") always narrows the sum. A store without receipts gives "no
+ * receipts found"; a topic no receipt mentions gives no total at all.
  */
 object SpendingAnalyzer {
 
     private const val MAX_HINT_ROWS = 10
 
-    private val spendIntent = Regex(
-        """(?i)\b(?:how\s+much|hoeveel|wie\s*viel|spent|spend|spending|uitgegeven|uitgaven|besteed|ausgegeben|bezahlt|betaald|paid|kosten|expenses)\b"""
+    private val moneyWords = Regex(
+        """(?i)\b(?:spent|spend|spending|uitgegeven|uitgeven|uitgaven|besteed|ausgegeben|bezahlt|betaald|betalen|paid|pay|""" +
+            """kosten|expenses|geld|money)\b"""
+    )
+
+    /** "How much did I …": an amount without a unit, unlike "how much coffee" or "hoeveel kilometer". */
+    private val bareAmount = Regex(
+        """(?i)\b(?:how\s+much|hoeveel|wie\s*viel)\s+(?:did|do|have|has|was|were|is|heb|hebben|heeft|was|waren|is|zijn|habe|haben|war)\b"""
     )
     private val totalWords = Regex("""(?i)\b(?:in\s+totaal|totaal|total|altogether|samen|insgesamt|gesamt)\b""")
 
@@ -68,8 +88,9 @@ object SpendingAnalyzer {
 
     /** `null` when [question] is not about money spent. */
     fun parse(question: String, today: LocalDate): SpendingQuestion? {
-        if (!spendIntent.containsMatchIn(question)) return null
-        return SpendingQuestion(question, parsePeriod(question.lowercase(), today), totalWords.containsMatchIn(question))
+        val namesMoney = moneyWords.containsMatchIn(question)
+        if (!namesMoney && !bareAmount.containsMatchIn(question)) return null
+        return SpendingQuestion(question, parsePeriod(question.lowercase(), today), totalWords.containsMatchIn(question), namesMoney)
     }
 
     fun parsePeriod(q: String, today: LocalDate): SpendingPeriod? {
@@ -115,26 +136,101 @@ object SpendingAnalyzer {
     }
 
     /**
-     * Sums the receipts that match [question]'s period and store. `null` when the question has no scope at
-     * all (no period, no known store, no "total"), so ordinary retrieval should answer it.
+     * Sums the receipts that match everything [question] names. `null` when ordinary retrieval should answer: no
+     * scope at all (no period, no known store, no "total"), not about money, or a topic that no receipt mentions.
      */
     fun summarize(question: SpendingQuestion, receipts: List<ReceiptSpend>): SpendingSummary? {
         val questionWords = ReceiptIdentity.storeWords(question.text)
+        val questionTokens = words(question.text).map(NameSpellingGuard::fold).toSet()
         val storeMatches = receipts
             .mapNotNull { it.store }
             .distinct()
-            .filter { store -> ReceiptIdentity.storeWords(store).any { it.length >= 4 && it in questionWords } }
+            .filter { store -> namesStore(store, questionWords, questionTokens) }
+        if (!question.namesMoney && storeMatches.isEmpty()) return null
         if (question.period == null && storeMatches.isEmpty() && !question.asksTotal) return null
 
-        val storeWordSet = storeMatches.flatMap { ReceiptIdentity.storeWords(it) }.toSet()
-        val matching = receipts
+        val storeWordSet = storeMatches.flatMap { words(it) }.map(NameSpellingGuard::fold).toSet()
+        var matching = receipts
             .filter { question.period == null || it.date in question.period }
-            .filter { r ->
-                storeMatches.isEmpty() || ReceiptIdentity.storeWords(r.store).any { it.length >= 4 && it in storeWordSet && it in questionWords }
+            .filter { r -> storeMatches.isEmpty() || r.store in storeMatches }
+        val mentions = mutableListOf<String>()
+        for (qualifier in qualifiers(question.text)) {
+            val terms = qualifier.words.map(NameSpellingGuard::fold)
+            val isMatchedStore = terms.any { it in storeWordSet } ||
+                storeMatches.any { initials(it) in terms }
+            if (isMatchedStore) continue
+            if (receipts.none { mentionsAny(it, terms) }) {
+                if (!qualifier.isStore) return null
+                if (storeMatches.isNotEmpty()) continue
+                return SpendingSummary(question, qualifier.words.joinToString(" "), emptyList(), emptyMap())
             }
-            .sortedBy { it.date }
+            matching = matching.filter { mentionsAny(it, terms) }
+            mentions += qualifier.words.joinToString(" ")
+        }
+        matching = matching.sortedBy { it.date }
         val totals = matching.groupBy { it.currency }.mapValues { (_, rows) -> rows.sumOf { it.cents } }
-        return SpendingSummary(question, storeMatches.firstOrNull(), matching, totals)
+        return SpendingSummary(question, storeMatches.firstOrNull(), matching, totals, mentions)
+    }
+
+    private fun namesStore(store: String, questionWords: Set<String>, questionTokens: Set<String>): Boolean =
+        ReceiptIdentity.storeWords(store).any { it.length >= 4 && it in questionWords } || initials(store) in questionTokens
+
+    /** `ah` for "ALBERT HEIJN 1234", how people write a store of several words; empty for a single word. */
+    private fun initials(store: String): String {
+        val parts = ReceiptIdentity.storeWords(store)
+        return if (parts.size == 2) parts.joinToString("") { NameSpellingGuard.fold(it.take(1)) } else ""
+    }
+
+    /** Words after a preposition that narrow the sum: a store ("bij Jumbo") or anything else ("aan boodschappen"). */
+    private data class Qualifier(val words: List<String>, val isStore: Boolean)
+
+    private val storeCues = setOf("bij", "at", "bei")
+    private val topicCues = setOf("aan", "on", "voor", "for", "für", "in", "with", "met", "from", "van")
+    private val determiners = setOf("de", "het", "een", "the", "a", "an", "mijn", "my", "onze", "ons", "our", "al", "alle", "all", "der", "die", "das")
+
+    /** Words that end a qualifier: time, people, auxiliaries and the money words themselves. */
+    private val qualifierEnds = monthNames.keys + setOf(
+        "maand", "maanden", "month", "months", "week", "weken", "weeks", "weekend", "jaar", "jaren", "year", "years", "dag", "dagen",
+        "day", "days", "vandaag", "today", "gisteren", "yesterday", "vorige", "vorig", "afgelopen", "deze", "dit", "last", "this",
+        "past", "may", "totaal", "total", "samen", "altogether", "heb", "hebben", "heeft", "have", "has", "did", "do", "was", "were",
+        "is", "zijn", "waren", "ik", "je", "jij", "we", "wij", "i", "you", "me", "mij", "us", "elkaar", "gekocht", "bought", "en", "and",
+        "of", "or", "so", "tot", "nu", "now", "far", "toe"
+    )
+    private const val MAX_QUALIFIER_WORDS = 3
+
+    private val clausePattern = Regex("""[^,;.?!]+""")
+    private val wordPattern = Regex("""[\p{L}\p{N}]+""")
+
+    private fun words(text: String): List<String> = wordPattern.findAll(text).map { it.value }.toList()
+
+    private fun qualifiers(text: String): List<Qualifier> = clausePattern.findAll(text).flatMap { clause ->
+        val words = words(clause.value)
+        val found = mutableListOf<Qualifier>()
+        for ((index, word) in words.withIndex()) {
+            val cue = word.lowercase()
+            if (cue !in storeCues && cue !in topicCues) continue
+            val named = words.drop(index + 1)
+                .dropWhile { it.lowercase() in determiners }
+                .takeWhile { w ->
+                    val lower = w.lowercase()
+                    lower !in storeCues && lower !in topicCues && lower !in qualifierEnds &&
+                        !lower.all(Char::isDigit) && !moneyWords.matches(lower)
+                }
+                .take(MAX_QUALIFIER_WORDS)
+            if (named.isNotEmpty()) found += Qualifier(named, isStore = cue in storeCues)
+        }
+        found
+    }.toList()
+
+    private fun mentionsAny(receipt: ReceiptSpend, terms: List<String>): Boolean {
+        val record = receipt.record
+        val tokens = words(
+            listOfNotNull(
+                record.raw.text, record.raw.mediaName, record.derived.ocrText, record.derived.summary,
+                record.derived.tags.joinToString(" "), PlaceLabels.display(record)
+            ).joinToString(" ")
+        ).map(NameSpellingGuard::fold).toSet()
+        return terms.any { term -> term in tokens || (term.length >= 4 && tokens.any { it.startsWith(term) }) }
     }
 
     /** Prompt hint lines carrying the exact result and its evidence. */
@@ -171,6 +267,7 @@ object SpendingAnalyzer {
 
     private fun scopeLabel(summary: SpendingSummary): String = buildString {
         summary.storeLabel?.let { append(" at $it") }
+        summary.mentions.forEach { append(" mentioning \"$it\"") }
         summary.question.period?.let { append(" in ${it.label}") }
     }
 }
