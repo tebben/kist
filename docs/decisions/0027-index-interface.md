@@ -42,7 +42,7 @@ Index is a Swiss typographic, brutalist interface: type and rules carry the page
 
 - Cuts and single-axis slides. No fades, no bounce.
 - A press is a flat tint, not a ripple. A held key or chip inverts: ink fills it and its word takes the page colour (amended 2026-12-21).
-- Haptic ticks mark a mode switch and each day or month the fast-scroll handle passes; Save writes with a confirm click (amended 2026-12-21).
+- Every press is felt: keys and chips click on the way down, other taps tick when they land, the fast-scroll handle ticks per day or month, and Save writes with a confirm click (amended 2026-12-21).
 - While Kist works, an orange segment travels along a rule and a square blinks. An answer is written out with that square as its cursor.
 - While Gemma answers, that rule is painted by the CPU on a small surface of its own, because app frames wait for the GPU behind the model. Running times count whole seconds (amended 2026-12-21).
 

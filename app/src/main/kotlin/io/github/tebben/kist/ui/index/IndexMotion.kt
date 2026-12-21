@@ -50,7 +50,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.LocalView
+import io.github.tebben.kist.ui.components.KistHaptics
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.unit.Dp
@@ -71,20 +75,28 @@ internal object IxMotion {
     fun <T> fast(): FiniteAnimationSpec<T> = tween(FAST, easing = snap)
 }
 
-/** Press feedback: the row or key takes a flat tint at once and drops it at once. No ripple. */
+/**
+ * Press feedback for everything tappable that is not a key (rows, bar words, tools, tabs): a flat tint at once,
+ * dropped at once, no ripple, and a light haptic tick when the tap lands. Keys and chips invert and tick themselves.
+ */
 internal class IxIndication(private val tint: Color) : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode = Node(interactionSource, tint)
     override fun equals(other: Any?) = other is IxIndication && other.tint == tint
     override fun hashCode() = tint.hashCode()
 
-    private class Node(private val source: InteractionSource, private val tint: Color) : Modifier.Node(), DrawModifierNode {
+    private class Node(private val source: InteractionSource, private val tint: Color) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
         private var pressed = 0
         override fun onAttach() {
             coroutineScope.launch {
                 source.interactions.collect { interaction ->
                     when (interaction) {
                         is PressInteraction.Press -> pressed++
-                        is PressInteraction.Release, is PressInteraction.Cancel -> pressed = (pressed - 1).coerceAtLeast(0)
+                        is PressInteraction.Release -> {
+                            pressed = (pressed - 1).coerceAtLeast(0)
+                            // On release, not on press: a touch that turns into a scroll is cancelled and stays silent.
+                            KistHaptics.tick(currentValueOf(LocalView))
+                        }
+                        is PressInteraction.Cancel -> pressed = (pressed - 1).coerceAtLeast(0)
                     }
                     invalidateDraw()
                 }

@@ -9,14 +9,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
 
 /**
- * Tactile hardware haptic profiles tuned for Pixel's linear actuator (LRA) with safe fallbacks back to API 29.
- * Every physical key press, tab detent, switch flip, capture save, and destructive action has a distinct click.
+ * The few kinds of touch feedback Kist uses, each mapped to a system effect that a Pixel's actuator plays clearly.
+ * The system's own Touch feedback setting still decides whether any of them is felt.
+ *
+ * `CLOCK_TICK` is avoided on purpose: on a Pixel it plays the texture tick meant for a dial being turned, which is
+ * too faint to notice on a tap.
  */
 @Immutable
 class KistHaptics(private val view: View) {
-    /** Crisp press of a key. */
+    /** A key going down: every square key and chip. */
     fun keyPress() {
-        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
     }
 
     /** A switch going on or off. */
@@ -24,20 +27,30 @@ class KistHaptics(private val view: View) {
         val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             if (on) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF
         } else {
-            HapticFeedbackConstants.CLOCK_TICK
+            HapticFeedbackConstants.CONTEXT_CLICK
         }
         view.performHapticFeedback(code)
     }
 
     /** Firm click for an action that wrote something (a memory saved). */
     fun confirm() {
-        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS
         view.performHapticFeedback(code)
     }
 
-    /** Subtle light tick for a small tap. */
-    fun tick() {
-        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    /** A light tick: a row or word tapped, a mode switched, a notch passed while dragging. */
+    fun tick() = tick(view)
+
+    companion object {
+        /** [tick] for code that has a view but no [KistHaptics], such as an indication node. */
+        fun tick(view: View) {
+            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                HapticFeedbackConstants.SEGMENT_TICK
+            } else {
+                HapticFeedbackConstants.CONTEXT_CLICK
+            }
+            view.performHapticFeedback(code)
+        }
     }
 }
 
