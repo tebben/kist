@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -152,5 +153,35 @@ class AskCancelTest {
         } finally {
             jobScope.cancel()
         }
+    }
+
+    @Test
+    fun `the pipeline runs off the main thread and the finished answer keeps its steps`() = runBlocking {
+        val askThread = CompletableDeferred<Thread>()
+        val searchSource = object : MemorySearchSource {
+            override suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int): List<Long> {
+                askThread.complete(Thread.currentThread())
+                return emptyList()
+            }
+            override suspend fun scoreAllVectors(queryVector: FloatArray, spaceId: Long?, limit: Int) = emptyList<RankedHit>()
+            override suspend fun getRecordsByIds(ids: List<Long>) = emptyList<MemoryRecord>()
+        }
+        val app = ApplicationProvider.getApplicationContext<KistApplication>()
+        val uiThread = Thread.currentThread()
+        val jobScope = CoroutineScope(coroutineContext + SupervisorJob())
+        val state = AskState(
+            store = AskSessionStore(File(tmp.root, "ask_session_3.json")),
+            repository = app.container.repository,
+            recallPipeline = HybridRecallPipeline(searchSource, LocalHeuristicEmbeddingEngine(), app.container.llmEngine),
+            scope = jobScope,
+            onSaved = {}
+        )
+        state.submit("What is the wifi code?")
+        withTimeout(5_000) { while (state.isQuerying) delay(10) }
+        assertTrue(askThread.await() !== uiThread)
+        assertNull(state.pendingAsk)
+        assertEquals(1, state.answers.size)
+        assertNotNull(state.answers.single().steps.single().finishedAtMs)
+        jobScope.cancel()
     }
 }
