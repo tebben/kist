@@ -32,6 +32,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tebben.kist.KistContainer
+import io.github.tebben.kist.core.data.MediaStoreManager
 import io.github.tebben.kist.core.data.GeocodeWorker
 import io.github.tebben.kist.core.data.PlaceResolveWorker
 import io.github.tebben.kist.core.engine.PlannedReminder
@@ -86,10 +87,28 @@ internal fun rememberPlacesBinding(container: KistContainer, onPlacesChanged: ()
     val backfill by remember { GeocodeWorker.backfillProgress(container.appContext) }
         .collectAsStateWithLifecycle(initialValue = GeocodeWorker.Progress(false, 0, 0))
     var hasPermission by remember { mutableStateOf(container.deviceLocator.hasPermission()) }
-    var canReadSharedPhotoLocation by remember { mutableStateOf(container.mediaManager.canReadMediaLocation()) }
-    val mediaLocationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        canReadSharedPhotoLocation = granted
+    var canReadSharedPhotoLocation by remember { mutableStateOf(container.mediaManager.canFindSharedPhotoOriginals()) }
+    var reloadKey by remember { mutableIntStateOf(0) }
+    // On the switch to allowed (here or in Android's settings): photos saved earlier without GPS get their original's.
+    val refreshSharedPhotoAccess = {
+        val allowed = container.mediaManager.canFindSharedPhotoOriginals()
+        if (allowed && !canReadSharedPhotoLocation) {
+            container.appScope.launch {
+                val located = container.repository.backfillSharedPhotoLocations()
+                container.afterLocated(located)
+                withContext(Dispatchers.Main) {
+                    if (located.isNotEmpty()) {
+                        Toast.makeText(context, countWords(located.size, "photo") + " got a location", Toast.LENGTH_SHORT).show()
+                    }
+                    reloadKey++
+                }
+            }
+        }
+        canReadSharedPhotoLocation = allowed
     }
+    val mediaLocationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ -> refreshSharedPhotoAccess() }
     var stats by remember { mutableStateOf(PlaceStats()) }
     var knownPlaces by remember { mutableStateOf<List<KnownPlace>>(emptyList()) }
     var suggestion by remember { mutableStateOf<SuggestedPlace?>(null) }
@@ -97,7 +116,6 @@ internal fun rememberPlacesBinding(container: KistContainer, onPlacesChanged: ()
     var locatedPoints by remember { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
     val mapSettings by container.mapSettings.state.collectAsStateWithLifecycle()
     val offlineAreas by container.offlineAreas.state.collectAsStateWithLifecycle()
-    var reloadKey by remember { mutableIntStateOf(0) }
     // What to do once the permission prompt answers.
     var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
 
@@ -116,7 +134,7 @@ internal fun rememberPlacesBinding(container: KistContainer, onPlacesChanged: ()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasPermission = container.deviceLocator.hasPermission()
-        canReadSharedPhotoLocation = container.mediaManager.canReadMediaLocation()
+        refreshSharedPhotoAccess()
     }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -173,7 +191,11 @@ internal fun rememberPlacesBinding(container: KistContainer, onPlacesChanged: ()
                 container.locationSettings.setRecordCaptureLocation(false)
             }
         },
-        onAllowSharedPhotoLocation = { mediaLocationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) },
+        onAllowSharedPhotoLocation = {
+            mediaLocationLauncher.launch(
+                arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION, MediaStoreManager.PHOTO_LIBRARY_PERMISSION)
+            )
+        },
         onSetGeocoder = { on ->
             container.locationSettings.setGeocoderEnabled(on)
             if (!on) GeocodeWorker.cancelBackfill(container.appContext)
@@ -233,7 +255,11 @@ internal fun PlacesSettings(binding: PlacesBinding) {
             SetFact("In known places", countWords(state.stats.inKnownPlaceCount, "memory", "memories"))
         }
         if (!state.canReadSharedPhotoLocation) {
-            SetNote("Android hides the GPS in photos that apps like Files or Gallery share with Kist, until you allow it.")
+            SetNote(
+                "Google Photos, Files and chat apps often share a copy without its GPS. Allow it and Kist reads the " +
+                    "location from the original on this phone, only for photos you share. Photos only in the cloud " +
+                    "stay without one."
+            )
             IxKey("Allow photo locations", binding.onAllowSharedPhotoLocation, Modifier.fillMaxWidth())
         }
 
