@@ -5,11 +5,11 @@ import android.content.Intent
 import io.github.tebben.kist.MainActivity
 
 /**
- * Home-screen widget shortcuts into the Stream composer (roadmap 3.3). Images are never typed by the user:
+ * Home-screen widget shortcuts into the Save line (roadmap 3.3). Images are never typed by the user:
  * whether a shot is a photo, screenshot, receipt, or document is detected after saving.
  */
 enum class QuickCaptureMode(val action: String, private val legacyActions: Set<String> = emptySet()) {
-    /** Focus the Stream composer with the keyboard open. */
+    /** Focus the writing line with the keyboard open. */
     NOTE("io.github.tebben.kist.action.QUICK_NOTE"),
 
     /** Open the camera and attach the shot to the composer. */
@@ -33,7 +33,7 @@ enum class QuickCaptureMode(val action: String, private val legacyActions: Set<S
     }
 }
 
-/** One-shot request forwarded from the widget into `KistApp`; [id] makes repeated taps distinct. */
+/** One-shot request forwarded from the widget into `IndexApp`; [id] makes repeated taps distinct. */
 data class QuickCaptureRequest(
     val mode: QuickCaptureMode,
     val id: Long = System.nanoTime()

@@ -24,8 +24,8 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.tebben.kist.lock.AppLock
 import io.github.tebben.kist.reminders.ReminderScheduler
 import io.github.tebben.kist.lock.DeviceAuth
-import io.github.tebben.kist.lock.LockScreen
-import io.github.tebben.kist.ui.KistApp
+import io.github.tebben.kist.ui.index.IndexApp
+import io.github.tebben.kist.ui.index.IndexLockScreen
 import io.github.tebben.kist.ui.theme.KistTheme
 import io.github.tebben.kist.ui.theme.isDark
 import io.github.tebben.kist.widget.QuickCaptureMode
@@ -57,12 +57,12 @@ class MainActivity : ComponentActivity() {
                 (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
                     android.content.res.Configuration.UI_MODE_NIGHT_YES
         }
-        window.decorView.setBackgroundColor(if (initialDark) 0xFF1B1C20.toInt() else 0xFFC8C7C0.toInt())
+        window.decorView.setBackgroundColor(windowBackground(initialDark))
         setContent {
             val themeMode by container.themeMode.collectAsState()
             val darkTheme = themeMode.isDark()
             LaunchedEffect(darkTheme) {
-                window.decorView.setBackgroundColor(if (darkTheme) 0xFF1B1C20.toInt() else 0xFFC8C7C0.toInt())
+                window.decorView.setBackgroundColor(windowBackground(darkTheme))
                 val barStyle = if (darkTheme) {
                     SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                 } else {
@@ -88,18 +88,20 @@ class MainActivity : ComponentActivity() {
                         Modifier
                     }
                 ) {
-                    KistApp(
+                    // A widget shortcut and a tapped reminder both wait until Kist is unlocked.
+                    val quickCapture = if (lock.locked) null else pendingQuickCapture
+                    val openMemoryId = if (lock.locked) null else pendingOpenMemory
+                    IndexApp(
                         container = container,
-                        // A widget shortcut waits until Kist is unlocked.
-                        quickCapture = if (lock.locked) null else pendingQuickCapture,
+                        darkTheme = darkTheme,
+                        quickCapture = quickCapture,
                         onConsumeQuickCapture = { pendingQuickCapture = null },
-                        // A tapped reminder also waits until Kist is unlocked.
-                        openMemoryId = if (lock.locked) null else pendingOpenMemory,
+                        openMemoryId = openMemoryId,
                         onConsumeOpenMemory = { pendingOpenMemory = null }
                     )
                 }
                 if (lock.locked) {
-                    // A dialog window, so it also covers Local Engine, the inspector and other open sheets.
+                    // A dialog window, so it also covers Settings, the memory page and other open sheets.
                     Dialog(
                         onDismissRequest = {},
                         properties = DialogProperties(
@@ -109,11 +111,7 @@ class MainActivity : ComponentActivity() {
                             decorFitsSystemWindows = false
                         )
                     ) {
-                        LockScreen(
-                            state = lock,
-                            onUnlock = ::promptUnlock,
-                            onLeave = { moveTaskToBack(true) }
-                        )
+                        IndexLockScreen(state = lock, darkTheme = darkTheme, onUnlock = ::promptUnlock, onLeave = { moveTaskToBack(true) })
                     }
                 }
             }
@@ -182,3 +180,6 @@ class MainActivity : ComponentActivity() {
         return QuickCaptureMode.fromAction(intent.action)?.let { QuickCaptureRequest(it) }
     }
 }
+
+/** The window colour behind the first frame, so a cold start does not flash another background. */
+private fun windowBackground(dark: Boolean): Int = if (dark) 0xFF161614.toInt() else 0xFFF7F7F4.toInt()

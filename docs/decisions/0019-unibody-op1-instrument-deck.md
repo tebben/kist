@@ -1,7 +1,7 @@
 # ADR 0019 — Unibody K·01 OP-1 Neumorphic Instrument Deck & Unified OLED Language
 
 - **Date:** 2026-12-18
-- **Status:** Accepted *(supersedes ADR 0018 and updates ADR 0012)*
+- **Status:** Superseded by [ADR 0027](0027-index-interface.md) (2026-12-21); was Accepted *(supersedes ADR 0018 and updates ADR 0012)*
 
 ## Context
 

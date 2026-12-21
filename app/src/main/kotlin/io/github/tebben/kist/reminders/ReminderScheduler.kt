@@ -60,7 +60,7 @@ class ReminderScheduler(
         if (next == null) cancelAlarm() else setAlarm(next.at)
     }
 
-    /** The upcoming reminders, for Local Engine's "NEXT" line. */
+    /** The upcoming reminders, for the "next" line in Settings. */
     suspend fun upcoming(limit: Int = 3): List<PlannedReminder> {
         val state = settings.current
         return ReminderPlanner.plan(loadSources(state.muted), state.timing, after = KistClock.now()).take(limit)

@@ -47,10 +47,6 @@ import io.github.tebben.kist.core.model.ModelRole
 import io.github.tebben.kist.lock.AppLock
 import io.github.tebben.kist.location.DeviceLocator
 import io.github.tebben.kist.lock.DeviceAuth
-import io.github.tebben.kist.ui.KEY_HEADER_STYLE
-import io.github.tebben.kist.ui.KEY_REINDEX_BANNER_DISMISSED
-import io.github.tebben.kist.ui.KEY_THEME_MODE
-import io.github.tebben.kist.ui.UI_PREFS
 import io.github.tebben.kist.ui.components.ThumbnailCache
 import io.github.tebben.kist.ui.engine.BackupController
 import io.github.tebben.kist.ui.engine.PlainExportController
@@ -93,7 +89,7 @@ class KistContainer(context: Context) {
         context = appContext,
         dbHelper = dbHelper,
         settingsAllowlist = mapOf(
-            UI_PREFS to setOf(KEY_HEADER_STYLE, KEY_THEME_MODE),
+            UI_PREFS to setOf(KEY_THEME_MODE),
             EnrichmentQueue.PREFS_NAME to setOf(EnrichmentQueue.KEY_HEAVY_MODE),
             SummaryLanguageSetting.PREFS_NAME to setOf(SummaryLanguageSetting.KEY_LANGUAGE),
             LocationSettings.PREFS_NAME to setOf(
@@ -157,7 +153,7 @@ class KistContainer(context: Context) {
             }
         }
 
-    /** Local Engine **Unload after idle**: how long any model may sit unused before its RAM is freed. */
+    /** Settings **Unload after idle**: how long any model may sit unused before its RAM is freed. */
     val modelIdleSetting = ModelIdleSetting(appContext)
     val processMemory = ProcessMemory(appContext)
 
@@ -209,7 +205,7 @@ class KistContainer(context: Context) {
 
     val spaceClassifier = EmbeddingSpaceClassifier(embeddingEngine)
 
-    /** Local Engine "Summary language": English (default), Auto, or Dutch for captions, summaries and tags. */
+    /** Settings "Summary language": English (default), Auto, or Dutch for captions, summaries and tags. */
     val summaryLanguage = SummaryLanguageSetting(appContext)
 
     /** Gemma 4 caption/summary/tag/Space pass; inert until a LiteRT-LM bundle is installed & selected. */
@@ -318,7 +314,7 @@ class KistContainer(context: Context) {
         }
     }
 
-    /** Export / restore runs on [appScope] so closing Local Engine does not stop it. */
+    /** Export / restore runs on [appScope] so closing Settings does not stop it. */
     val backupController = BackupController(
         context = appContext,
         manager = backupManager,
@@ -326,9 +322,6 @@ class KistContainer(context: Context) {
         onBeforeRestart = {
             thumbnailStore.clear()
             ThumbnailCache.clear()
-            // A restored vault may need re-detection again, so bring the re-index banner back.
-            appContext.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).edit()
-                .remove(KEY_REINDEX_BANNER_DISMISSED).commit()
         }
     )
 
@@ -355,7 +348,7 @@ class KistContainer(context: Context) {
     val vectorUpdate: StateFlow<Pair<Int, Int>?> = _vectorUpdate.asStateFlow()
 
     /**
-     * Embeds what the selected search model is missing (ADR 0016) on [appScope], so closing Local Engine does not
+     * Embeds what the selected search model is missing (ADR 0016) on [appScope], so closing Settings does not
      * stop it. A second call while one runs does nothing.
      */
     fun updateSearchVectors() {
@@ -443,3 +436,7 @@ class KistContainer(context: Context) {
         private const val REMINDER_REPLAN_DEBOUNCE_MS = 1_500L
     }
 }
+
+/** The preferences file for how the app looks. */
+internal const val UI_PREFS = "kist_ui"
+internal const val KEY_THEME_MODE = "theme_mode"

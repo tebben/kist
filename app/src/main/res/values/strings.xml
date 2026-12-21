@@ -9,5 +9,5 @@
     <string name="widget_action_camera">Take photo</string>
     <string name="widget_action_gallery">Pick image</string>
     <string name="widget_open_app">Open Kist</string>
-    <string name="widget_note_placeholder">Drop a fact…</string>
+    <string name="widget_note_placeholder">Write a note…</string>
 </resources>

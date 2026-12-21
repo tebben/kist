@@ -48,7 +48,7 @@ object EnrichmentQueuePolicy {
     }
 
     /**
-     * The user flipped the Local Engine toggle. Switching to [HeavyEnrichmentMode.IMMEDIATE] releases a
+     * The user flipped the toggle in Settings. Switching to [HeavyEnrichmentMode.IMMEDIATE] releases a
      * backlog queued for charging; switching to charging/idle parks the current backlog until then.
      */
     fun onModeChanged(newMode: HeavyEnrichmentMode, llmAvailable: Boolean, pendingCount: Int): HeavyPassAction {
@@ -74,7 +74,7 @@ object EnrichmentQueuePolicy {
     }
 }
 
-/** Observable state of the background heavy pass, shown in **Local Engine**. */
+/** Observable state of the background heavy pass, shown in **Settings**. */
 enum class HeavyQueueState {
     IDLE,
 

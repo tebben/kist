@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** What the lock screen and the Local Engine **App lock** card show. */
+/** What the lock screen and the Settings **App lock** card show. */
 data class AppLockState(
     val enabled: Boolean,
     val timeout: LockTimeout,

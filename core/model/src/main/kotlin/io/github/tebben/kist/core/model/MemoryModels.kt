@@ -254,7 +254,7 @@ data class AskResult(
     val usedModelId: String
 )
 
-/** Aggregated vault footprint shown in Local Engine and Vault headers. */
+/** Aggregated vault footprint shown in Settings and Vault headers. */
 data class VaultStats(
     val memoryCount: Int,
     val totalSizeBytes: Long,
@@ -271,7 +271,7 @@ data class VaultStats(
     val failedCount: Int = 0
 )
 
-/** Location counts for Local Engine's Places card. */
+/** Location counts for the Places page in Settings. */
 data class PlaceStats(
     /** Memories with coordinates. */
     val locatedCount: Int = 0,

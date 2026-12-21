@@ -162,7 +162,7 @@ data class PlaceSuggestion(val latitude: Double, val longitude: Double, val memo
 
 /**
  * Finds the densest cluster of capture locations that no known place covers yet. Pure and deterministic, so
- * Local Engine can offer "most memories are here: save as Home?" without the user standing at home.
+ * Settings can offer "most memories are here: save as Home?" without the user standing at home.
  */
 object PlaceSuggester {
     const val CELL_METERS = 150.0

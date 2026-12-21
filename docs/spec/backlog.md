@@ -110,6 +110,8 @@ Explicit event, ticket, and due-date local notifications are already shipped (`#
 ## 4. UI, Ergonomics & Visual Consistency
 
 ### 14. OP-1 Instrument Ergonomics, Legibility & Settings Restructure (`M–L`)
+> **Closed by ADR 0027.** The Index interface replaced K·01: Settings is grouped, labels are larger, rows grow with their text, and the list has a drag handle. The points below are kept as the record of what led there.
+
 Keep the K·01 / OP-1 identity, but remove places where chrome fights usability:
 - **Interactive side rail (or reclaim width):** `Op1UnibodySideRail` (`app/.../ui/components/Op1Deck.kt`) plus chassis margins consume ~`32 dp` of horizontal width on every screen for 25 non-interactive ticks. Turn it into a tactile **drag-to-scrub timeline** with haptic detents across months/years, or reclaim that width for content.
 - **Split the `ENG` settings drawer:** `LocalEngineSheet` (`app/.../ui/engine/LocalEngineSheet.kt`) has grown into a 13-section single-accordion drawer hiding Theme, App Lock, Places, Reminders, and Backup under the tiny circular `ENG` key. Separate App Settings from Local Engine — or organize into 3 clear top-level tabs (`APP`, `MODELS`, `VAULT`).
@@ -119,8 +121,8 @@ Keep the K·01 / OP-1 identity, but remove places where chrome fights usability:
   - Replace the buried `VIEW ▾` dropdown in `VaultScreen.kt` with a direct `LIST | MAP | DATES` switch and trim the triple-stacked bottom dock.
 
 ### 15. On This Day Resurfacing & First-Run Empty-Vault Onboarding (`S–M`)
-- **On this day / resurfacing:** Surface memories from 1+ years ago on the OLED ticker strip and quick-capture widget, plus an optional on-device weekly digest.
-- **First-run placeholder slots:** When the vault is empty, render lightweight dismissible Field Index placeholder cards illustrating Note, Photo, and Receipt silhouettes, quick-capture tips, and sample Ask prompts. Auto-dismiss on first real capture or manual dismiss (never written to `raw_memories` or indexed).
+- **On this day / resurfacing:** Surface memories from 1+ years ago on the strip at the top of the Save list and on the quick-capture widget, plus an optional on-device weekly digest.
+- **First-run placeholder slots:** When the vault is empty, render lightweight dismissible placeholder rows illustrating Note, Photo, and Receipt silhouettes, quick-capture tips, and sample Ask prompts. Auto-dismiss on first real capture or manual dismiss (never written to `raw_memories` or indexed).
 
 ---
 
@@ -130,7 +132,7 @@ Keep the K·01 / OP-1 identity, but remove places where chrome fights usability:
 `VaultBackupManager` (`core/data/.../VaultBackupManager.kt`) supports consistent `VACUUM INTO` snapshots and atomic authenticated restore, but both encrypted `.kistbackup` and plain Markdown exports (ADR 0024) are manual only.
 - Let the user pick a persistent SAF folder once (usable with Syncthing, Nextcloud, or an SD card — keeping zero cloud SDKs in Kist).
 - Run a periodic charging + idle `WorkManager` job keeping the last `N` rolling encrypted backups (plus an optional incremental Markdown mirror).
-- Display the age of the last backup on the OLED/LCD status readout or Local Engine summary.
+- Display the age of the last backup in Settings (the Backup and export row already shows the last backup day).
 
 ### 17. Fix Refresh-Loop Scaling & `NEXT` Ticker Blind Spot (`S–M`)
 Two concrete scaling bugs visible today:

@@ -28,40 +28,10 @@ import java.io.File
 
 private const val ASK_SESSION_FILE = "ask_session.json"
 
-/** Which tab is open, and the tabs to go back through (Stream is always the root). */
-@Stable
-internal class AppNavigation {
-    var activeTab by mutableStateOf(KistTab.STREAM)
-        private set
-    var tabHistory by mutableStateOf<List<KistTab>>(emptyList())
-        private set
-
-    fun goTo(tab: KistTab) {
-        tabHistory = if (tab == KistTab.STREAM) {
-            emptyList()
-        } else {
-            (tabHistory.filterNot { it == tab || it == activeTab } + activeTab)
-        }
-        activeTab = tab
-    }
-
-    fun back() {
-        val prev = tabHistory.lastOrNull() ?: KistTab.STREAM
-        tabHistory = if (tabHistory.isNotEmpty()) tabHistory.dropLast(1) else emptyList()
-        activeTab = prev
-    }
-
-    /** Straight to the Stream with no history, for the quick-capture widget. */
-    fun resetToStream() {
-        tabHistory = emptyList()
-        activeTab = KistTab.STREAM
-    }
-}
-
 /**
- * State shared by the three tabs and the sheets over them: navigation, the Spaces and known places every screen
- * filters by, the Stream window, vault stats, and the per-tab holders ([vault], [ask], [inspector]). [refresh] re-reads
- * all of it after a write.
+ * State shared by every page: the Spaces and known places they filter by, the Save stream's window, vault stats,
+ * and the holders for browsing and search ([vault]), asking ([ask]) and the open memory ([inspector]). [refresh]
+ * re-reads all of it after a write.
  */
 @Stable
 internal class KistAppState(
@@ -74,8 +44,6 @@ internal class KistAppState(
 ) {
     private val repository = container.repository
 
-    val navigation = AppNavigation()
-
     var spaces by mutableStateOf<List<Space>>(emptyList())
         private set
     var knownPlaces by mutableStateOf<List<KnownPlace>>(emptyList())
@@ -85,12 +53,8 @@ internal class KistAppState(
     var streamMemories by mutableStateOf<List<MemoryRecord>>(emptyList())
         private set
 
-    /** Stream window size: grows a page at a time while scrolling (see StreamPaging). */
+    /** How many of the newest memories the Save list holds: grows a page at a time while scrolling (see StreamPaging). */
     var streamLimit by mutableIntStateOf(StreamPaging.PAGE_SIZE)
-
-    /** The memory the user just saved from the composer; the Stream scrolls to it once, then clears this. */
-    var streamJumpToId by mutableStateOf<Long?>(null)
-    var streamScrollToTopSignal by mutableIntStateOf(0)
 
     var isReindexing by mutableStateOf(false)
         private set
@@ -142,7 +106,7 @@ internal class KistAppState(
 
     fun startReindex() = runReindex { repository.reindexAll() }
 
-    /** Local Engine's retry key: reads every memory with a recorded failure again. */
+    /** The retry key in Settings: reads every memory with a recorded failure again. */
     fun startRetryFailed() = runReindex { repository.retryFailedMemories() }
 
     private fun runReindex(work: suspend () -> Unit) {

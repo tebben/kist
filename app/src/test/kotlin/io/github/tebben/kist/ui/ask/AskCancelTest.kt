@@ -3,11 +3,7 @@ package io.github.tebben.kist.ui.ask
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.tebben.kist.KistApplication
@@ -23,7 +19,6 @@ import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.RankedHit
 import io.github.tebben.kist.core.model.RawMemory
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
-import io.github.tebben.kist.ui.theme.KistTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -157,61 +152,5 @@ class AskCancelTest {
         } finally {
             jobScope.cancel()
         }
-    }
-
-    @Test
-    fun `AskScreen swaps send key to enabled Stop answering key while querying`() {
-        var cancelledCount = 0
-        composeRule.setContent {
-            KistTheme(darkTheme = true) {
-                AskScreen(
-                    answers = emptyList(),
-                    spaces = listOf(DefaultSpaces.Inbox),
-                    selectedScopeSpace = null,
-                    queryText = "",
-                    isQuerying = true,
-                    pendingAsk = PendingAsk.start("Where is my bike?"),
-                    onQueryTextChange = {},
-                    onSelectScope = {},
-                    onSubmitQuery = {},
-                    onCancelQuery = { cancelledCount++ },
-                    onClickCitation = {},
-                    resolveMediaFile = { null }
-                )
-            }
-        }
-
-        composeRule.onNodeWithContentDescription("Stop answering")
-            .assertIsDisplayed()
-            .assertIsEnabled()
-            .performClick()
-        assertEquals(1, cancelledCount)
-        composeRule.onNodeWithContentDescription("Send question").assertDoesNotExist()
-    }
-
-    @Test
-    fun `AskScreen shows Send question key when idle`() {
-        composeRule.setContent {
-            KistTheme(darkTheme = true) {
-                AskScreen(
-                    answers = emptyList(),
-                    spaces = listOf(DefaultSpaces.Inbox),
-                    selectedScopeSpace = null,
-                    queryText = "When is the dentist?",
-                    isQuerying = false,
-                    pendingAsk = null,
-                    onQueryTextChange = {},
-                    onSelectScope = {},
-                    onSubmitQuery = {},
-                    onClickCitation = {},
-                    resolveMediaFile = { null }
-                )
-            }
-        }
-
-        composeRule.onNodeWithContentDescription("Send question")
-            .assertIsDisplayed()
-            .assertIsEnabled()
-        composeRule.onNodeWithContentDescription("Stop answering").assertDoesNotExist()
     }
 }

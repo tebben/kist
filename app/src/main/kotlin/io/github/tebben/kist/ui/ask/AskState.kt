@@ -15,7 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * The Ask tab: the one active conversation (kept in [store] so it survives leaving the app and process death, and
+ * Asking in Find: the one active conversation (kept in [store] so it survives leaving the app and process death, and
  * reset after 30 min idle), the composer text, the Space scope and the question in flight.
  */
 @Stable

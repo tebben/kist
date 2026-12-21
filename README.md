@@ -18,7 +18,7 @@ Drop in quick facts, dining notes, tickets, recipes, receipts, and photos. Every
 - **Instant capture (`< 100 ms`):** notes, photos, screenshots, receipts, tickets, recipes, and small PDF/Markdown/text files save immediately via Stream, the Android Share Sheet, text selection (`Save to Kist`), or the quick-capture widget; enrichment runs asynchronously in `WorkManager` with automatic media typing.
 - **Immutable raw vs. rebuildable derived layer:** original text, media, timestamps, coordinates, and user edits are never overwritten; OCR, summaries, tags, and vectors live in versioned derived tables that rebuild cleanly via **Re-index vault**.
 - **Hybrid recall:** combines SQLite FTS4 (BM25), EmbeddingGemma 2 text and photo pixel vectors (3-way RRF), deterministic `DateMath` and exact receipt spending, and grounded multi-turn Gemma 4 answers with tappable source slots.
-- **K·01 unibody instrument UI:** anodized micro-grain shell with `1,5 dp` modular seams, icon-only 3-key matte neumorphic keybed (**Stream · Vault · Ask**), inlaid `5×7` dot-matrix OLED header (`3×3` Memory Matrix + circular `ENG` key → **Local Engine** with Light/Dark/System finish override), uniform `80 dp` machined-plate memory slots, colour = function, and European/metric formats (`YYYY-MM-DD`, `HH:mm`, decimal comma).
+- **Index interface:** a Swiss typographic, brutalist layout: one bar at the bottom (**Save · Find**, with **Calendar** and **Map** beside them), large page titles, rules instead of boxes, orange only for the action and what is coming up, dates as `Tue 22 Dec`, 24-hour times and a decimal comma (ADR 0027).
 - **Offline places & encrypted backup:** bundled GeoNames town index and user-named Known Places, plus local encrypted `.kistbackup` export and restore.
 
 ## On-device models
@@ -27,7 +27,7 @@ Drop in quick facts, dining notes, tickets, recipes, receipts, and photos. Every
 - **Embeddings (text & photos):** EmbeddingGemma 2 (`768`-dim, `4 096`-token window) via LiteRT-LM (Apache 2.0)
 - **OCR:** PaddleOCR v5 Mobile via ONNX Runtime (Apache 2.0 / MIT)
 
-Weights are never bundled in the APK and are downloaded explicitly in **Local Engine** or sideloaded via the system file picker.
+Weights are never bundled in the APK and are downloaded explicitly in **Settings → On-device AI** or sideloaded via the system file picker.
 
 ## Architecture
 
@@ -60,7 +60,7 @@ Debug (**Kist Dev**, `io.github.tebben.kist.debug`, orange icon) and Release (**
 ## Documentation & License
 
 - [Architecture Decisions](docs/decisions/0001-pure-foss-kotlin-stack.md) (`docs/decisions/`)
-- [Specs](docs/spec/product-v1.md) (`docs/spec/`) · [Rules](docs/rules/foss-and-offline-invariants.md) (`docs/rules/`) · [K.01 Design](docs/design/k01-concept.md) (`docs/design/`)
+- [Specs](docs/spec/product-v1.md) (`docs/spec/`) · [Rules](docs/rules/foss-and-offline-invariants.md) (`docs/rules/`) · [Index interface](docs/decisions/0027-index-interface.md) (ADR 0027)
 - Agent instructions: [AGENTS.md](AGENTS.md)
 
 MIT — see [LICENSE](LICENSE).

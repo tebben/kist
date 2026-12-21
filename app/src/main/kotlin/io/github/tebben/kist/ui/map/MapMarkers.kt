@@ -38,7 +38,7 @@ class MapMarkers(context: Context, val colors: Colors) {
     private fun px(dp: Float) = dp * density
 
     /**
-     * Machined K·01 count keycap for a cluster of memories (stays numbered even at max zoom when
+     * Count keycap for a cluster of memories (stays numbered even at max zoom when
      * memories share the exact same spot). [selected] lights it up in Vault amber (`colors.find`).
      */
     fun clusterKey(label: String, selected: Boolean): Bitmap {
@@ -87,7 +87,7 @@ class MapMarkers(context: Context, val colors: Colors) {
     }
 
     /**
-     * K·01 machined circular LED memory pin:
+     * Circular memory pin:
      * - [DotKind.NORMAL]: dark anodized jewel bezel with a crisp glowing Vault-amber pinpoint LED.
      * - [DotKind.SELECTED]: bright amber ring with soft glow halo and precision dark core.
      * - [DotKind.DIM]: quiet minimal context dot during search.
@@ -143,7 +143,7 @@ class MapMarkers(context: Context, val colors: Colors) {
         }
     }
 
-    /** Compact K·01 micro-OLED tag for known places (`HOME`) or picker radius (`150 M`). */
+    /** Compact dark tag for known places (`HOME`) or picker radius (`150 M`). */
     fun tag(label: String, accent: Boolean): Bitmap {
         val ledColor = if (accent) colors.signal else colors.ledGreen
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

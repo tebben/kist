@@ -10,18 +10,14 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,7 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -42,7 +37,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -57,21 +51,21 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.roundToInt
 
 private val ViewerBackdrop = Color(0xFF0A0B0C)
 private val ViewerInk = Color(0xFFF2F0EB)
 private val ViewerMuted = Color(0xFF9699A0)
-private val ViewerBorder = Color(0xFF2F333A)
 
 /**
  * Full-screen, full-resolution media viewer with pinch-to-zoom, pan, and double-tap zoom.
- * [stamp] is the monospace header line (e.g. `MEM·014 · 2026-07-14 20:15`).
+ * [stamp] describes the image to screen readers; [caption] is the block printed in the lower left corner, with a
+ * square close key top right.
  */
 @Composable
 fun FullScreenMediaViewer(
     file: File,
     stamp: String,
+    caption: ViewerCaption,
     onDismiss: () -> Unit
 ) {
     val decoded by produceState<DecodeResult>(initialValue = DecodeResult.Loading, key1 = file.absolutePath) {
@@ -171,72 +165,14 @@ fun FullScreenMediaViewer(
                 )
             } else {
                 Text(
-                    text = if (decoded == DecodeResult.Loading) "DECODING ${file.name}…" else "IMAGE UNAVAILABLE",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = if (decoded == DecodeResult.Loading) "OPENING…" else "IMAGE UNAVAILABLE",
+                    style = io.github.tebben.kist.ui.index.Ix.label,
                     color = ViewerMuted,
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
 
-            ViewerHeader(
-                stamp = stamp,
-                zoomPercent = (viewport.scale * 100).roundToInt(),
-                onDismiss = onDismiss,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-            Text(
-                text = "PINCH OR DOUBLE-TAP TO ZOOM · DRAG TO MOVE",
-                style = MaterialTheme.typography.labelSmall,
-                color = ViewerMuted,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 14.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun ViewerHeader(
-    stamp: String,
-    zoomPercent: Int,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(ViewerBackdrop.copy(alpha = 0.72f))
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = stamp,
-                style = MaterialTheme.typography.labelMedium,
-                color = ViewerInk,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "ZOOM $zoomPercent %",
-                style = MaterialTheme.typography.labelSmall,
-                color = ViewerMuted
-            )
-        }
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .border(1.dp, ViewerBorder, RoundedCornerShape(7.dp))
-                .clickable(onClick = onDismiss),
-            contentAlignment = Alignment.Center
-        ) {
-            CloseGlyph(color = ViewerInk, size = 14.dp)
+            ViewerCaptionChrome(caption, onDismiss)
         }
     }
 }
@@ -251,3 +187,40 @@ private fun Offset.relativeToCenter(container: IntSize): Offset =
     Offset(x - container.width / 2f, y - container.height / 2f)
 
 private fun lerp(start: Float, stop: Float, fraction: Float): Float = start + (stop - start) * fraction
+
+/** What is printed over a photo: when it was taken, set heavy, and one mono line of the rest. */
+data class ViewerCaption(val headline: String, val line: String)
+
+@Composable
+private fun BoxScope.ViewerCaptionChrome(caption: ViewerCaption, onDismiss: () -> Unit) {
+    Box(
+        Modifier
+            .align(Alignment.TopEnd)
+            .statusBarsPadding()
+            .padding(12.dp)
+            .size(46.dp)
+            .background(ViewerBackdrop.copy(alpha = 0.72f))
+            .border(1.dp, ViewerInk)
+            .clickable(onClickLabel = "Close", onClick = onDismiss),
+        contentAlignment = Alignment.Center
+    ) {
+        CloseGlyph(color = ViewerInk, size = 15.dp)
+    }
+    Column(
+        Modifier
+            .align(Alignment.BottomStart)
+            .navigationBarsPadding()
+            .padding(start = 12.dp, bottom = 14.dp, end = 72.dp)
+            .background(ViewerBackdrop.copy(alpha = 0.72f))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(caption.headline, style = io.github.tebben.kist.ui.index.Ix.heavy(22f, -0.03f), color = ViewerInk, maxLines = 1)
+        Text(
+            caption.line.uppercase(),
+            style = io.github.tebben.kist.ui.index.Ix.label,
+            color = ViewerMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

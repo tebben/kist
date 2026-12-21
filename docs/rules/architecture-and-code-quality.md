@@ -35,7 +35,7 @@ Every added library costs APK size, build time, and F-Droid audit surface. Follo
 
 ## 3. Splitting Code & File Organization
 
-- **Feature-Oriented UI Packages:** Group screens under `app/.../ui/<feature>/` (`stream/`, `vault/`, `ask/`, `engine/`, `components/`, `theme/`).
+- **Feature-Oriented UI Packages:** Group screens under `app/.../ui/<feature>/` (`index/` for the Index interface, plus the shared `vault/`, `ask/`, `engine/`, `components/` pieces it builds on).
 - **Cohesive, Focused Files:** Keep files focused on one responsibility (target `< 250–300` lines). When a screen grows, extract stateless UI sub-components or state mappers into dedicated helper files rather than cramming everything into one `Screen.kt`.
 - **Single-Purpose Functions:** Keep functions short with shallow nesting and early returns. Never duplicate card rendering or formatting helpers across screens—share via `ui/components/` or `core/model/`.
 

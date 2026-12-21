@@ -48,7 +48,7 @@ inline fun <T> ModelUseTracker.inUse(modelId: String, block: () -> T): T {
 }
 
 /**
- * What one model's loads have cost on this phone, for the Local Engine **Model memory** readout. RAM figures are
+ * What one model's loads have cost on this phone, for the Settings **Model memory** readout. RAM figures are
  * the app's total PSS (Java, native and graphics) measured just before and after the load, so they include
  * anything else that ran at the same moment; `null` when no probe is wired (JVM tests) or it failed.
  */

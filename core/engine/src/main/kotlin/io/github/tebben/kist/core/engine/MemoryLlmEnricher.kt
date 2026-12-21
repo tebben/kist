@@ -198,7 +198,7 @@ class MemoryLlmEnricher(
     private val maxTokens: Int = 160,
     /** Budget for the single image pass: a 45-word caption plus the TAGS and SPACE lines. */
     private val imageMaxTokens: Int = 192,
-    /** Current Local Engine setting; read per memory so a change applies to the next capture. */
+    /** Current Settings setting; read per memory so a change applies to the next capture. */
     private val summaryLanguage: () -> SummaryLanguage = { SummaryLanguage.DEFAULT },
     /** Meaning-based echo check; `null` keeps only the word-overlap check. */
     private val semanticEcho: SemanticEchoGuard? = null

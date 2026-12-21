@@ -1,7 +1,7 @@
 # ADR 0011 — Ask as an Instrument Transcript
 
 - **Date:** 2026-12-16
-- **Status:** Accepted (refines ADR 0003, decision 3)
+- **Status:** Superseded by [ADR 0027](0027-index-interface.md) for the interface (2026-12-21); was Accepted (refines ADR 0003, decision 3)
 
 ## Context
 

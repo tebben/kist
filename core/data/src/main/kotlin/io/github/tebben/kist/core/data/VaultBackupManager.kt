@@ -25,7 +25,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Properties
 
-/** Where an export or restore is, for the Local Engine **Backup** card. */
+/** Where an export or restore is, for the Settings **Backup** card. */
 sealed interface BackupProgress {
     /** Stretching the passphrase into a key (about a second, on purpose). */
     data object DerivingKey : BackupProgress

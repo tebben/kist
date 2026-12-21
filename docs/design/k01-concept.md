@@ -1,5 +1,7 @@
 # K·01 — Unibody OP-1 Instrument Layout (ADR 0012, ADR 0019)
 
+> **Retired.** This describes the K·01 instrument look, which is no longer in the app. The current interface is Index: see [ADR 0027](../decisions/0027-index-interface.md) and [the UI rules](../rules/ui-field-index.md). Kept as history.
+
 Kist treats the phone as **one milled hardware instrument**: a bead-blasted anodized aluminum unibody chassis enclosing a single unbroken `1,5 dp` black modular seam grid — an inlaid pitch-black OLED glass window + `ENG` hardware button on top, uniform `80 dp` unified-plate memory rack slots in the middle, and a tactile OP-1 Field matte neumorphic deck + 3-key icon keybed at the bottom, flanked by a calibrated right-hand `K·01` aluminum rail.
 
 ## 1. Unibody shell & grid

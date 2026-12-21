@@ -40,7 +40,7 @@ object SummaryLanguages {
 }
 
 /**
- * Which language the AI pass writes captions, summaries and tags in (Local Engine → Enrichment Queue).
+ * Which language the AI pass writes captions, summaries and tags in (Settings → On-device AI).
  * Only derived text follows it: the note, OCR and document text are always stored and indexed verbatim.
  */
 sealed interface SummaryLanguage {
