@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.model
 
+import io.github.tebben.kist.core.model.MemoryMarkdown.Blank
 import io.github.tebben.kist.core.model.MemoryMarkdown.LinkTarget
 import io.github.tebben.kist.core.model.MemoryMarkdown.ListBlock
 import io.github.tebben.kist.core.model.MemoryMarkdown.Marker
@@ -17,7 +18,16 @@ class MemoryMarkdownTest {
     @Test
     fun `plain note keeps its lines and paragraphs`() {
         val blocks = MemoryMarkdown.parse("Boodschappen\n500 g gehakt\n\nBel Marieke")
-        assertEquals(listOf(Paragraph(listOf("Boodschappen", "500 g gehakt")), Paragraph(listOf("Bel Marieke"))), blocks)
+        assertEquals(listOf(Paragraph(listOf("Boodschappen", "500 g gehakt")), Blank(1), Paragraph(listOf("Bel Marieke"))), blocks)
+    }
+
+    @Test
+    fun `every empty line between blocks is counted and stays out of the index`() {
+        val text = "\n**Een**\n\n\n\n- twee\n \ndrie\n\n"
+        val blocks = MemoryMarkdown.parse(text)
+        assertEquals(listOf(3, 1), blocks.filterIsInstance<Blank>().map { it.lines })
+        assertEquals(5, blocks.size)
+        assertEquals("Een\ntwee\ndrie", MemoryMarkdown.toPlainText(text))
     }
 
     @Test
@@ -27,7 +37,8 @@ class MemoryMarkdownTest {
         val bullets = blocks[1] as ListBlock
         assertEquals(listOf("500 g gehakt", "2 tenen knoflook", "brood"), bullets.items.map { it.text })
         assertTrue(bullets.items.all { it.marker == Marker.Bullet })
-        val steps = blocks[2] as ListBlock
+        assertEquals(Blank(1), blocks[2])
+        val steps = blocks[3] as ListBlock
         assertEquals(listOf(Marker.Number(1), Marker.Number(2)), steps.items.map { it.marker })
     }
 

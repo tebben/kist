@@ -80,22 +80,40 @@ internal fun receiptTotal(record: MemoryRecord): String? {
 internal fun userNoteOf(record: MemoryRecord): String? =
     record.raw.text.takeIf { it.isNotBlank() && !CapturePlaceholders.isPlaceholder(it) }
 
-/** The user's words as a title and the rest. One rule everywhere: the title is the first line, when it is short. */
-internal data class NoteParts(val title: String?, val body: String)
+/**
+ * The user's words as a title and the rest. One rule everywhere: the title is the first line, when it is short.
+ * [gap] is what stood between the two (line breaks, or the space after a first sentence), so `title + gap + body`
+ * is the note as it was written.
+ */
+internal data class NoteParts(val title: String?, val body: String, val gap: String = "") {
+    /** Empty lines the user left between the title and the rest. */
+    val blankLines: Int get() = (gap.count { it == '\n' } - 1).coerceAtLeast(0)
+
+    /** The note after an edit of its [newTitle] and [newBody], with the space between them as it was. */
+    fun rejoin(newTitle: String, newBody: String): String {
+        if (newTitle == title.orEmpty() && newBody == body) return title.orEmpty() + gap + body
+        val first = newTitle.trim()
+        val rest = newBody.trim('\n').trimEnd()
+        if (first.isEmpty() || rest.isBlank()) return first + rest.trim()
+        // A first sentence only stays on the line of the rest while it is untouched; a new title gets its own line.
+        return first + (if ('\n' in gap || (gap.isNotEmpty() && first == title)) gap else "\n") + rest
+    }
+}
 
 /**
  * Splits a note into its title and body. A short first line is the title. A long first line gives up its first
  * sentence when that is short; otherwise the note has no title and is simply text.
  */
 internal fun noteParts(text: String): NoteParts {
-    val lines = text.trim().lines()
-    val first = lines.firstOrNull()?.trim().orEmpty()
-    val rest = lines.drop(1).joinToString("\n").trim()
-    if (first.isEmpty()) return NoteParts(null, rest)
-    if (first.length <= TITLE_MAX) return NoteParts(first, rest)
-    val cut = sentenceEnd(first)
-    if (cut != null) return NoteParts(first.substring(0, cut + 1), listOf(first.substring(cut + 1).trim(), rest).filter { it.isNotEmpty() }.joinToString("\n"))
-    return NoteParts(null, text.trim())
+    val note = text.trim().replace("\r\n", "\n")
+    val first = note.substringBefore('\n').trimEnd()
+    if (first.isEmpty()) return NoteParts(null, note)
+    val titleEnd = if (first.length <= TITLE_MAX) first.length else sentenceEnd(first)?.plus(1) ?: return NoteParts(null, note)
+    val after = note.substring(titleEnd)
+    val space = after.takeWhile(Char::isWhitespace)
+    // The gap ends at its last line break: spaces after it indent the first line of the rest.
+    val gap = if ('\n' in space) space.substring(0, space.lastIndexOf('\n') + 1) else space
+    return NoteParts(note.substring(0, titleEnd), after.substring(gap.length), gap)
 }
 
 /** Index of the mark that ends the first sentence of [line], when that sentence is short enough to be a title. */

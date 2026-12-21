@@ -1,5 +1,7 @@
 package io.github.tebben.kist.ui.components
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +47,7 @@ import io.github.tebben.kist.ui.index.LocalIndexColors
 
 /**
  * Memory text with its light markdown rendered in the Index voice: mono list markers and section labels,
- * hairline rules, a quote behind a heavy rule, no colour for decoration. Line breaks are kept. URLs, e-mail addresses and phone
+ * hairline rules, a quote behind a heavy rule, no colour for decoration. Line breaks and empty lines are kept. URLs, e-mail addresses and phone
  * numbers open in their app; dates open the calendar when [onDateClick] is given, and stay plain otherwise.
  * Display only: the stored text is untouched (see [MemoryMarkdown]).
  */
@@ -59,8 +61,17 @@ fun MemoryText(
 ) {
     val blocks = remember(text) { MemoryMarkdown.parse(text) }
     val gap = (style.fontSize.value * 0.6f).dp
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
-        blocks.forEach { block -> MemoryBlock(block, style, color, onDateClick) }
+    val line = with(LocalDensity.current) { style.lineHeight.toDp() }
+    Column(modifier = modifier) {
+        blocks.forEachIndexed { index, block ->
+            if (block is MemoryMarkdown.Blank) {
+                // An empty line is as high as a written one, as it was in the composer.
+                Spacer(Modifier.height(line * block.lines))
+            } else {
+                if (index > 0 && blocks[index - 1] !is MemoryMarkdown.Blank) Spacer(Modifier.height(gap))
+                MemoryBlock(block, style, color, onDateClick)
+            }
+        }
     }
 }
 
@@ -94,6 +105,7 @@ private fun MemoryBlock(block: Block, style: TextStyle, color: Color, onDateClic
         ) {
             Text(text = block.text, style = Ix.mono.copy(fontWeight = FontWeight.Normal), color = color, softWrap = false)
         }
+        is MemoryMarkdown.Blank -> Unit
         MemoryMarkdown.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hair))
     }
 }

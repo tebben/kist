@@ -8,7 +8,7 @@ import java.time.LocalTime
  *
  * Covers what people type or paste into a note: headings, `-`/`*`/`•`/`1.` lists, `- [ ]` task lists, quotes,
  * fenced code, rules, and inline bold, italic, strike, code and links. Single line breaks are kept as line breaks
- * (notes are written line by line), and a blank line starts a new paragraph. Plain text that never uses markdown
+ * (notes are written line by line), and a blank line starts a new paragraph and stays as [Blank]. Plain text that never uses markdown
  * comes out as the same text, so nothing is lost when the parser has nothing to do.
  *
  * [toPlainText] is the index view: the same words without the markdown symbols, so `**` or `#` never reach
@@ -22,6 +22,8 @@ object MemoryMarkdown {
     data class Quote(val lines: List<String>) : Block
     data class Code(val text: String) : Block
     data object Rule : Block
+    /** Empty lines typed between two blocks, so the space someone left stays the size they left it. */
+    data class Blank(val lines: Int) : Block
     data class ListBlock(val items: List<ListItem>) : Block
 
     sealed interface Marker {
@@ -107,6 +109,11 @@ object MemoryMarkdown {
             }
             if (line.isBlank()) {
                 flushAll()
+                when (val last = blocks.lastOrNull()) {
+                    null -> Unit
+                    is Blank -> blocks[blocks.lastIndex] = Blank(last.lines + 1)
+                    else -> blocks += Blank(1)
+                }
                 i++
                 continue
             }
@@ -149,6 +156,7 @@ object MemoryMarkdown {
             i++
         }
         flushAll()
+        if (blocks.lastOrNull() is Blank) blocks.removeAt(blocks.lastIndex)
         return blocks
     }
 
@@ -314,7 +322,7 @@ object MemoryMarkdown {
                 is Heading -> listOf(plainInline(block.text))
                 is Quote -> block.lines.map(::plainInline)
                 is Code -> listOf(block.text)
-                Rule -> emptyList()
+                Rule, is Blank -> emptyList()
                 is ListBlock -> block.items.map { plainInline(it.text) }
             }
         }.joinToString("\n")
@@ -332,7 +340,7 @@ object MemoryMarkdown {
                 is Heading -> listOf(plainInline(block.text))
                 is Quote -> block.lines.map(::plainInline)
                 is Code -> block.text.lines()
-                Rule -> emptyList()
+                Rule, is Blank -> emptyList()
                 is ListBlock -> block.items.map { item ->
                     "  ".repeat(item.depth) + markerLabel(item.marker) + " " + plainInline(item.text).replace('\n', ' ')
                 }

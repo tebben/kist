@@ -36,6 +36,7 @@ import io.github.tebben.kist.ui.index.MemoryPage
 import io.github.tebben.kist.ui.theme.KistTheme
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -127,6 +128,15 @@ open class MemoryWorkScreenshotTest {
         val seeded = seed()
         render("16_memory_reading", emptyMap()) { page(seeded.readingPhoto) }
         render("16b_memory_summarising", mapOf(seeded.summarisingNote.raw.id to EnrichmentStage.AI)) { page(seeded.summarisingNote) }
+    }
+
+    /** Line breaks and empty lines typed in the composer show on the memory page as they were typed. */
+    @Test
+    fun memoryPageKeepsLineBreaks() {
+        val text = "Weekend in Ommen\n\nTrain at 10:14\nBring the board games\n\nGroceries\n- coffee\n- bread\n\n\nCall Lotte about the key"
+        val saved = runBlocking { app.container.repository.captureQuickMemory(rawText = text, scheduleAsyncEnrichment = false)!! }
+        assertEquals(text, saved.raw.text)
+        render("17_memory_line_breaks", emptyMap()) { page(saved) }
     }
 
     @Composable

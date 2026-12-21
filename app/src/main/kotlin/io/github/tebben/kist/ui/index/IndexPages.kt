@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -263,10 +264,13 @@ internal fun MemoryPage(
                     val lifted = if (parts.title != null && ((event != null && !shown.plain) || record.mediaType == MediaType.RECEIPT)) shown.sub.orEmpty() else ""
                     val body = if (parts.title != null) parts.body.ifBlank { lifted } else userNote.orEmpty()
                     if (body.isNotBlank()) {
+                        val reading = Ix.reading.copy(fontSize = 18.sp, lineHeight = 27.sp)
+                        // Empty lines left under the title stay, like those further down.
+                        val left = with(LocalDensity.current) { reading.lineHeight.toDp() } * parts.blankLines
                         MemoryText(
                             text = body,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (headline != null) 10.dp else 14.dp),
-                            style = Ix.reading.copy(fontSize = 18.sp, lineHeight = 27.sp),
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (headline != null) 10.dp + left else 14.dp),
+                            style = reading,
                             color = c.ink
                         )
                     }
