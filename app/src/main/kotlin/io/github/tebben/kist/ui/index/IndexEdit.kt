@@ -99,7 +99,7 @@ internal fun MemoryEditPage(record: MemoryRecord, spaces: List<Space>, edits: Me
     val eventSuggestions = remember(record) { EventResolver.suggestions(record, event?.start?.date, today) }
 
     fun save() {
-        val text = listOf(title.trim(), note.trim()).filter { it.isNotEmpty() }.joinToString("\n")
+        val text = (parts ?: NoteParts(null, "")).rejoin(title, note)
         val time = TIME.find(timeText.trim())?.let { LocalTime.of(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
         val eventChange = when (val draft = eventDraft) {
             EventDraft.Keep -> if (event != null && time != event.start.time) EventChange.Set(EventDate(event.start.date, time)) else null
@@ -109,7 +109,7 @@ internal fun MemoryEditPage(record: MemoryRecord, spaces: List<Space>, edits: Me
         }
         edits.onSave(
             MemoryChanges(
-                text = text.takeIf { it.isNotEmpty() && it != userNote?.trim() },
+                text = text.takeIf { it.isNotEmpty() && it != userNote?.trim()?.replace("\r\n", "\n") },
                 spaceId = spaceId.takeIf { it != record.space.id },
                 type = if (type != record.mediaType) TypeChange(type, keepAsNote = type == null) else null,
                 day = day.takeIf { it != savedDay },
