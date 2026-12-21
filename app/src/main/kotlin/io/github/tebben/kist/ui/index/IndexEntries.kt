@@ -541,25 +541,22 @@ private fun androidx.compose.foundation.layout.BoxScope.ReadingVeil() {
 /** Name, dotted leader, number: one line of the Index. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun LeaderRow(name: String, value: String?, onClick: () -> Unit, modifier: Modifier = Modifier, divider: Boolean = true, small: Boolean = false, selected: Boolean = false, swatch: Color? = null, onLongClick: (() -> Unit)? = null) {
+internal fun LeaderRow(name: String, value: String?, onClick: () -> Unit, modifier: Modifier = Modifier, swatch: Color? = null, onLongClick: (() -> Unit)? = null) {
     val c = LocalIndexColors.current
-    Column(modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Edit $name" else null)) {
-        if (divider) IxRule(thick = 1.dp, color = c.hair)
-        Row(
-            Modifier.fillMaxWidth().height(if (small) 44.dp else 50.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val nameStyle = Ix.title.copy(fontSize = if (small) 15.5.sp else 17.sp)
-            if (swatch != null) Box(Modifier.size(11.dp).background(swatch))
-            if (selected) {
-                Text(name, style = nameStyle, color = c.onActive, maxLines = 1, modifier = Modifier.background(c.active).padding(horizontal = 5.dp, vertical = 1.dp))
-            } else {
-                Text(name, style = nameStyle, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+    Row(
+        modifier
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Edit $name" else null)
+            .height(40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (swatch != null) Box(Modifier.size(11.dp).background(swatch))
+        // The number is measured first, so a long name is cut short instead of pushing it off the line.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(name, style = Ix.title.copy(fontSize = 15.5.sp), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box(Modifier.weight(1f).height(20.dp).drawBehind { dottedLeader(c.ink3.copy(alpha = 0.6f)) })
-            if (value != null) Text(value, style = Ix.mono.copy(fontWeight = FontWeight(500), fontSize = 14.sp), color = c.ink)
         }
+        if (value != null) Text(value, style = Ix.mono.copy(fontWeight = FontWeight(500), fontSize = 14.sp), color = c.ink)
     }
 }
 
