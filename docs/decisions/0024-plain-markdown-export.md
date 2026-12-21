@@ -25,7 +25,7 @@ without any software of ours.
    `type_set_by_you`, `space`, `place`, `latitude`/`longitude`, `event` (+ `event_end`, `event_due`,
    `event_venue`, `event_set_by_you`; `event: none` when the user marked it not an event, ADR 0023), `tags`,
    `edited` + `original_text`, `file_name` (original name), `file` (or `file_missing: true`), and the derived
-   `ai_summary` and `receipt` facts. OCR text is left out: the original file travels with the note.
+   `ai_summary` and `receipt` facts. Linked memories (ADR 0028) add `linked` and a `## Linked` list. OCR text is left out: the original file travels with the note.
 4. **Not a backup.** It is not encrypted and Kist cannot import it. Models, settings, known places and vectors are not
    in it. The card says so.
 

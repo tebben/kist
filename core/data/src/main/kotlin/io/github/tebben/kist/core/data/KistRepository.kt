@@ -134,6 +134,7 @@ class KistRepository(
     private val recordReader = MemoryRecordReader(dbHelper)
     private val vectors = VectorStore(dbHelper, embeddingEngine) { _changes.value }
     private val failures = EnrichmentFailureStore(dbHelper)
+    private val links = MemoryLinkStore(dbHelper)
 
     /**
      * Instant capture (< 100 ms): persists raw data and initial search entry, then queues enrichment.
@@ -1031,6 +1032,42 @@ class KistRepository(
         notifyChanged()
         getRecordsByIds(listOf(memoryId)).firstOrNull()
     } }
+
+    /** Memories the user linked to [memoryId] (ADR 0028), newest first. */
+    suspend fun linkedMemories(memoryId: Long): List<MemoryRecord> = withContext(ioDispatcher) {
+        getRecordsByIds(links.linkedIds(memoryId))
+            .sortedWith(compareByDescending<MemoryRecord> { it.raw.capturedDate }.thenByDescending { it.raw.capturedTime }.thenByDescending { it.raw.id })
+    }
+
+    /** Every link in the vault, listed from both sides: the Markdown export. */
+    suspend fun allLinks(): Map<Long, List<Long>> = withContext(ioDispatcher) { links.all() }
+
+    /** Links [memoryId] to each of [others], both ways. A memory deleted meanwhile is skipped. */
+    suspend fun linkMemories(memoryId: Long, others: Collection<Long>): Unit = withContext(ioDispatcher) {
+        writeLock.withLock {
+            val existing = getRecordsByIds((others + memoryId).distinct()).map { it.raw.id }.toSet()
+            val targets = existing - memoryId
+            if (memoryId !in existing || targets.isEmpty()) return@withLock
+            val db = dbHelper.writableDatabase
+            db.beginTransaction()
+            try {
+                targets.forEach { links.set(db, memoryId, it, MemoryLinkStore.LINKED) }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            notifyChanged()
+        }
+    }
+
+    /** Takes a link apart. The pair is remembered as dismissed, so it is never proposed to the user again. */
+    suspend fun unlinkMemories(memoryId: Long, other: Long): Unit = withContext(ioDispatcher) {
+        writeLock.withLock {
+            if (other !in links.linkedIds(memoryId)) return@withLock
+            links.set(dbHelper.writableDatabase, memoryId, other, MemoryLinkStore.DISMISSED)
+            notifyChanged()
+        }
+    }
 
     /**
      * Moves [memoryId] to [date] (ADR 0022), keeping its time of day: stored in the `memory_user_dates` overlay, never

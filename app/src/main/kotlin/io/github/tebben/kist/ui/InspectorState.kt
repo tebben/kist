@@ -2,6 +2,7 @@ package io.github.tebben.kist.ui
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.tebben.kist.core.data.EnrichmentQueue
@@ -27,7 +28,31 @@ internal class InspectorState(
     private val scope: CoroutineScope,
     private val refresh: suspend () -> Unit
 ) {
-    var inspected by mutableStateOf<MemoryRecord?>(null)
+    /** One memory page in the stack; [key] tells two visits to the same memory apart, so each keeps its own scroll. */
+    private data class Visit(val record: MemoryRecord, val key: Int)
+
+    private var current by mutableStateOf<MemoryRecord?>(null)
+
+    /** The memories passed through on the way here by following links, oldest first; Back walks them in reverse. */
+    private var trail = emptyList<Visit>()
+    private var lastKey = 0
+
+    /** Identifies the page being shown; stays put while the last page slides out. */
+    var visitKey by mutableIntStateOf(0)
+        private set
+
+    /** The open memory. Setting it opens a memory from outside (a list, the map) or closes the page: the trail ends. */
+    var inspected: MemoryRecord?
+        get() = current
+        set(record) {
+            trail = emptyList()
+            show(record)
+        }
+
+    /** The linked memories (ADR 0028) of the memory in [linksOf]. */
+    private var linksOf by mutableStateOf<Long?>(null)
+    private var linked by mutableStateOf<List<MemoryRecord>>(emptyList())
+
     var duplicates by mutableStateOf<List<DuplicateMatch>>(emptyList())
         private set
     var dateSuggestions by mutableStateOf<List<DateSuggestion>>(emptyList())
@@ -36,6 +61,67 @@ internal class InspectorState(
     /** Memories whose AI pass this screen started, so the Read again key turns off at once, before the pass takes the lock. */
     var aiInFlight by mutableStateOf(setOf<Long>())
         private set
+
+    private fun show(record: MemoryRecord?) {
+        if (record != null) visitKey = ++lastKey
+        current = record
+    }
+
+    /** Memories linked to [memoryId], or none while they are still being read. */
+    fun linkedTo(memoryId: Long): List<MemoryRecord> = if (linksOf == memoryId) linked else emptyList()
+
+    suspend fun loadLinks() {
+        val id = current?.raw?.id ?: return
+        val records = repository.linkedMemories(id)
+        if (current?.raw?.id != id) return
+        linked = records
+        linksOf = id
+    }
+
+    /** Opens a memory from the page of another one; [back] returns there. */
+    fun follow(record: MemoryRecord) {
+        val from = current
+        if (from?.raw?.id == record.raw.id) return
+        if (from != null) trail = trail + Visit(from, visitKey)
+        show(record)
+    }
+
+    /** Follows a code typed in a note (`MEM·014`); [onMissing] when no such memory exists. */
+    fun followCode(memoryId: Long, onMissing: () -> Unit) {
+        val from = current?.raw?.id
+        scope.launch {
+            val record = repository.getRecordsByIds(listOf(memoryId)).firstOrNull()
+            // The page may have been left while this read ran.
+            if (current?.raw?.id != from) return@launch
+            if (record == null) onMissing() else follow(record)
+        }
+    }
+
+    /** One memory back along the links followed, or closes the page. */
+    fun back() {
+        val previous = trail.lastOrNull()
+        trail = trail.dropLast(1)
+        current = previous?.record
+        if (previous != null) {
+            visitKey = previous.key
+            // The record was read when its page was left; it may have changed since.
+            scope.launch { reload() }
+        }
+    }
+
+    fun link(memoryId: Long, others: Set<Long>) {
+        scope.launch {
+            repository.linkMemories(memoryId, others)
+            loadLinks()
+        }
+    }
+
+    fun unlink(memoryId: Long, other: Long) {
+        scope.launch {
+            repository.unlinkMemories(memoryId, other)
+            loadLinks()
+        }
+    }
 
     suspend fun loadDuplicates() {
         val id = inspected?.raw?.id
@@ -106,7 +192,8 @@ internal class InspectorState(
     }
 
     fun delete(record: MemoryRecord) {
-        inspected = null
+        trail = trail.filter { it.record.raw.id != record.raw.id }
+        back()
         scope.launch {
             repository.deleteMemory(record.raw.id)
             refresh()
@@ -125,7 +212,8 @@ internal class InspectorState(
     suspend fun reload() {
         val id = inspected?.raw?.id ?: return
         val fresh = repository.getRecordsByIds(listOf(id)).firstOrNull()
-        if (inspected?.raw?.id == id) inspected = fresh
+        if (current?.raw?.id == id) current = fresh
+        loadLinks()
     }
 }
 

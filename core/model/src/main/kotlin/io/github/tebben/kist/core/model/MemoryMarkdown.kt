@@ -49,6 +49,8 @@ object MemoryMarkdown {
         data class Uri(val uri: String) : LinkTarget
         /** A date (and time) mentioned in the text; hands off to the calendar app. */
         data class Date(val date: EventDate) : LinkTarget
+        /** Another memory named by its code (`MEM·014`); opens it (ADR 0028). */
+        data class Memory(val id: Long) : LinkTarget
     }
 
     private const val MAX_DEPTH = 3
@@ -369,6 +371,9 @@ object MemoryMarkdown {
         """(?<![\w+/.,-])(?:\+\d{2,3}[ -]?(?:\(0\)[ -]?)?\d(?:[ -]?\d){7,10}|0\d(?:[ -]?\d){8})(?![\w/:-]|[.,]\d)"""
     )
 
+    /** `MEM·014`, and what a phone keyboard makes of it: `MEM 14`, `MEM-14`, `MEM.14`. Capitals only. */
+    private val memoryCodePattern = Regex("""(?<![\p{L}\d])MEM[ ·•∙.-]?(\d{1,9})(?![\p{L}\d])""")
+
     private const val TIME_SUFFIX = """(?:,?\s*(?:om|at|@|-)?\s*([01]?\d|2[0-3])[\:.]([0-5]\d)(?![\d.,:]))?"""
     private val isoDatePattern = Regex("""(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])$TIME_SUFFIX""")
     private val dmyDatePattern = Regex("""(?<![\d./-])(\d{1,2})([-/.])(\d{1,2})\2(\d{4})(?![\d./-])$TIME_SUFFIX""")
@@ -384,25 +389,38 @@ object MemoryMarkdown {
     )
 
     /**
-     * Splits each plain run of [runs] on URLs, e-mail addresses, dates and phone numbers so they can be tapped.
+     * Splits each plain run of [runs] on URLs, e-mail addresses, memory codes, dates and phone numbers so they can be
+     * tapped.
      * Code and runs that already link are left alone.
      */
-    fun linkify(runs: List<Run>, dates: Boolean = true): List<Run> = runs.flatMap { run ->
-        if (run.code || run.link != null) listOf(run) else linkifyRun(run, dates)
+    fun linkify(runs: List<Run>, dates: Boolean = true, memories: Boolean = true): List<Run> = runs.flatMap { run ->
+        if (run.code || run.link != null) listOf(run) else linkifyRun(run, dates, memories)
     }
 
+    /** [text] as typed, with only its memory codes made tappable: titles, which show no other formatting. */
+    fun memoryLinks(text: String): List<Run> {
+        val run = Run(text)
+        val found = memoryCodePattern.findAll(text).mapNotNull(::memoryCode).toList()
+        return if (found.isEmpty()) listOf(run) else split(run, found)
+    }
+
+    private fun memoryCode(match: MatchResult): Found? =
+        match.groupValues[1].toLongOrNull()?.takeIf { it > 0 }?.let { Found(match.range, LinkTarget.Memory(it)) }
+
     /** Inline runs of [text] with auto links: what one line or item renders as. */
-    fun richLine(text: String, dates: Boolean = true): List<Run> = linkify(parseInline(text), dates)
+    fun richLine(text: String, dates: Boolean = true, memories: Boolean = true): List<Run> =
+        linkify(parseInline(text), dates, memories)
 
     private data class Found(val range: IntRange, val target: LinkTarget)
 
-    private fun linkifyRun(run: Run, dates: Boolean): List<Run> {
+    private fun linkifyRun(run: Run, dates: Boolean, memories: Boolean): List<Run> {
         val text = run.text
         val found = mutableListOf<Found>()
         fun free(range: IntRange) = found.none { it.range.first <= range.last && range.first <= it.range.last }
 
         urlPattern.findAll(text).forEach { m -> normalizeUrl(m.value)?.let { found += Found(m.range, LinkTarget.Uri(it)) } }
         emailPattern.findAll(text).forEach { m -> if (free(m.range)) found += Found(m.range, LinkTarget.Uri("mailto:${m.value}")) }
+        if (memories) memoryCodePattern.findAll(text).forEach { m -> memoryCode(m)?.let { if (free(m.range)) found += it } }
         if (dates) {
             isoDatePattern.findAll(text).forEach { m ->
                 val (y, mo, d) = m.destructured
@@ -421,8 +439,12 @@ object MemoryMarkdown {
         phonePattern.findAll(text).forEach { m ->
             if (free(m.range)) found += Found(m.range, LinkTarget.Uri("tel:" + m.value.replace("(0)", "").filter { it == '+' || it.isDigit() }))
         }
-        if (found.isEmpty()) return listOf(run)
+        return if (found.isEmpty()) listOf(run) else split(run, found)
+    }
 
+    /** [run] cut at every link in [found]. */
+    private fun split(run: Run, found: List<Found>): List<Run> {
+        val text = run.text
         val out = mutableListOf<Run>()
         var cursor = 0
         for (f in found.sortedBy { it.range.first }) {

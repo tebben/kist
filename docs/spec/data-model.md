@@ -58,6 +58,18 @@ CREATE TABLE memory_user_events (
     set_at_iso TEXT NOT NULL
 );
 
+-- v16 (ADR 0028): two memories the user linked, stored once with the lower id first; never touched by
+-- enrichment/re-index
+CREATE TABLE memory_links (
+    low_id INTEGER NOT NULL REFERENCES raw_memories(id) ON DELETE CASCADE,
+    high_id INTEGER NOT NULL REFERENCES raw_memories(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,           -- 'LINKED' | 'DISMISSED' = the user took the pair apart
+    set_at_iso TEXT NOT NULL,
+    PRIMARY KEY (low_id, high_id),
+    CHECK (low_id < high_id)
+);
+CREATE INDEX idx_links_high ON memory_links(high_id);
+
 -- v6 (ADR 0013): coordinates recorded at capture, written once like raw_memories. EXIF GPS from the file,
 -- or the phone's own location for in-app notes / camera shots (opt-in). An existing row is never replaced.
 CREATE TABLE memory_locations (
@@ -174,3 +186,4 @@ CREATE TABLE chat_space_scopes (
 16. **Failures are recorded, not swallowed** (v13). An exception during a memory's read, or an AI pass that fails or returns nothing usable, writes one `enrichment_failures` row (an `INDEX` failure outranks a later `AI` one) and the batch moves on to the next memory. A memory whose very first read fails goes from `PENDING` to `FAILED`, so it no longer shows READING… or keeps the worker retrying; an already indexed memory keeps what it had. The row is deleted when that step next succeeds: the Inspector's **RE-INDEX** key (`KistRepository.reindexMemory`, one memory, AI pass inline), Local Engine's **retry failed** (`retryFailedMemories`) or **Re-index vault**. Automatic passes do not retry `FAILED` reads; the AI backlog still retries `AI` failures as before.
 17. **Event fixes** (ADR 0023, v14) live in `memory_user_events`. `EventResolver.resolve` applies them (NONE hides the memory from DATES, the reminder and the calendar tile; EVENT wins over the detected date and is marked `isSetByUser`); Ask's prompt lists the set date first. RESET / UNDO deletes the row.
 18. **Placeholders are not searchable** (v15). A photo or file without a note stores `raw_text` such as `Captured image`; `memory_fts.raw_text` and the text vector leave that out and keep the file name. The v15 upgrade rewrites those full-text rows only; existing vectors follow when a memory is next re-indexed.
+19. **Links** (ADR 0028, v16) live in `memory_links`, one row per pair. `KistRepository.linkedMemories` reads them from either side; unlinking sets the row to `DISMISSED` instead of deleting it.
