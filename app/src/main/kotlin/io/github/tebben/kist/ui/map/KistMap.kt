@@ -171,7 +171,9 @@ fun KistMap(
     /** Memories under a tap: one for a pin, all of a group for a cluster; empty for a tap on bare map. */
     onPinsTapped: (List<Long>) -> Unit = {},
     /** Camera centre and zoom while moving (the picker follows it). */
-    onCameraMove: ((latitude: Double, longitude: Double, zoom: Double) -> Unit)? = null
+    onCameraMove: ((latitude: Double, longitude: Double, zoom: Double) -> Unit)? = null,
+    /** The person started moving the map by hand (pan, pinch, fling); never called for camera moves from code. */
+    onUserGesture: (() -> Unit)? = null
 ) {
     val colors = LocalMapColors.current
     if (!MapRenderer.isAvailable) {
@@ -182,6 +184,7 @@ fun KistMap(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentOnTap = rememberUpdatedState(onPinsTapped)
     val currentOnMove = rememberUpdatedState(onCameraMove)
+    val currentOnGesture = rememberUpdatedState(onUserGesture)
     val palette = KistMapStyle.palette(colors)
     val styleJson = KistMapStyle.json(palette, base.useTiles)
     val markers = remember(colors) { MapMarkers(context, markerColors(colors)) }
@@ -255,6 +258,9 @@ fun KistMap(
                     val screen = map.projection.toScreenLocation(point)
                     currentOnTap.value(binder.idsAt(screen.x, screen.y))
                     true
+                }
+                map.addOnCameraMoveStartedListener { reason ->
+                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) currentOnGesture.value?.invoke()
                 }
                 map.addOnCameraMoveListener {
                     val c = map.cameraPosition
