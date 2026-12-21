@@ -137,8 +137,17 @@ object QueryTokenizer {
         "is", "it", "its", "my", "not", "of", "on", "or", "our", "out", "she",
         "that", "the", "this", "to", "was", "we", "were", "what", "when", "where",
         "which", "who", "will", "with", "you", "your",
-        // Common Dutch function words
-        "de", "het", "een", "en", "van", "op", "wat", "wie", "waar", "wanneer", "mijn", "ons", "onze"
+        "am", "been", "being", "could", "should", "would", "me", "him", "them", "they", "their", "there", "these", "those", "then",
+        "than", "if", "so", "much", "many", "about", "into", "any",
+        // Common Dutch function words. Not here: words that are also
+        // a name ("Ben") or an English content word ("door", "want").
+        "de", "het", "een", "en", "van", "op", "wat", "wie", "waar", "wanneer", "mijn", "ons", "onze",
+        "ik", "je", "jij", "jou", "jouw", "jullie", "wij", "ze", "zij", "hij", "hem", "haar", "hun", "mij", "er",
+        "heb", "hebt", "hebben", "heeft", "hadden", "bent", "zijn", "waren", "word", "wordt", "worden", "werd", "werden",
+        "kan", "kun", "kunt", "kunnen", "moet", "moest", "moeten", "ga", "gaat", "gaan", "ging", "gingen", "doen", "gedaan",
+        "met", "voor", "naar", "bij", "aan", "uit", "om", "over", "tot", "te", "niet", "geen", "ook", "nog", "al", "maar", "dan",
+        "dat", "dit", "die", "deze", "als", "toen", "of", "iets", "allemaal",
+        "hoe", "hoeveel", "welk", "welke", "waarom"
     )
 
     fun contentTerms(text: String, minLength: Int = 2): List<String> =

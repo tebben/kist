@@ -1,5 +1,7 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.MemoryRecord
+
 /** One finished question/answer pair of the active Ask conversation, as passed back into the pipeline. */
 data class ConversationTurn(
     val question: String,
@@ -206,10 +208,41 @@ object AskConversation {
     fun answerMemoryText(question: String, answer: String, sources: List<Pair<String, String>>): String = buildString {
         appendLine("Q: ${question.trim()}")
         append("A: ${STAMP.replace(answer, "").trim()}")
-        if (sources.isNotEmpty()) {
-            appendLine()
-            append("Sources: ")
+        appendLine()
+        append("Sources: ")
+        if (sources.isEmpty()) {
+            append(NO_SOURCES)
+        } else {
             append(sources.distinctBy { it.first }.joinToString("; ") { (code, title) -> "$code ${title.trim().take(60)}" })
         }
+    }
+
+    private const val NO_SOURCES = "none"
+    private val SAVED_ANSWER = Regex("""^Q: .+\nA: [\s\S]*\nSources: (?:MEM·\d+|$NO_SOURCES\s*$)""")
+    private val SOURCE_CODE = Regex("""MEM·(\d+)""")
+
+    /**
+     * An Ask answer saved as a memory ([answerMemoryText]) and not edited since. The model wrote it, so it is no
+     * evidence for another answer: a mistake in it would come back as a fact. Once the user edits it, it is theirs.
+     */
+    fun isSavedAnswer(record: MemoryRecord): Boolean =
+        record.raw.editedText == null && SAVED_ANSWER.containsMatchIn(record.raw.text)
+
+    /** Ids of the memories a saved answer was built on. */
+    fun sourceIds(record: MemoryRecord): List<Long> =
+        SOURCE_CODE.findAll(record.raw.text.substringAfterLast("\nSources: ", "")).mapNotNull { it.groupValues[1].toLongOrNull() }.toList()
+
+    /**
+     * [records] without saved answers, whose sources search finds by themselves. A saved answer stays when all its
+     * sources were deleted, because it is then the only thing left that holds the fact.
+     */
+    suspend fun withoutSavedAnswers(records: List<MemoryRecord>, searchSource: MemorySearchSource): List<MemoryRecord> {
+        val saved = records.filter(::isSavedAnswer)
+        if (saved.isEmpty()) return records
+        val sources = saved.associate { it.raw.id to sourceIds(it) }
+        val existing = searchSource.getRecordsByIds(sources.values.flatten().distinct()).map { it.raw.id }.toSet()
+        val dropped = saved.filter { rec -> sources.getValue(rec.raw.id).let { ids -> ids.isEmpty() || ids.any { it in existing } } }
+            .map { it.raw.id }.toSet()
+        return records.filter { it.raw.id !in dropped }
     }
 }

@@ -6,25 +6,22 @@ Every item promoted to active implementation must preserve Kist's FOSS/offline i
 **Size legend:** `S` (hours) · `M` (a day or two) · `L` (several days)
 
 > **Pick-up priorities:** If picking just two tracks next:
-> 1. **Ask upgrade (#1)** — multimodal query-time vision, passage chunking, and temporal/agenda retrieval unlock the biggest leap using models already loaded in RAM.
+> 1. **Ask experiments (#1)** — a real-model baseline on the phone, then one change at a time: more memories per answer, a minimum match score, the stored-text format, vectors per passage, and Gemma 4 E4B.
 > 2. **Speed & scaling (#2 + #17)** — single-pass VLM, batched OCR, and fixing the 300 ms full-scan refresh loop give immediate battery, latency, and smoothness gains on every capture.
 
 ---
 
 ## 1. Ask, Retrieval & On-Device AI
 
-### 1. Multimodal Ask, Passage Chunking & Temporal Retrieval (`L`)
-Ask currently leaves significant hardware capability and recall accuracy on the table across four connected gaps:
-- **Query-time vision:** Gemma 4 E2B/E4B is a native VLM already sitting in GPU RAM, yet `LiteRtLmEngine.generateInteractive` (`core/data/.../models/LiteRtLmEngine.kt`) only sends text. On visual or detail questions hitting an image memory (e.g. a Wi-Fi router sticker, breaker box, or whiteboard whose 25-word caption skipped the answer), pass the top 1–2 matched images directly to Gemma.
-- **Passage chunking & snippet windows:** There is a silent truncation mismatch across the pipeline:
-  - `MediaTextReader` (`core/data/.../MediaTextReader.kt`) caps PDFs at `MAX_PDF_PAGES = 5` and `MAX_TEXT_CHARS = 20 000`.
-  - `LiteRtEmbeddingGemma2Engine` embeds up to `MAX_DOCUMENT_CHARS = 13 000` (`4 096` tokens).
-  - `GroundedPromptBuilder.MAX_OCR_CHARS_PER_RECORD` (`core/engine/.../GroundedPromptBuilder.kt`) chops OCR/file text down to `1 200` chars (~200 words).
-  A clause or itinerary detail on page 2 gets retrieved accurately and then dropped before Gemma reads it. Add passage chunking (or query-centered snippet windows around matched terms) and lift or expand the 5-page PDF cap.
-- **Temporal & agenda retrieval:** `SpendingAnalyzer` handles date ranges deterministically for receipts, but nothing else does. Extend deterministic date-range routing so questions like *"what did I save last week?"* or *"what's coming up this weekend?"* query `captured_date` ranges and `EventResolver` instead of relying purely on stopword-stripped FTS + vector similarity.
-- **Refusal citation fix & cancel key:**
-  - `HybridRecallPipeline.ensureCitationPresent` (`core/engine/.../HybridRecallPipeline.kt`) unconditionally appends `[MEM·XXX]` to the answer even when Gemma faithfully replies *"I don't know"*, creating bogus citations.
-  - `AskScreen` / `AskState` (`app/.../ui/ask/`) have no **Stop / Cancel** key while Gemma is decoding. Add cancellation that interrupts `generateInteractive` cleanly.
+### 1. Ask Experiments That Need the Phone (`M`)
+From the search and Ask audit (2026-12-21). Its bug fixes and search clean-up are done; query-time vision, query-centred excerpts, agenda and date search, and the cancel key shipped earlier. What is left changes answers in ways only the real models can judge, so **run `just eval` first for a baseline, change one thing at a time, and keep it only when the score goes up.**
+- **Baseline:** no real-model run is on record yet. Run `just eval baseline` on `main`, and compare the Dutch with the English score.
+- **8 memories instead of 5:** raise `topK` in `HybridRecallPipeline.ask`. More chance the right memory is in the prompt, but shorter excerpts inside `PROMPT_CHAR_BUDGET` and more for a small model to mix up.
+- **Minimum match score:** leave out text-vector hits below a cosine floor, as `PhotoHitFilter` does for photos, so a question the vault cannot answer gets fewer unrelated memories. The floor has to be measured with EmbeddingGemma 2 on the phone.
+- **Stored-text format:** embed memories as `title: … | text: …`, the document format EmbeddingGemma documents next to the `task: search result | query: …` prefix Kist already uses. Needs **Update search vectors** on the whole vault.
+- **Vectors per passage:** one vector covers a whole document of up to 13 000 characters, so a detail on page 6 barely counts. Embed long documents in passages (a `memory_vectors` schema change and an ADR) and score a memory by its best passage.
+- **Gemma 4 E4B for answers:** compare it with E2B on answer quality, seconds per answer and memory use.
+- **Saved answers in Calendar:** Ask no longer uses a saved answer as a source, but one that names a date still shows up as an event of its own. Decide whether Calendar should skip them too.
 
 ### 2. Receipt Facts & Receipt Summary Quality (`S`)
 PaddleOCR is the only OCR stack and Gemma never reads text for the index (ADR 0026). The OCR bench (`just ocr-bench`)
