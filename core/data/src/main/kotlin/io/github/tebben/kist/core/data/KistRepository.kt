@@ -140,9 +140,16 @@ class KistRepository(
         if (kind == MemoryKind.FACT && rawText.isBlank()) return@withContext null
         val mediaName = stored?.first?.displayName
         val mediaModifiedIso = stored?.first?.modifiedIso
-        val exif = relPath?.takeIf { kind == MemoryKind.IMAGE }
-            ?.let { mediaManager.resolveMediaFile(it) }
-            ?.let { ExifContextReader.read(it) }
+        val imageFile = relPath?.takeIf { kind == MemoryKind.IMAGE }?.let { mediaManager.resolveMediaFile(it) }
+        val exif = imageFile?.let { file ->
+            val own = ExifContextReader.read(file)
+            // A shared copy without GPS (Google Photos, chat apps): the original's own tags, when the user allowed
+            // Kist to look it up. The vault copy stays as shared; only the coordinates are kept.
+            if (own.latitude != null || mediaUri == null) return@let own
+            mediaManager.sharedPhotoOriginalLocation(mediaUri, file)?.let { (lat, lon) ->
+                own.copy(locationLabel = GeoMath.formatCoordinates(lat, lon), latitude = lat, longitude = lon)
+            } ?: own
+        }
 
         val now = KistClock.now()
         val capturedDate = exif?.capturedDate ?: now.toLocalDate().toString()
@@ -558,6 +565,42 @@ class KistRepository(
                 else getRecordsByIds(listOf(memoryId)).firstOrNull()
             }
         }
+
+    /**
+     * Once the user allows Kist to look up shared photos' originals: photos saved earlier without a location get
+     * the GPS of their original on this phone, found by the stored file name and confirmed by size or capture time.
+     * Only fills a missing location row (like [attachDeviceLocation]); the vault file and `raw_memories` stay as
+     * they are. Photos only in the cloud, or deleted from the phone, are skipped. Returns the ids that got one.
+     */
+    suspend fun backfillSharedPhotoLocations(): List<Long> = withContext(ioDispatcher) {
+        if (!mediaManager.canFindSharedPhotoOriginals()) return@withContext emptyList()
+        val candidates = dbHelper.readableDatabase.rawQuery(
+            """
+            SELECT r.id, r.media_name, r.media_rel_path FROM raw_memories r
+            LEFT JOIN memory_locations l ON l.memory_id = r.id
+            WHERE r.kind = ? AND l.memory_id IS NULL
+              AND r.media_name IS NOT NULL AND r.media_name != '' AND r.media_rel_path IS NOT NULL
+            ORDER BY r.id DESC
+            """.trimIndent(),
+            arrayOf(MemoryKind.IMAGE.name)
+        ).use { c ->
+            buildList { while (c.moveToNext()) add(Triple(c.getLong(0), c.getString(1), c.getString(2))) }
+        }
+        candidates.mapNotNull { (id, name, relPath) ->
+            currentCoroutineContext().ensureActive()
+            val copy = mediaManager.resolveMediaFile(relPath) ?: return@mapNotNull null
+            val (lat, lon) = mediaManager.originalLocationByName(name, copy) ?: return@mapNotNull null
+            enrichmentMutex.withLock {
+                val inserted = placeStore.insertLocation(
+                    dbHelper.writableDatabase,
+                    id,
+                    MemoryLocation(lat, lon, source = LocationSource.EXIF)
+                )
+                if (inserted) updatePlaceLocked(id)
+                id.takeIf { inserted }
+            }
+        }.also { if (it.isNotEmpty()) notifyChanged() }
+    }
 
     /**
      * Brings every located memory's place up to date: new and migrated rows, and (with [recheckKnownPlaces])

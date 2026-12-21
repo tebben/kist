@@ -5,9 +5,12 @@ import android.content.Context
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import androidx.exifinterface.media.ExifInterface
+import io.github.tebben.kist.core.model.GeoMath
 import android.provider.OpenableColumns
 import io.github.tebben.kist.core.model.MemoryKind
 import java.io.File
@@ -133,6 +136,86 @@ class MediaStoreManager(
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_MEDIA_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
+    /**
+     * `true` once the user also allowed Kist to look up a shared photo's original in the phone's photo library
+     * (opt-in, Settings > Places). Limited "selected photos" access on Android 14+ does not count.
+     */
+    fun canFindSharedPhotoOriginals(): Boolean =
+        canReadMediaLocation() &&
+            ContextCompat.checkSelfPermission(context, PHOTO_LIBRARY_PERMISSION) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * GPS (`latitude to longitude`) of the phone's own original of a shared photo whose vault [copy] came without it,
+     * or `null`. Only for photos the user shared on purpose, and only once they allowed it: Kist finds the original
+     * from the MediaStore URI that the share URI wraps (Google Photos), else by file name confirmed by size or
+     * capture time, opens it unredacted and reads only its GPS tags. Nothing of the original is stored but those.
+     */
+    fun sharedPhotoOriginalLocation(sharedUri: Uri, copy: File): Pair<Double, Double>? {
+        val authority = sharedUri.authority
+        if (authority == MediaStore.AUTHORITY || authority?.startsWith(context.packageName) == true) return null
+        if (!canFindSharedPhotoOriginals()) return null
+        val original = SharedPhotoOriginal.embeddedMediaStoreUri(authority, sharedUri.pathSegments)
+            ?.let { Uri.parse(it) }
+            ?: queryDisplayName(sharedUri)?.let { name ->
+                findOriginalByName(name, queryLong(sharedUri, OpenableColumns.SIZE) ?: copy.length(), copy)
+            }
+            ?: return null
+        return readOriginalLocation(original)
+    }
+
+    /**
+     * The backfill for photos shared before the user allowed it: the share link is long gone, so only the stored
+     * file name [displayName] is left, confirmed against the vault [copy] by size or capture time.
+     */
+    fun originalLocationByName(displayName: String, copy: File): Pair<Double, Double>? {
+        if (!canFindSharedPhotoOriginals() || !copy.exists()) return null
+        return findOriginalByName(displayName, copy.length(), copy)?.let { readOriginalLocation(it) }
+    }
+
+    private fun readOriginalLocation(original: Uri): Pair<Double, Double>? = runCatching {
+        context.contentResolver.openInputStream(MediaStore.setRequireOriginal(original))?.use { input ->
+            ExifInterface(input).latLong?.takeIf { GeoMath.isValid(it[0], it[1]) }?.let { it[0] to it[1] }
+        }
+    }.getOrNull()
+
+    /** The library photo named [name] that is really the same photo as the vault [copy], if exactly one is. */
+    private fun findOriginalByName(name: String, copySize: Long, copy: File): Uri? {
+        val copyTakenAt = exifTakenAt { ExifInterface(copy.absolutePath) }
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val candidates = runCatching {
+            context.contentResolver.query(
+                collection,
+                arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.SIZE),
+                "${MediaStore.Images.Media.DISPLAY_NAME} = ?",
+                arrayOf(name),
+                null
+            )?.use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        add(android.content.ContentUris.withAppendedId(collection, c.getLong(0)) to c.getLong(1))
+                    }
+                }
+            }
+        }.getOrNull().orEmpty().take(MAX_NAME_CANDIDATES)
+        val matches = candidates.filter { (uri, size) ->
+            SharedPhotoOriginal.sameByNameMatch(
+                copySize = copySize,
+                originalSize = size,
+                copyTakenAt = copyTakenAt,
+                originalTakenAt = if (copySize == size) null else exifTakenAt {
+                    context.contentResolver.openInputStream(uri)?.use { ExifInterface(it) }
+                }
+            )
+        }
+        return matches.singleOrNull()?.first
+    }
+
+    private fun exifTakenAt(open: () -> ExifInterface?): String? = runCatching {
+        open()?.let { exif ->
+            exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
+        }
+    }.getOrNull()
+
     /** Pure path resolution with no disk stat; safe to call during LazyColumn composition. */
     fun mediaFileFor(relPath: String?): File? {
         if (relPath.isNullOrBlank()) return null
@@ -167,6 +250,15 @@ class MediaStoreManager(
     companion object {
         const val MEDIA_DIR_NAME = "media"
         private val MARKDOWN_MIMES = setOf("text/markdown", "text/x-markdown")
+        private const val MAX_NAME_CANDIDATES = 8
+
+        /** Full photo library read: `READ_MEDIA_IMAGES` from Android 13, `READ_EXTERNAL_STORAGE` before. */
+        val PHOTO_LIBRARY_PERMISSION: String =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_IMAGES
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
 
         /** Random 6-char suffix that keeps same-second copies apart; screenshot tests swap in a counter. */
         @Volatile
