@@ -318,8 +318,10 @@ internal fun EntryRow(
     val stamp = remember(record, ranked) { entryStamp(record, ranked) }
     val reason = remember(record, terms) { if (ranked) matchReason(record, shown, terms) else null }
     val meta = remember(record, showType, event) { entryMeta(record, showType, event) }
+    val work = memoryWork(record, LocalMemoryWork.current)
     Column(modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp)) {
-        if (divider) IxRule(thick = 1.dp, color = c.hair)
+        // While Kist works on the entry, the rule above it is the working rule, so a busy row is seen while scrolling.
+        if (work != null) IxWorkingRule(thick = 1.5.dp) else if (divider) IxRule(thick = 1.dp, color = c.hair)
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.width(44.dp).padding(top = 2.dp)) {
                 Text(stamp.first, style = Ix.mono.copy(fontSize = 12.5.sp), color = c.ink2, maxLines = 1, softWrap = false)
@@ -346,10 +348,13 @@ internal fun EntryRow(
                         }
                     }
                 }
-                if (meta.isNotEmpty()) {
+                // A title that already says "Reading this photo…" needs no second line saying it again.
+                val workLabel = work != null && !shown.reading
+                if (meta.isNotEmpty() || workLabel) {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (workLabel && work != null) IxLabel(workWords(work, record) + "…", color = c.ink)
                         if (record.space.id != DefaultSpaces.Inbox.id) Box(Modifier.size(8.dp).background(Color(record.space.colorHex)))
-                        IxLabel(meta)
+                        if (meta.isNotEmpty()) IxLabel(meta)
                     }
                 }
             }
@@ -421,7 +426,8 @@ internal fun EntryTile(
 ) {
     val c = LocalIndexColors.current
     val isImage = record.raw.mediaRelPath != null && record.raw.kind != MemoryKind.FILE
-    val reading = record.derived.status == EnrichmentStatus.PENDING && record.raw.mediaRelPath != null
+    // Only the first read hides the picture; while the AI describes it the photo is already worth seeing.
+    val reading = memoryWork(record, LocalMemoryWork.current) == MemoryWork.READING && record.raw.mediaRelPath != null
     val noteKind = remember(record.raw.text) { if (record.raw.kind == MemoryKind.FACT) noteKindOf(record.raw.text) else NoteKind.Plain }
     val showsEvent = showsEventTile(record, event)
     when {

@@ -106,6 +106,15 @@ class KistRepository(
         _changes.update { it + 1 }
     }
 
+    private val _inProgress = MutableStateFlow<Map<Long, EnrichmentStage>>(emptyMap())
+
+    /**
+     * Memories being read ([EnrichmentStage.INDEX]) or described by the local AI ([EnrichmentStage.AI]) right now,
+     * whoever started it: capture, the Share Sheet, a WorkManager worker, an edit or a re-index. The stored status only
+     * says whether the first read has happened, so this is the one place that knows a memory is still being worked on.
+     */
+    val inProgress: StateFlow<Map<Long, EnrichmentStage>> = _inProgress.asStateFlow()
+
     /** Media folder size, walked again only after a write ([changes] moved on); every refresh used to `stat()` it. */
     @Volatile
     private var mediaBytesCache: Pair<Long, Long>? = null
@@ -264,12 +273,21 @@ class KistRepository(
      * makes WorkManager retry the whole queue forever. A memory whose first read fails leaves `PENDING` for `FAILED`
      * (it would otherwise show READING… for good); one that was already indexed keeps what it had.
      */
-    private suspend fun enrichTrackedLocked(memoryId: Long, runOcr: Boolean, runLlm: Boolean): Boolean = try {
+    private suspend fun enrichTrackedLocked(memoryId: Long, runOcr: Boolean, runLlm: Boolean): Boolean {
+        val stage = if (runLlm && !runOcr) EnrichmentStage.AI else EnrichmentStage.INDEX
+        _inProgress.update { it + (memoryId to stage) }
+        return try {
+            enrichFailSafeLocked(memoryId, runOcr, runLlm, stage)
+        } finally {
+            _inProgress.update { it - memoryId }
+        }
+    }
+
+    private suspend fun enrichFailSafeLocked(memoryId: Long, runOcr: Boolean, runLlm: Boolean, stage: EnrichmentStage): Boolean = try {
         enrichMemoryLocked(memoryId, runOcr, runLlm)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        val stage = if (runLlm && !runOcr) EnrichmentStage.AI else EnrichmentStage.INDEX
         failures.record(memoryId, stage, EnrichmentFailureStore.reasonOf(e))
         if (stage == EnrichmentStage.INDEX) {
             dbHelper.writableDatabase.update(

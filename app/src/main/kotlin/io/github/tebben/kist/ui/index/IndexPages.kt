@@ -166,11 +166,13 @@ internal fun MemoryPage(
     reindexing: Boolean,
     mapBase: MapBase?,
     knownPlaces: List<KnownPlace>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    aiWaitsForCharger: Boolean = false
 ) {
     val c = LocalIndexColors.current
     val context = LocalContext.current
     val today = KistClock.today()
+    val work = memoryWork(record, LocalMemoryWork.current)
     val event = remember(record) { EventResolver.resolve(record, today) }
     val shown = remember(record) { rowText(record, entryEvent(record, today), null) }
     val userNote = userNoteOf(record)
@@ -216,7 +218,20 @@ internal fun MemoryPage(
                 IxLabel("${record.space.name} · ${typeWord(record)}", color = c.ink, modifier = Modifier.weight(1f))
                 IxLabel(if (isImage) "${record.raw.code} · tap photo to enlarge" else record.raw.code)
             }
-            IxRule(Modifier.padding(horizontal = 16.dp))
+            // Work under way runs along the rule under the heading, with what it is in words; the page fills in after.
+            if (work != null) {
+                IxWorkingRule(Modifier.padding(horizontal = 16.dp))
+                if (!shown.reading) IxLabel(
+                    workWords(work, record) + "…",
+                    color = c.ink,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)
+                )
+            } else {
+                IxRule(Modifier.padding(horizontal = 16.dp))
+                if (aiWaitsForCharger) {
+                    IxLabel("Kist summarises it on the charger", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
+                }
+            }
 
             // The one figure that matters, set as large as the page allows.
             when {

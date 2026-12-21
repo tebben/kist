@@ -93,6 +93,7 @@ internal class KistAppState(
         ask.syncScope(spaces)
         streamMemories = repository.listRecentMemories(streamLimit)
         if (includeVault) vault.loadAll()
+        inspector.reloadOpen()
         vaultStats = repository.getVaultStats()
     }
 

@@ -33,7 +33,7 @@ internal class InspectorState(
     var dateSuggestions by mutableStateOf<List<DateSuggestion>>(emptyList())
         private set
 
-    /** Memories whose inline AI pass is running right now, for the cards' progress line. */
+    /** Memories whose AI pass this screen started, so the Read again key turns off at once, before the pass takes the lock. */
     var aiInFlight by mutableStateOf(setOf<Long>())
         private set
 
@@ -129,6 +129,17 @@ internal class InspectorState(
         if (afterFastPassTracked(memoryId)) {
             repository.getRecordsByIds(listOf(memoryId)).firstOrNull()?.let { showIfOpen(memoryId, it) }
             refresh()
+        }
+    }
+
+    /**
+     * Reads the open memory again after any change, so a page opened while Kist was still reading or summarising it
+     * fills in when that work lands instead of showing the old state until it is closed and opened again.
+     */
+    suspend fun reloadOpen() {
+        val memoryId = inspected?.raw?.id ?: return
+        repository.getRecordsByIds(listOf(memoryId)).firstOrNull()?.let { fresh ->
+            if (fresh != inspected) showIfOpen(memoryId, fresh)
         }
     }
 

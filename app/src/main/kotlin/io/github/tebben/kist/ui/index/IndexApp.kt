@@ -65,6 +65,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.tebben.kist.KistContainer
 import io.github.tebben.kist.core.engine.EventResolver
 import io.github.tebben.kist.core.engine.HeavyQueueState
+import io.github.tebben.kist.core.model.EnrichmentStage
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.MemoryKind
@@ -175,6 +176,7 @@ private fun IndexAppContent(
     val mapSettings by container.mapSettings.state.collectAsStateWithLifecycle()
     val isEnrichingNow by container.enrichmentQueue.isEnrichingNow.collectAsStateWithLifecycle()
     val heavyQueueState by container.enrichmentQueue.heavyQueueState.collectAsStateWithLifecycle(initialValue = HeavyQueueState.IDLE)
+    val inProgress by container.repository.inProgress.collectAsStateWithLifecycle()
     val reminderSettings by container.reminderScheduler.settings.state.collectAsStateWithLifecycle()
 
     fun rememberSearch(query: String) {
@@ -357,13 +359,17 @@ private fun IndexAppContent(
         ask.submit(trimmed)
     }
 
-    val pendingCount = state.streamMemories.count { it.derived.status == EnrichmentStatus.PENDING }
+    // Work started anywhere counts (Share Sheet, background workers, edits), not only what this screen started.
+    val readingCount = (state.streamMemories.filter { it.derived.status == EnrichmentStatus.PENDING }.map { it.raw.id } +
+        inProgress.filterValues { it == EnrichmentStage.INDEX }.keys).toSet().size
+    val summarising = inProgress.containsValue(EnrichmentStage.AI) || inspector.aiInFlight.isNotEmpty() ||
+        isEnrichingNow || heavyQueueState == HeavyQueueState.RUNNING
     val status = when {
         ask.isQuerying -> "Answering"
-        pendingCount == 1 -> "Reading 1 item"
-        pendingCount > 1 -> "Reading $pendingCount items"
-        inspector.aiInFlight.isNotEmpty() || isEnrichingNow || heavyQueueState == HeavyQueueState.RUNNING -> "Summarising"
         state.isReindexing -> "Re-indexing"
+        readingCount == 1 -> "Reading 1 item"
+        readingCount > 1 -> "Reading $readingCount items"
+        summarising -> "Summarising"
         models.any { it.status == ModelStatus.DOWNLOADING } -> "Downloading model"
         else -> null
     }
@@ -387,6 +393,7 @@ private fun IndexAppContent(
 
     CompositionLocalProvider(
         LocalComposerTouchZone provides composerTouchZone,
+        LocalMemoryWork provides inProgress,
         LocalIndication provides remember(c) { IxIndication(c.ink.copy(alpha = 0.10f)) }
     ) {
         Box(
@@ -615,7 +622,10 @@ private fun IndexAppContent(
                     },
                     onReindex = { inspector.reindex(record.raw.id) },
                     onDelete = { inspector.delete(record) },
-                    reindexing = record.raw.id in inspector.aiInFlight,
+                    reindexing = record.raw.id in inspector.aiInFlight || record.raw.id in inProgress,
+                    aiWaitsForCharger = heavyQueueState == HeavyQueueState.WAITING_FOR_CHARGING_IDLE &&
+                        record.raw.id !in inProgress &&
+                        (record.derived.status == EnrichmentStatus.INDEXED || record.derived.status == EnrichmentStatus.OCR_INDEXED),
                     mapBase = MapBase(useTiles = mapSettings.onlineTiles || mapSettings.hasSavedAreas, online = mapSettings.onlineTiles),
                     knownPlaces = state.knownPlaces
                 )
