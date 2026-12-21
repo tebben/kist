@@ -557,6 +557,9 @@ private fun IndexAppContent(
                             )
                         }
                     }
+                    val hits = remember(vault.result, searching, finding) {
+                        if (finding && searching) closeMatches(vault.result.records, vault.result.ranks).size else null
+                    }
                     IndexBar(
                         mode = mode,
                         onSelectMode = ::selectMode,
@@ -583,7 +586,9 @@ private fun IndexAppContent(
                                 }
                             },
                             busy = ask.isQuerying,
-                            onStop = ask::cancel
+                            onStop = ask::cancel,
+                            // The same close matches the page's headline counts.
+                            hits = hits
                         ),
                         focusRequester = barFocus,
                         onFocusChange = {

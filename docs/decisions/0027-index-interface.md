@@ -15,7 +15,7 @@ Index is a Swiss typographic, brutalist interface: type and rules carry the page
 
 **Layout**
 
-- One bar at the bottom: a thin rule, the heavy words **Save** and **Find** with the orange square beside the active one, the lighter words **Calendar** and **Map** on the right, and an unframed writing line under them.
+- One bar at the bottom, on the columns of the list: an unframed writing line set as the next entry (the time, or in Find the number of hits, in the time column), and under it the pages **Save**, **Find**, **Calendar** and **Map** in one heavy size, each hanging from its own piece of rule, heavy and with the orange full stop for the page you are in. While there is something to save, the tools and the Save key take the place of the pages (amended 2026-12-21; first built with Save and Find heavy above the line and Calendar and Map lighter beside them, which made Find look switched off and the bar grow while typing).
 - Controls sit at the bottom, in the bar or in a page foot. The top of a page holds its title, set large.
 - **Save** is the stream, newest first. It is never filtered.
 - **Find** holds search, ask, Spaces and types. Browsing a Space or a type stays in Find, and the writing line then searches inside it. Settings sits at the foot of Find.

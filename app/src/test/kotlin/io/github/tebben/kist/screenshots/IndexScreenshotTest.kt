@@ -31,23 +31,30 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.engine.backup.BackupManifest
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.ui.engine.BackupUiState
 import io.github.tebben.kist.ui.index.BackupMessageContent
 import io.github.tebben.kist.ui.index.BackupWorkingContent
+import io.github.tebben.kist.ui.index.BarMode
 import io.github.tebben.kist.ui.index.ConfirmRestoreContent
 import io.github.tebben.kist.ui.index.ExportPassphraseContent
+import io.github.tebben.kist.ui.index.FindBarState
+import io.github.tebben.kist.ui.index.IndexBar
 import io.github.tebben.kist.ui.index.IndexDark
 import io.github.tebben.kist.ui.index.IndexLight
 import io.github.tebben.kist.ui.index.IxRule
@@ -260,6 +267,52 @@ open class IndexScreenshotTest {
     fun backupDone() = renderSheet("14_backup_done") {
         BackupMessageContent("Backup saved", "1 284 memories and 412 files are in kist-backup-2026-12-16.kistbackup.", isError = false, onDismiss = {})
     }
+
+    /** The bar's states under each other, on a phone of ordinary width: 411 dp, and once on a narrow one. */
+    @Test
+    fun barStates() = renderIndex("15_bar") {
+        val c = LocalIndexColors.current
+        Column(Modifier.fillMaxSize().background(c.bg), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+            val ordinary = Modifier.width(411.dp)
+            Bar(ordinary)
+            Bar(ordinary, status = "Reading 12 items")
+            Bar(ordinary, draft = "Call the plumber about the kitchen tap, and ask what a new one costs")
+            Bar(ordinary, mode = BarMode.FIND)
+            Bar(ordinary, mode = BarMode.FIND, query = "bike", hits = 12)
+            Bar(ordinary, mode = BarMode.FIND, newQuestion = true)
+            Bar(Modifier.width(340.dp), mode = BarMode.FIND, query = "bike", hits = 1)
+        }
+    }
+
+    @Composable
+    private fun Bar(
+        modifier: Modifier,
+        mode: BarMode = BarMode.SAVE,
+        status: String? = null,
+        draft: String = "",
+        query: String = "",
+        hits: Int? = null,
+        newQuestion: Boolean = false
+    ) = IndexBar(
+        mode = mode,
+        onSelectMode = {},
+        status = status,
+        draftText = draft,
+        onDraftTextChange = {},
+        draftMediaUri = null,
+        onRemoveMedia = {},
+        onCamera = {},
+        onPhotos = {},
+        onFile = {},
+        onSave = {},
+        find = FindBarState(query, {}, if (newQuestion) "Ask a follow-up…" else "Search or ask…", {}, {}, busy = false, onStop = {}, hits = hits),
+        focusRequester = remember { FocusRequester() },
+        onFocusChange = {},
+        onCalendar = {},
+        onMap = {},
+        modifier = modifier,
+        onNewQuestion = if (newQuestion) ({}) else null
+    )
 
     @Test
     fun emptyList() {
