@@ -318,6 +318,7 @@ internal fun EntryRow(
     val stamp = remember(record, ranked) { entryStamp(record, ranked) }
     val reason = remember(record, terms) { if (ranked) matchReason(record, shown, terms) else null }
     val meta = remember(record, showType, event) { entryMeta(record, showType, event) }
+    val work = memoryWork(record, LocalMemoryWork.current)
     Column(modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp)) {
         if (divider) IxRule(thick = 1.dp, color = c.hair)
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -346,10 +347,13 @@ internal fun EntryRow(
                         }
                     }
                 }
-                if (meta.isNotEmpty()) {
+                // The work is shown in one place: on the tile while a picture or file is first read, else here.
+                val workLabel = work != null && !(work == MemoryWork.READING && record.raw.mediaRelPath != null)
+                if (meta.isNotEmpty() || workLabel) {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (workLabel && work != null) IxWorkingWord(workWords(work, record))
                         if (record.space.id != DefaultSpaces.Inbox.id) Box(Modifier.size(8.dp).background(Color(record.space.colorHex)))
-                        IxLabel(meta)
+                        if (meta.isNotEmpty()) IxLabel(meta)
                     }
                 }
             }
@@ -421,7 +425,8 @@ internal fun EntryTile(
 ) {
     val c = LocalIndexColors.current
     val isImage = record.raw.mediaRelPath != null && record.raw.kind != MemoryKind.FILE
-    val reading = record.derived.status == EnrichmentStatus.PENDING && record.raw.mediaRelPath != null
+    // Only the first read hides the picture; while the AI describes it the photo is already worth seeing.
+    val reading = memoryWork(record, LocalMemoryWork.current) == MemoryWork.READING && record.raw.mediaRelPath != null
     val noteKind = remember(record.raw.text) { if (record.raw.kind == MemoryKind.FACT) noteKindOf(record.raw.text) else NoteKind.Plain }
     val showsEvent = showsEventTile(record, event)
     when {
@@ -511,8 +516,7 @@ private fun GlyphTile(glyph: IxGlyph, label: String) {
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.ReadingVeil() {
     Box(Modifier.matchParentSize().background(Color(0xB30D0D0C)), contentAlignment = Alignment.Center) {
-        Text("READING", style = Ix.label.copy(fontSize = 10.sp, fontWeight = FontWeight(600)), color = Color.White)
-        IxWorkingRule(Modifier.align(Alignment.BottomCenter), thick = 3.dp)
+        IxWorkingWord("Reading", color = Color.White, style = Ix.label.copy(fontSize = 10.sp, fontWeight = FontWeight(600), letterSpacing = 0.3.sp))
     }
 }
 

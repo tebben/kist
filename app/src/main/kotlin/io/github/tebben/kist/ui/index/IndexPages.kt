@@ -163,11 +163,13 @@ internal fun MemoryPage(
     reindexing: Boolean,
     mapBase: MapBase?,
     knownPlaces: List<KnownPlace>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    aiWaitsForCharger: Boolean = false
 ) {
     val c = LocalIndexColors.current
     val context = LocalContext.current
     val today = KistClock.today()
+    val work = memoryWork(record, LocalMemoryWork.current)
     val event = remember(record) { EventResolver.resolve(record, today) }
     val shown = remember(record) { rowText(record, entryEvent(record, today), null) }
     val userNote = userNoteOf(record)
@@ -213,7 +215,16 @@ internal fun MemoryPage(
                 IxLabel("${record.space.name} · ${typeWord(record)}", color = c.ink, modifier = Modifier.weight(1f))
                 IxLabel(if (isImage) "${record.raw.code} · tap photo to enlarge" else record.raw.code)
             }
-            IxRule(Modifier.padding(horizontal = 16.dp))
+            // Work under way is said once, under the heading, in the working word; the page fills in after.
+            if (work != null) {
+                IxRule(Modifier.padding(horizontal = 16.dp))
+                if (!shown.reading) IxWorkingWord(workWords(work, record), Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
+            } else {
+                IxRule(Modifier.padding(horizontal = 16.dp))
+                if (aiWaitsForCharger) {
+                    IxLabel("Kist summarises it on the charger", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
+                }
+            }
 
             // The one figure that matters, set as large as the page allows.
             when {
@@ -227,11 +238,21 @@ internal fun MemoryPage(
                 shown.plain -> null
                 else -> shown.title
             }
-            if (headline != null) {
+            if (headline != null && shown.reading) {
+                // Nothing read yet: the headline is the working word, set large.
+                IxWorkingWord(
+                    headline.removeSuffix("…"),
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
+                    color = c.ink3,
+                    style = Ix.heavy(34f, -0.035f).copy(lineHeight = 37.sp),
+                    uppercase = false,
+                    thick = 4.dp
+                )
+            } else if (headline != null) {
                 Text(
                     headline,
                     style = Ix.heavy(if (headline.length > 34) 28f else 34f, -0.035f).copy(lineHeight = if (headline.length > 34) 31.sp else 37.sp),
-                    color = if (shown.reading) c.ink3 else c.ink,
+                    color = c.ink,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)
                 )
             }

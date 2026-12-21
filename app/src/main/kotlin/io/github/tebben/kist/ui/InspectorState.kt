@@ -17,7 +17,7 @@ import java.time.LocalDate
 
 /**
  * The open Memory Inspector and the edits made from it, plus which memories have an AI pass running right now
- * (the cards' progress veil). Every edit writes through [repository], then [refresh]es, which re-reads the lists and
+ * (the Read again key; cards read KistRepository.inProgress). Every edit writes through [repository], then [refresh]es, which re-reads the lists and
  * the open record ([reload]).
  */
 @Stable
@@ -33,7 +33,7 @@ internal class InspectorState(
     var dateSuggestions by mutableStateOf<List<DateSuggestion>>(emptyList())
         private set
 
-    /** Memories whose inline AI pass is running right now, for the cards' progress line. */
+    /** Memories whose AI pass this screen started, so the Read again key turns off at once, before the pass takes the lock. */
     var aiInFlight by mutableStateOf(setOf<Long>())
         private set
 
