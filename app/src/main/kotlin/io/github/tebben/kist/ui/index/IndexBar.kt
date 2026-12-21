@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.tebben.kist.ui.components.rememberKistHaptics
 import io.github.tebben.kist.ui.components.registerComposerTouchZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -98,6 +99,7 @@ internal fun IndexBar(
 ) {
     val c = LocalIndexColors.current
     val onFind = mode == BarMode.FIND
+    val haptics = rememberKistHaptics()
     Column(modifier.fillMaxWidth().background(c.bg).registerComposerTouchZone()) {
         if (status != null) IxWorkingRule(thick = 2.dp) else IxRule(thick = 1.5.dp, color = c.line)
         Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -108,7 +110,10 @@ internal fun IndexBar(
                 Row(
                     Modifier
                         .fillMaxHeight()
-                        .clickable(role = Role.Tab) { onSelectMode(tab) }
+                        .clickable(role = Role.Tab) {
+                            if (tab != mode) haptics.tick()
+                            onSelectMode(tab)
+                        }
                         .semantics { contentDescription = tab.label + " tab" }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -185,7 +190,7 @@ internal fun IndexBar(
                             BarTool(IxGlyph.FILE, "File", onFile)
                         }
                         Box(Modifier.weight(1f))
-                        IxKey("Save", onSave, Modifier.width(132.dp), icon = IxGlyph.CHECK, style = IxKeyStyle.PRIMARY, height = 44.dp)
+                        IxKey("Save", { haptics.confirm(); onSave() }, Modifier.width(132.dp), icon = IxGlyph.CHECK, style = IxKeyStyle.PRIMARY, height = 44.dp)
                     }
                 }
             }

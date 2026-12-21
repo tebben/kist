@@ -1,5 +1,11 @@
 package io.github.tebben.kist.screenshots
 
+import io.github.tebben.kist.ui.index.IxChip
+import io.github.tebben.kist.ui.index.IxKeyStyle
+import io.github.tebben.kist.ui.index.IxKey
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.background
+import androidx.compose.ui.test.down
 import android.animation.ValueAnimator
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
@@ -50,7 +56,6 @@ import io.github.tebben.kist.ui.index.ExportPassphraseContent
 import io.github.tebben.kist.ui.index.IndexDark
 import io.github.tebben.kist.ui.index.IndexLight
 import io.github.tebben.kist.ui.index.IndexLockScreen
-import io.github.tebben.kist.ui.index.IxFlair
 import io.github.tebben.kist.ui.index.IxRule
 import io.github.tebben.kist.ui.index.KnownPlaceDraft
 import io.github.tebben.kist.ui.index.KnownPlaceEditorContent
@@ -68,10 +73,16 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 
+/**
+ * The small marks of the Index list and calendar, on the debug demo vault: the day strip under a month heading, the
+ * end of the list, the NOW rule in the calendar, and a held key. PNGs land in `index-marks/<theme>/`.
+ */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
-class FlairScreenshotTest {
+open class IndexMarksScreenshotTest {
+    protected open val theme: String = "light"
+
     @get:Rule
     val composeRule = createEmptyComposeRule()
     private val app: KistApplication get() = ApplicationProvider.getApplicationContext()
@@ -79,34 +90,64 @@ class FlairScreenshotTest {
     @Before
     fun setUp() {
         ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 0f)
-        DebugDemoSeeder.seed(app)
     }
 
     private fun shot(name: String) {
         composeRule.mainClock.advanceTimeBy(1_500)
         composeRule.waitForIdle()
-        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/flair/$name.png")
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/index-marks/$theme/$name.png")
     }
 
-    private fun settle() = repeat(6) { Thread.sleep(250); composeRule.mainClock.advanceTimeBy(500) }
+    private fun settle() = repeat(6) {
+        Thread.sleep(250)
+        composeRule.mainClock.advanceTimeBy(500)
+    }
 
-    @Test @Config(qualifiers = "+night") fun darkOff() = run("off")
-    @Test @Config(qualifiers = "+night") fun darkOn() = run("on")
-
-    private fun run(tag: String) {
-        IxFlair.on = tag == "on"
+    @Test
+    fun listAndCalendar() {
+        DebugDemoSeeder.seed(app)
         ActivityScenario.launch(MainActivity::class.java).use {
             settle()
-            shot("${tag}_01_list")
             composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("NOV"))
             settle()
-            shot("${tag}_02_month")
-            repeat(25) { composeRule.onNode(hasScrollToNodeAction()).performTouchInput { swipeUp() }; settle() }
-            shot("${tag}_03_end")
+            shot("01_month_day_strip")
+            repeat(25) {
+                composeRule.onNode(hasScrollToNodeAction()).performTouchInput { swipeUp() }
+                settle()
+            }
+            shot("02_list_end")
             composeRule.onNodeWithText("Calendar").performClick()
             settle()
-            shot("${tag}_04_calendar")
+            shot("03_calendar_now")
         }
-        IxFlair.on = false
     }
+
+    @Test
+    fun heldKey() {
+        shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.setContent {
+                    val dark = theme == "dark"
+                    KistTheme(darkTheme = dark) {
+                        CompositionLocalProvider(LocalIndexColors provides if (dark) IndexDark else IndexLight) {
+                            Row(Modifier.background(if (dark) IndexDark.bg else IndexLight.bg).padding(16.dp)) {
+                                IxKey("Edit", {}, Modifier.padding(end = 8.dp))
+                                IxKey("Held", {}, Modifier.padding(end = 8.dp))
+                                IxKey("Save", {}, style = IxKeyStyle.PRIMARY)
+                            }
+                        }
+                    }
+                }
+            }
+            composeRule.onNodeWithText("Held").performTouchInput { down(center) }
+            shot("04_held_key")
+        }
+    }
+}
+
+/** Same marks with the system in dark mode. */
+@Config(qualifiers = "+night")
+class DarkIndexMarksScreenshotTest : IndexMarksScreenshotTest() {
+    override val theme: String = "dark"
 }

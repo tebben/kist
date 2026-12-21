@@ -560,7 +560,7 @@ internal fun PosterWordmark(modifier: Modifier = Modifier, size: Float = 112f) {
  * them. Days of the last two weeks keep the smaller [DayHeading]; from there back the list is counted in months.
  */
 @Composable
-internal fun MonthHeading(month: String, year: String, count: Int) {
+internal fun MonthHeading(month: String, year: String, count: Int, days: IntArray? = null) {
     val c = LocalIndexColors.current
     Column(Modifier.fillMaxWidth().background(c.bg).padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 30.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
@@ -571,6 +571,7 @@ internal fun MonthHeading(month: String, year: String, count: Int) {
             }
         }
         IxRule(thick = 3.dp)
+        if (days != null) MonthDayStrip(days, Modifier.padding(top = 8.dp, bottom = 2.dp))
     }
 }
 

@@ -31,19 +31,37 @@ import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.MemoryRecord
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalTime
 import java.util.Locale
 
 private sealed interface CalendarItem {
     data class Heading(val section: AgendaSection) : CalendarItem
     data class Event(val row: DatedMemory, val first: Boolean) : CalendarItem
     data object NothingToday : CalendarItem
+    data object Now : CalendarItem
 }
 
-private fun calendarItems(sections: List<AgendaSection>): List<CalendarItem> = buildList {
+/**
+ * The calendar as one list. Under Today, the NOW rule goes after what has already started (all-day items, events
+ * that began on an earlier day, times up to this minute) and before the first time still to come.
+ */
+private fun calendarItems(sections: List<AgendaSection>, today: LocalDate, now: LocalTime): List<CalendarItem> = buildList {
     sections.forEach { section ->
         add(CalendarItem.Heading(section))
-        if (section.isToday && section.rows.isEmpty()) add(CalendarItem.NothingToday)
-        section.rows.forEachIndexed { index, row -> add(CalendarItem.Event(row, first = index == 0)) }
+        if (section.isToday) {
+            val ahead = section.rows.indexOfFirst { row ->
+                val start = row.event.start
+                start.date == today && start.time?.let { it > now } == true
+            }.let { if (it < 0) section.rows.size else it }
+            section.rows.forEachIndexed { index, row ->
+                if (index == ahead) add(CalendarItem.Now)
+                add(CalendarItem.Event(row, first = index == 0 || index == ahead))
+            }
+            if (ahead == section.rows.size) add(CalendarItem.Now)
+            if (section.rows.isEmpty()) add(CalendarItem.NothingToday)
+        } else {
+            section.rows.forEachIndexed { index, row -> add(CalendarItem.Event(row, first = index == 0)) }
+        }
     }
 }
 
@@ -64,7 +82,8 @@ internal fun IndexCalendar(
 ) {
     val c = LocalIndexColors.current
     val today = KistClock.today()
-    val items = remember(sections) { calendarItems(sections) }
+    val now = rememberMinute()
+    val items = remember(sections, today, now) { calendarItems(sections, today, now) }
     val todayIndex = remember(items) { items.indexOfFirst { it is CalendarItem.Heading && it.section.isToday }.coerceAtLeast(0) }
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(items, focusDay) {
@@ -84,8 +103,8 @@ internal fun IndexCalendar(
                     val title = item.section.title.lowercase(Locale.ENGLISH).replaceFirstChar { it.titlecase(Locale.ENGLISH) }
                     val count = item.section.rows.size
                     SectionHeading(title, if (item.section.isToday) IxDates.long(today) else if (count > 1) "$count dates" else null)
-                    if (IxFlair.on && item.section.isToday) NowRule()
                 }
+                CalendarItem.Now -> NowRule(now)
                 CalendarItem.NothingToday -> Text("Nothing today.", style = Ix.heavy(24f, -0.03f), color = c.ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
                 is CalendarItem.Event -> EventRow(item.row, today, divider = !item.first, sayHowFar = sectionOf(items, index)?.let { !it.isToday && !it.title.equals("tomorrow", ignoreCase = true) } ?: true, mediaFile = resolveMediaFile(item.row.record.raw.mediaRelPath), onClick = { onOpen(item.row.record) })
             }

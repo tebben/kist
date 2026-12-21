@@ -29,6 +29,12 @@ class KistHaptics(private val view: View) {
         view.performHapticFeedback(code)
     }
 
+    /** Firm click for an action that wrote something (a memory saved). */
+    fun confirm() {
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK
+        view.performHapticFeedback(code)
+    }
+
     /** Subtle light tick for a small tap. */
     fun tick() {
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
