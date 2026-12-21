@@ -50,7 +50,7 @@ import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.ui.engine.BackupUiState
 import io.github.tebben.kist.ui.index.BackupMessageContent
 import io.github.tebben.kist.ui.index.BackupWorkingContent
-import io.github.tebben.kist.ui.index.BarMode
+import io.github.tebben.kist.ui.index.BarPage
 import io.github.tebben.kist.ui.index.ConfirmRestoreContent
 import io.github.tebben.kist.ui.index.ExportPassphraseContent
 import io.github.tebben.kist.ui.index.FindBarState
@@ -151,9 +151,12 @@ open class IndexScreenshotTest {
             settle()
             composeRule.onNodeWithContentDescription("Find tab").performClick()
             settle()
-            composeRule.onNodeWithText("Calendar").performClick()
+            composeRule.onNodeWithContentDescription("Calendar tab").performClick()
             settle()
             shot("07_calendar")
+            composeRule.onNodeWithContentDescription("Map tab").performClick()
+            settle()
+            shot("07b_map")
             Espresso.pressBack()
             settle()
             composeRule.onNodeWithText("Notes").performClick()
@@ -277,25 +280,26 @@ open class IndexScreenshotTest {
             Bar(ordinary)
             Bar(ordinary, status = "Reading 12 items")
             Bar(ordinary, draft = "Call the plumber about the kitchen tap, and ask what a new one costs")
-            Bar(ordinary, mode = BarMode.FIND)
-            Bar(ordinary, mode = BarMode.FIND, query = "bike", hits = 12)
-            Bar(ordinary, mode = BarMode.FIND, newQuestion = true)
-            Bar(Modifier.width(340.dp), mode = BarMode.FIND, query = "bike", hits = 1)
+            Bar(ordinary, page = BarPage.FIND)
+            Bar(ordinary, page = BarPage.FIND, query = "bike", hits = 12)
+            Bar(ordinary, page = BarPage.FIND, newQuestion = true)
+            Bar(ordinary, page = BarPage.CALENDAR)
+            Bar(Modifier.width(340.dp), page = BarPage.FIND, query = "bike", hits = 1)
         }
     }
 
     @Composable
     private fun Bar(
         modifier: Modifier,
-        mode: BarMode = BarMode.SAVE,
+        page: BarPage = BarPage.SAVE,
         status: String? = null,
         draft: String = "",
         query: String = "",
         hits: Int? = null,
         newQuestion: Boolean = false
     ) = IndexBar(
-        mode = mode,
-        onSelectMode = {},
+        page = page,
+        onSelectPage = {},
         status = status,
         draftText = draft,
         onDraftTextChange = {},
@@ -308,8 +312,6 @@ open class IndexScreenshotTest {
         find = FindBarState(query, {}, if (newQuestion) "Ask a follow-up…" else "Search or ask…", {}, {}, busy = false, onStop = {}, hits = hits),
         focusRequester = remember { FocusRequester() },
         onFocusChange = {},
-        onCalendar = {},
-        onMap = {},
         modifier = modifier,
         onNewQuestion = if (newQuestion) ({}) else null
     )

@@ -116,7 +116,7 @@ open class IndexMarksScreenshotTest {
                 settle()
             }
             shot("02_list_end")
-            composeRule.onNodeWithText("Calendar").performClick()
+            composeRule.onNodeWithContentDescription("Calendar tab").performClick()
             settle()
             shot("03_calendar_now")
         }

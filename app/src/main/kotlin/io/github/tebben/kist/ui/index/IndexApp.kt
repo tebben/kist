@@ -7,11 +7,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -114,11 +112,11 @@ private const val CAMERA_FILE_PREFIX = "capture_"
 /** `true` for the temp file handed to the camera app, i.e. a photo taken just now. */
 private fun isInAppCameraUri(uri: Uri): Boolean = uri.lastPathSegment?.startsWith(CAMERA_FILE_PREFIX) == true
 
-private enum class IxPage(val depth: Int) { LIST(0), CALENDAR(1), MAP(1) }
+private enum class IxPage { LIST, CALENDAR, MAP }
 
 /**
- * The Index interface: one list, one bar. The bar's two modes switch between saving and finding, and its two lighter
- * words open the Calendar and the Map; Spaces, types and Settings are on the Find page. State lives in the plain
+ * The Index interface: four pages, one bar. Save and Find are two sides of one list, Calendar and Map stand beside
+ * them under the same bar; Spaces, types and Settings are on the Find page. State lives in the plain
  * holders of [rememberKistAppState].
  */
 @Composable
@@ -346,6 +344,10 @@ private fun IndexAppContent(
     val searching = finding && vault.query.isNotBlank()
 
     fun selectMode(next: BarMode) {
+        // Coming back from Calendar or Map, a page is as you left it; only a second tap on it acts on it.
+        val returning = page != IxPage.LIST
+        page = IxPage.LIST
+        if (next == mode && returning) return
         if (next == mode) {
             if (next == BarMode.SAVE) scope.launch { listState.animateScrollToItem(0) }
             runCatching { barFocus.requestFocus() }
@@ -360,6 +362,24 @@ private fun IndexAppContent(
             vault.knownPlaceId = null
         }
         mode = next
+    }
+
+    fun selectPage(next: BarPage) {
+        when (next) {
+            BarPage.SAVE -> selectMode(BarMode.SAVE)
+            BarPage.FIND -> selectMode(BarMode.FIND)
+            BarPage.CALENDAR -> {
+                dismissKeyboard()
+                // A second tap glides back to today, as a second tap on Save goes back to the top.
+                if (page == IxPage.CALENDAR) vault.datesTodaySignal++ else vault.showDates(KistClock.today())
+                page = IxPage.CALENDAR
+            }
+            BarPage.MAP -> {
+                dismissKeyboard()
+                if (page != IxPage.MAP) refreshPhoneLocation()
+                page = IxPage.MAP
+            }
+        }
     }
 
     fun askNow(question: String) {
@@ -417,20 +437,12 @@ private fun IndexAppContent(
                 .statusBarsPadding()
                 .then(if (keyboardVisible) Modifier.imePadding() else Modifier.navigationBarsPadding())
         ) {
-            // Pages are sheets of one stack: going deeper slides the next one in from the right, going back from the left.
-            AnimatedContent(
-                targetState = page,
-                transitionSpec = {
-                    val forward = targetState.depth >= initialState.depth
-                    (slideInHorizontally(IxMotion.page()) { if (forward) it else -it })
-                        .togetherWith(slideOutHorizontally(IxMotion.page()) { if (forward) -it / 4 else it })
-                        .apply { targetContentZIndex = if (forward) 1f else 0f }
-                },
-                label = "page"
-            ) { shownPage ->
-            when (shownPage) {
+            Column(Modifier.fillMaxSize()) {
+            // The pages stand side by side under one bar, so changing page is a cut and the bar stays where it is.
+            Box(Modifier.weight(1f)) {
+            when (page) {
                 IxPage.CALENDAR -> Column(Modifier.fillMaxSize().background(c.bg)) {
-                    PageHeader("Back", "Calendar", onBack = { page = IxPage.LIST })
+                    PageHeader("", "Calendar", onBack = {})
                     IndexCalendar(
                         sections = vault.dates,
                         listState = vault.datesListState,
@@ -441,11 +453,10 @@ private fun IndexAppContent(
                         onFocusConsumed = { vault.datesFocusDay = null },
                         todaySignal = vault.datesTodaySignal
                     )
-                    PageFoot("Back", { page = IxPage.LIST }) { IxKey("Today", { vault.datesTodaySignal++ }) }
                 }
 
                 IxPage.MAP -> Column(Modifier.fillMaxSize().background(c.bg)) {
-                    PageHeader("Back", "Map", onBack = { page = IxPage.LIST })
+                    PageHeader("", "Map", onBack = {})
                     IxRule()
                     val offline by container.offlineAreas.state.collectAsStateWithLifecycle()
                     val paletteColors = LocalMapColors.current
@@ -477,7 +488,6 @@ private fun IndexAppContent(
                             if (!saved) Toast.makeText(context, "Zoom in to save a smaller area", Toast.LENGTH_SHORT).show()
                         }
                     )
-                    PageFoot("Back", { page = IxPage.LIST })
                 }
 
                 IxPage.LIST -> Column(Modifier.fillMaxSize().background(c.bg)) {
@@ -557,58 +567,53 @@ private fun IndexAppContent(
                             )
                         }
                     }
-                    val hits = remember(vault.result, searching, finding) {
-                        if (finding && searching) closeMatches(vault.result.records, vault.result.ranks).size else null
-                    }
-                    IndexBar(
-                        mode = mode,
-                        onSelectMode = ::selectMode,
-                        // While an answer is being written the page above shows it; the bar does not repeat it.
-                        status = status.takeUnless { ask.isQuerying && finding },
-                        draftText = draftText,
-                        onDraftTextChange = { draftText = it },
-                        draftMediaUri = draftMediaUri,
-                        onRemoveMedia = { draftMediaUri = null },
-                        onCamera = ::launchCamera,
-                        onPhotos = ::launchGallery,
-                        onFile = ::launchFiles,
-                        onSave = ::submitCapture,
-                        find = FindBarState(
-                            text = if (conversation) ask.queryText else vault.query,
-                            onTextChange = { if (conversation) ask.queryText = it else vault.query = it },
-                            placeholder = if (conversation) "Ask a follow-up…" else "Search or ask…",
-                            onAsk = { askNow(if (conversation) ask.queryText else vault.query) },
-                            onSubmit = {
-                                val text = if (conversation) ask.queryText else vault.query
-                                if (conversation || looksLikeQuestion(text)) askNow(text) else {
-                                    rememberSearch(text)
-                                    dismissKeyboard()
-                                }
-                            },
-                            busy = ask.isQuerying,
-                            onStop = ask::cancel,
-                            // The same close matches the page's headline counts.
-                            hits = hits
-                        ),
-                        focusRequester = barFocus,
-                        onFocusChange = {
-                            barFocused = it
-                            composerTouchZone.isFocused = it
-                        },
-                        onCalendar = {
-                            dismissKeyboard()
-                            vault.showDates(KistClock.today())
-                            page = IxPage.CALENDAR
-                        },
-                        onMap = {
-                            dismissKeyboard()
-                            refreshPhoneLocation()
-                            page = IxPage.MAP
-                        },
-                        onNewQuestion = if (finding && conversation && !ask.isQuerying) ask::newConversation else null
-                    )
                 }
             }
+            }
+            val hits = remember(vault.result, searching, finding) {
+                if (finding && searching) closeMatches(vault.result.records, vault.result.ranks).size else null
+            }
+            IndexBar(
+                page = when (page) {
+                    IxPage.CALENDAR -> BarPage.CALENDAR
+                    IxPage.MAP -> BarPage.MAP
+                    IxPage.LIST -> if (finding) BarPage.FIND else BarPage.SAVE
+                },
+                onSelectPage = ::selectPage,
+                // While an answer is being written the page above shows it; the bar does not repeat it.
+                status = status.takeUnless { ask.isQuerying && finding && page == IxPage.LIST },
+                draftText = draftText,
+                onDraftTextChange = { draftText = it },
+                draftMediaUri = draftMediaUri,
+                onRemoveMedia = { draftMediaUri = null },
+                onCamera = ::launchCamera,
+                onPhotos = ::launchGallery,
+                onFile = ::launchFiles,
+                onSave = ::submitCapture,
+                find = FindBarState(
+                    text = if (conversation) ask.queryText else vault.query,
+                    onTextChange = { if (conversation) ask.queryText = it else vault.query = it },
+                    placeholder = if (conversation) "Ask a follow-up…" else "Search or ask…",
+                    onAsk = { askNow(if (conversation) ask.queryText else vault.query) },
+                    onSubmit = {
+                        val text = if (conversation) ask.queryText else vault.query
+                        if (conversation || looksLikeQuestion(text)) askNow(text) else {
+                            rememberSearch(text)
+                            dismissKeyboard()
+                        }
+                    },
+                    busy = ask.isQuerying,
+                    onStop = ask::cancel,
+                    // The same close matches the page's headline counts.
+                    hits = hits
+                ),
+                focusRequester = barFocus,
+                onFocusChange = {
+                    barFocused = it
+                    composerTouchZone.isFocused = it
+                },
+                onNewQuestion = if (finding && conversation && !ask.isQuerying) ask::newConversation else null
+            )
             }
 
             // The memory page covers whatever is under it, so Back always returns to where you were.

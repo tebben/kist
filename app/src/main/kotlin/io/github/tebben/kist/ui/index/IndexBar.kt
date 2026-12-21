@@ -2,7 +2,7 @@ package io.github.tebben.kist.ui.index
 
 import android.net.Uri
 import android.provider.OpenableColumns
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,11 +30,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -59,7 +57,11 @@ import io.github.tebben.kist.ui.components.rememberKistHaptics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** What the writing line does: write something down, or search and ask. */
 internal enum class BarMode { SAVE, FIND }
+
+/** The pages of the app, in the order the bar names them. */
+internal enum class BarPage(val label: String) { SAVE("Save"), FIND("Find"), CALENDAR("Calendar"), MAP("Map") }
 
 /** Everything the Find side of the bar needs; kept together so the bar's signature stays readable. */
 internal class FindBarState(
@@ -77,16 +79,17 @@ internal class FindBarState(
 )
 
 /**
- * The one bar, set on the same columns as the list above it. The writing line is the next entry: the time stands in
- * the time column and the text starts where every entry's text starts. In Find that column counts the hits. Under it
- * hang the four pages, each from its own piece of rule ([BarPages]); while there is something to save they make way
- * for the tools and the orange Save key, so the bar keeps its height when you start to type. [status] is the short
- * sentence shown while Kist is working; [onNewQuestion] shows the key that starts a new conversation.
+ * The one bar, on every page and set on the same columns as the list above it. The writing line is the next entry:
+ * the time stands in the time column and the text starts where every entry's text starts. In Find that column counts
+ * the hits. Under one thin rule stand the four pages ([BarPages]); while there is something to save they make way
+ * for the tools and the orange Save key, so the bar keeps its height when you start to type. Calendar and Map have
+ * nothing to write, so there the bar is the pages alone. [status] is the short sentence shown while Kist is working;
+ * [onNewQuestion] shows the key that starts a new conversation.
  */
 @Composable
 internal fun IndexBar(
-    mode: BarMode,
-    onSelectMode: (BarMode) -> Unit,
+    page: BarPage,
+    onSelectPage: (BarPage) -> Unit,
     status: String?,
     draftText: String,
     onDraftTextChange: (String) -> Unit,
@@ -99,18 +102,17 @@ internal fun IndexBar(
     find: FindBarState,
     focusRequester: FocusRequester,
     onFocusChange: (Boolean) -> Unit,
-    onCalendar: () -> Unit,
-    onMap: () -> Unit,
     modifier: Modifier = Modifier,
     onNewQuestion: (() -> Unit)? = null
 ) {
     val c = LocalIndexColors.current
-    val onFind = mode == BarMode.FIND
+    val onFind = page == BarPage.FIND
+    val writes = page == BarPage.SAVE || onFind
     val haptics = rememberKistHaptics()
-    val canSave = !onFind && (draftText.isNotBlank() || draftMediaUri != null)
+    val canSave = page == BarPage.SAVE && (draftText.isNotBlank() || draftMediaUri != null)
     Column(modifier.fillMaxWidth().background(c.bg).registerComposerTouchZone()) {
         if (status != null) IxWorkingRule(thick = c.ruleThick) else IxRule()
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (writes) Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (onFind) FindGutter(find.hits) else NowGutter()
             Column(Modifier.weight(1f)) {
                 if (onFind) {
@@ -165,30 +167,21 @@ internal fun IndexBar(
                 }
             }
         }
+        if (writes) IxRule(Modifier.padding(horizontal = 16.dp), thick = 1.dp, color = c.hair)
         if (canSave) {
-            Column(Modifier.fillMaxWidth().height(BAR_FOOT).padding(horizontal = 16.dp)) {
-                IxRule(thick = 1.dp, color = c.hair)
-                Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.padding(start = TEXT_COLUMN).offset(x = -TOOL_INSET)) { CaptureTools(onCamera, onPhotos, onFile) }
-                    Box(Modifier.weight(1f))
-                    IxKey("Save", { haptics.confirm(); onSave() }, Modifier.width(120.dp), icon = IxGlyph.CHECK, style = IxKeyStyle.PRIMARY, height = 44.dp)
-                }
+            Row(Modifier.fillMaxWidth().height(BAR_FOOT).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(start = TEXT_COLUMN).offset(x = -TOOL_INSET)) { CaptureTools(onCamera, onPhotos, onFile) }
+                Box(Modifier.weight(1f))
+                IxKey("Save", { haptics.confirm(); onSave() }, Modifier.width(120.dp), icon = IxGlyph.CHECK, style = IxKeyStyle.PRIMARY, height = 44.dp)
             }
         } else {
-            BarPages(
-                listOf(
-                    BarPage("Save", mode == BarMode.SAVE, "Save tab") { onSelectMode(BarMode.SAVE) },
-                    BarPage("Find", onFind, "Find tab") { onSelectMode(BarMode.FIND) },
-                    BarPage("Calendar", onClick = onCalendar),
-                    BarPage("Map", onClick = onMap)
-                )
-            )
+            BarPages(page, onSelectPage)
         }
     }
 }
 
 /** Height of the bar's lower row, the same for the pages and for the tools with the Save key. */
-private val BAR_FOOT = 50.dp
+private val BAR_FOOT = 48.dp
 
 /** From the page margin to where the text of an entry starts: the time column and its gap, as in [EntryRow]. */
 private val TEXT_COLUMN = 56.dp
@@ -217,21 +210,18 @@ private fun BarGutter(value: String, label: String) {
     }
 }
 
-/** One page in the bar. [on] is null for a page that opens over the bar and so is never the one you are in. */
-private class BarPage(val label: String, val on: Boolean? = null, val description: String = label, val onClick: () -> Unit)
-
 /**
- * The pages side by side, each hanging from its own piece of rule. The page you are in has the heavy piece and the
- * wordmark's full stop. Every page gets its word's width plus an equal share of what is left, so a longer word is
- * not cramped and one more page still fits.
+ * The pages side by side in one heavy size; the one you are in is in ink and has the wordmark's full stop. Every page
+ * gets its word's width plus an equal share of what is left, so a longer word is not cramped and one more page still
+ * fits.
  */
 @Composable
-private fun BarPages(pages: List<BarPage>) {
+private fun BarPages(current: BarPage, onSelect: (BarPage) -> Unit) {
     val density = LocalDensity.current
     // The words stop growing where four of them would no longer fit on a narrow phone.
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
         Layout(
-            content = { pages.forEach { BarPageCell(it) } },
+            content = { BarPage.entries.forEach { page -> BarPageCell(page, on = page == current) { onSelect(page) } } },
             modifier = Modifier.fillMaxWidth().height(BAR_FOOT).padding(horizontal = 16.dp)
         ) { cells, constraints ->
             val gap = 8.dp.roundToPx()
@@ -253,31 +243,25 @@ private fun BarPages(pages: List<BarPage>) {
 }
 
 @Composable
-private fun BarPageCell(page: BarPage) {
+private fun BarPageCell(page: BarPage, on: Boolean, onClick: () -> Unit) {
     val c = LocalIndexColors.current
-    val on = page.on == true
-    // Both marks move along one axis: the heavy piece is drawn out over the thin one, the full stop grows.
-    val drawn by animateFloatAsState(if (on) 1f else 0f, IxMotion.fast(), label = "page rule")
+    // The full stop grows out of nothing beside the word that is on.
+    val stop by animateDpAsState(if (on) 5.dp else 0.dp, IxMotion.fast(), label = "full stop")
     Box(
         Modifier
             .fillMaxSize()
-            .clickable(role = if (page.on != null) Role.Tab else Role.Button, onClick = page.onClick)
+            .clickable(role = Role.Tab, onClick = onClick)
             .semantics {
-                contentDescription = page.description
-                page.on?.let { selected = it }
-            }
-            .drawBehind {
-                drawRect(c.line, size = Size(size.width, 1.dp.toPx()))
-                drawRect(c.ink, size = Size(size.width * drawn, 3.dp.toPx()))
-            }
+                contentDescription = page.label + " tab"
+                selected = on
+            },
+        contentAlignment = Alignment.CenterStart
     ) {
-        Row(Modifier.padding(top = 13.dp)) {
+        Row {
             Text(page.label, style = Ix.heavy(18f, -0.033f), color = if (on) c.ink else c.ink3, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
             // The stop's room is always kept, so no word shifts when the page changes. Its foot stands on the baseline.
-            if (page.on != null) {
-                Box(Modifier.padding(start = 2.dp).width(5.dp).height(5.dp).alignBy { it.measuredHeight }) {
-                    Box(Modifier.size(5.dp * drawn).align(Alignment.BottomStart).background(c.accent))
-                }
+            Box(Modifier.padding(start = 2.dp).size(5.dp).alignBy { it.measuredHeight }) {
+                Box(Modifier.size(stop).align(Alignment.BottomStart).background(c.accent))
             }
         }
     }
