@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.DefaultSpaces
 import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.LocationSource
@@ -234,6 +235,10 @@ class KistDatabaseHelper(
                 // v14 (ADR 0023): the user can fix a memory's event (another date, or "not an event").
                 createUserEventsTable(db)
             }
+            if (oldVersion < 15) {
+                // v15: "Captured image" and the like leave the full-text index; only derived rows change.
+                clearPlaceholderText(db)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -437,6 +442,27 @@ class KistDatabaseHelper(
     }
 
     /**
+     * v15: a capture without a note is indexed on its file name alone, as [FtsIndex.rawText] writes it now. A memory
+     * whose text the user edited is left as it is.
+     */
+    private fun clearPlaceholderText(db: SQLiteDatabase) {
+        createUserEditsTable(db)
+        val names = CapturePlaceholders.all.toTypedArray()
+        val placeholders = names.joinToString(",") { "?" }
+        db.execSQL(
+            """
+            UPDATE $FTS_TABLE SET raw_text =
+                COALESCE((SELECT r.media_name FROM raw_memories r WHERE r.id = $FTS_TABLE.docid), '')
+            WHERE docid IN (
+                SELECT id FROM raw_memories
+                WHERE raw_text IN ($placeholders) AND id NOT IN (SELECT memory_id FROM memory_user_edits)
+            )
+            """.trimIndent(),
+            names
+        )
+    }
+
+    /**
      * v11 (ADR 0020): converts legacy float32 vector BLOBs (`dimensions * 4` bytes) in-place to symmetric int8
      * (`7 + dimensions` bytes), cutting `memory_vectors` roughly 4× on disk and in backups without re-embedding.
      * Paginated by `rowid` so large vaults upgrade in < 1 MB of heap.
@@ -579,7 +605,7 @@ class KistDatabaseHelper(
         /** A restore swap is renames plus one open; anything waiting longer gives up with an exception. */
         private const val SWAP_WAIT_SECONDS = 60L
         private const val VECTOR_COMPACT_BATCH = 256
-        const val DATABASE_VERSION = 14
+        const val DATABASE_VERSION = 15
         const val FTS_TABLE = "memory_fts"
         const val VECTOR_TABLE = "memory_vectors"
         const val PIPELINE_VERSION = 6

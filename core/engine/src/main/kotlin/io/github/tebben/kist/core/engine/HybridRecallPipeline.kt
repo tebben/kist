@@ -242,15 +242,15 @@ class HybridRecallPipeline(
             periodIds = periodIds,
             periodWeight = PERIOD_FUSION_WEIGHT
         ).map { it.memoryId }
+        if (ranked.isEmpty()) return Retrieval(emptyList(), nearby, imageHitIds, periods)
+        val found = AskConversation.withoutSavedAnswers(searchSource.getRecordsByIds(ranked), searchSource).associateBy { it.raw.id }
+        val usable = ranked.filter { it in found }
         // The best memories of the period always get in; the other places go by rank, so a memory that matches the
         // question well is still found when the user has the day wrong.
-        val ofPeriod = periodIds.take(unreserved(topK)).toSet()
-        val others = ranked.filter { it !in ofPeriod }.take(topK - ofPeriod.size)
-        val fusedIds = ranked.filter { it in ofPeriod || it in others }
-
-        if (fusedIds.isEmpty()) return Retrieval(emptyList(), nearby, imageHitIds, periods)
-        val fetched = searchSource.getRecordsByIds(fusedIds).associateBy { it.raw.id }
-        return Retrieval(fusedIds.mapNotNull { fetched[it] }, nearby, imageHitIds, periods)
+        val ofPeriod = periodIds.filter { it in found }.take(unreserved(topK)).toSet()
+        val others = usable.filter { it !in ofPeriod }.take(topK - ofPeriod.size)
+        val records = usable.filter { it in ofPeriod || it in others }.mapNotNull { found[it] }
+        return Retrieval(records, nearby, imageHitIds, periods)
     }
 
     /**

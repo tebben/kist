@@ -56,4 +56,10 @@ class EmbeddingDocumentTest {
         )
         assertEquals("Boodschappen\nmelk\nbrood\nA grocery list.", text)
     }
+
+    @Test
+    fun `a placeholder is left out unless there is nothing else`() {
+        assertEquals("IMG_1.jpg\nA red bike", EmbeddingDocument.build(EmbeddingDocument.Parts("Captured image", fileName = "IMG_1.jpg", caption = "A red bike")))
+        assertEquals("Captured image", EmbeddingDocument.build(EmbeddingDocument.Parts("Captured image")))
+    }
 }

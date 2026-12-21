@@ -228,7 +228,7 @@ class KistRepository(
             FtsIndex.upsertRow(
                 db = db,
                 memoryId = insertedId,
-                rawText = listOfNotNull(cleanText, mediaName).joinToString(" "),
+                rawText = FtsIndex.rawText(cleanText, mediaName),
                 ocrText = "",
                 summary = "",
                 structuredFacts = "",

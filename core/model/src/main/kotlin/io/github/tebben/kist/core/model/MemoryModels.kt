@@ -84,7 +84,7 @@ object CapturePlaceholders {
     const val NOTE = "Saved note"
     const val IMAGE = "Captured image"
     const val FILE = "Saved file"
-    private val all = setOf(NOTE, IMAGE, FILE, "Captured photo", "Captured receipt")
+    val all = setOf(NOTE, IMAGE, FILE, "Captured photo", "Captured receipt")
 
     fun forKind(kind: MemoryKind): String = when (kind) {
         MemoryKind.FACT -> NOTE

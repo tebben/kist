@@ -213,6 +213,30 @@ class TemporalQueryRouterTest {
     }
 
     @Test
+    fun `a saved answer is no source while the memories it cites exist`() = runBlocking {
+        fun saved(id: Long, sources: List<Pair<String, String>>) = record(
+            id, MemoryKind.FACT, AskConversation.answerMemoryText("When is the dentist?", "On 2026-12-21 at 11:00.", sources), "2026-12-18"
+        )
+        val wrong = saved(30, listOf("MEM·005" to "Tandarts"))
+        val orphan = saved(31, listOf("MEM·404" to "Deleted"))
+        val unsourced = saved(32, emptyList())
+        val edited = wrong.copy(raw = wrong.raw.copy(id = 33, editedText = wrong.raw.text + "\nChecked with the dentist."))
+        val own = record(34, MemoryKind.FACT, "Q: wat neem ik mee?\nA: wijn", "2026-12-18")
+        val all = listOf(wrong, orphan, unsourced, edited, own, dentist)
+        assertEquals(listOf(31L, 33L, 34L, 5L), AskConversation.withoutSavedAnswers(all, source).map { it.raw.id })
+
+        val searching = object : MemorySearchSource by source {
+            override suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int) = listOf(30L, 5L)
+            override suspend fun getRecordsByIds(ids: List<Long>) = (vault + all).distinctBy { it.raw.id }.filter { it.raw.id in ids }
+            override suspend fun listEventCandidates(spaceId: Long?) = vault + wrong
+        }
+        val pipeline = HybridRecallPipeline(searching, LocalHeuristicEmbeddingEngine(), StubLlmEngine())
+        assertEquals(listOf(5L), pipeline.retrieveTopCandidates("dentist", null, 5).map { it.raw.id })
+        val agenda = TemporalQueryRouter.resolve("Welke afspraken heb ik volgende week?", today, null, searching)!!
+        assertTrue(agenda.records.none { it.raw.id == 30L })
+    }
+
+    @Test
     fun `a topic no event is about leaves the places to search`() = runBlocking {
         val missed = TemporalQueryRouter.resolve("Wat staat er gepland voor de badkamer?", today, null, source)!!
         assertTrue(missed.records.isEmpty())

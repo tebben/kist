@@ -2,6 +2,7 @@ package io.github.tebben.kist.core.data
 
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
+import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.FtsRanker
 import io.github.tebben.kist.core.model.MemoryMarkdown
 import io.github.tebben.kist.core.model.MemoryRecord
@@ -66,10 +67,14 @@ internal object FtsIndex {
 
     /**
      * FTS `raw_text`: the effective text plus the original file name, so `factuur coolblue` finds the PDF. Markdown
-     * symbols are dropped first ([MemoryMarkdown.toPlainText]) so `**` or `#` never reach the index.
+     * symbols are dropped first ([MemoryMarkdown.toPlainText]) so `**` or `#` never reach the index, and neither does
+     * a "Captured image" placeholder, which would make every photo without a note match "image".
      */
-    fun rawText(raw: RawMemory): String =
-        listOfNotNull(MemoryMarkdown.toPlainText(raw.text), raw.mediaName).joinToString(" ")
+    fun rawText(raw: RawMemory): String = rawText(raw.text, raw.mediaName)
+
+    fun rawText(text: String, mediaName: String?): String =
+        listOfNotNull(MemoryMarkdown.toPlainText(text).takeUnless { CapturePlaceholders.isPlaceholder(text) }, mediaName)
+            .joinToString(" ")
 
     /** Best-scoring memory ids for [query]'s content words (prefix match), recency breaking ties. */
     fun searchIds(db: SQLiteDatabase, query: String, spaceId: Long?, limit: Int): List<Long> {

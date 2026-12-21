@@ -215,7 +215,10 @@ object TemporalQueryRouter {
         fallbackCandidates: List<MemoryRecord>,
         maxRecords: Int
     ): TemporalResult {
-        val pool = (searchSource.listEventCandidates(spaceId) + fallbackCandidates).distinctBy { it.raw.id }
+        val pool = AskConversation.withoutSavedAnswers(
+            (searchSource.listEventCandidates(spaceId) + fallbackCandidates).distinctBy { it.raw.id },
+            searchSource
+        )
         val allEvents = EventAgenda.resolveAll(pool, today)
         val window = intent.window
         val inWindow = allEvents.filter { row ->

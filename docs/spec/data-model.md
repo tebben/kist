@@ -1,4 +1,4 @@
-# Data Model & SQLite Schema (`kist.db` · v14)
+# Data Model & SQLite Schema (`kist.db` · v15)
 
 Implemented in `core/data/.../KistDatabaseHelper.kt`.
 
@@ -173,3 +173,4 @@ CREATE TABLE chat_space_scopes (
 15. **Moved dates** (ADR 0022, v12) live in `memory_user_dates`. Records read the picked day as `captured_date` (original in `RawMemory.originalDate`); Stream / Vault order and `streamPositionOf` use `COALESCE(ud.captured_date, r.captured_date)`. RESET, or picking the saved day, deletes the row.
 16. **Failures are recorded, not swallowed** (v13). An exception during a memory's read, or an AI pass that fails or returns nothing usable, writes one `enrichment_failures` row (an `INDEX` failure outranks a later `AI` one) and the batch moves on to the next memory. A memory whose very first read fails goes from `PENDING` to `FAILED`, so it no longer shows READING… or keeps the worker retrying; an already indexed memory keeps what it had. The row is deleted when that step next succeeds: the Inspector's **RE-INDEX** key (`KistRepository.reindexMemory`, one memory, AI pass inline), Local Engine's **retry failed** (`retryFailedMemories`) or **Re-index vault**. Automatic passes do not retry `FAILED` reads; the AI backlog still retries `AI` failures as before.
 17. **Event fixes** (ADR 0023, v14) live in `memory_user_events`. `EventResolver.resolve` applies them (NONE hides the memory from DATES, the reminder and the calendar tile; EVENT wins over the detected date and is marked `isSetByUser`); Ask's prompt lists the set date first. RESET / UNDO deletes the row.
+18. **Placeholders are not searchable** (v15). A photo or file without a note stores `raw_text` such as `Captured image`; `memory_fts.raw_text` and the text vector leave that out and keep the file name. The v15 upgrade rewrites those full-text rows only; existing vectors follow when a memory is next re-indexed.

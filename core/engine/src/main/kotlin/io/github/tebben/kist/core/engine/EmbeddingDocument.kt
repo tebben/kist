@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.MemoryMarkdown
 
 /**
@@ -12,7 +13,7 @@ import io.github.tebben.kist.core.model.MemoryMarkdown
 object EmbeddingDocument {
 
     data class Parts(
-        /** The user's own text (effective text, including edits). */
+        /** The user's own text (effective text, including edits); a "Captured image" placeholder is left out. */
         val note: String?,
         val fileName: String? = null,
         /** VLM description of the image. */
@@ -27,6 +28,12 @@ object EmbeddingDocument {
     )
 
     fun build(parts: Parts): String {
+        // Nearly every photo without a note would share these words, which pulls their vectors together.
+        val note = parts.note?.takeUnless(CapturePlaceholders::isPlaceholder)
+        return join(parts.copy(note = note)).ifEmpty { parts.note.orEmpty() }
+    }
+
+    private fun join(parts: Parts): String {
         val kept = mutableListOf<String>()
         val seen = StringBuilder(" ")
         // Markdown symbols carry no meaning for the embedder; the words do.
