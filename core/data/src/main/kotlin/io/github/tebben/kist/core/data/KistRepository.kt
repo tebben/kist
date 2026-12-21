@@ -642,7 +642,7 @@ class KistRepository(
             currentCoroutineContext().ensureActive()
             val copy = mediaManager.resolveMediaFile(relPath) ?: return@mapNotNull null
             val (lat, lon) = mediaManager.originalLocationByName(name, copy) ?: return@mapNotNull null
-            enrichmentMutex.withLock {
+            passLock.withLock { writeLock.withLock {
                 val inserted = placeStore.insertLocation(
                     dbHelper.writableDatabase,
                     id,
@@ -650,7 +650,7 @@ class KistRepository(
                 )
                 if (inserted) updatePlaceLocked(id)
                 id.takeIf { inserted }
-            }
+            } }
         }.also { if (it.isNotEmpty()) notifyChanged() }
     }
 
