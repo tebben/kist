@@ -29,6 +29,10 @@ is a small set with our own labels, and it does not cover EmbeddingGemma scores,
 6. **`MEM·014` in a note is tappable** (also `MEM 14`, `MEM-14`, `MEM.14`; capitals only). It opens that memory and does
    not create a link.
 7. **Markdown export:** `linked` codes in the front matter and a `## Linked` list of relative links under the text.
+8. **Ask:** when one of the best two hits has a linked memory that did not get a place, the one that fits the question
+   best takes the fifth place, with a line saying which record it belongs with. At most one, never links of links, so
+   the prompt does not grow. Questions about a period, the agenda or spending skip this, a chosen Space still applies,
+   and the linked memory is a source only when the answer cites it.
 
 Rejected: automatic links (see the numbers above), link types (a form to fill in for what both entries already say),
 and transitive links (one wrong link would pull in a whole cluster).
@@ -36,4 +40,6 @@ and transitive links (one wrong link would pull in a whole cluster).
 ## Consequences
 
 - An older Kist cannot restore a backup made with v16, as with every schema change.
-- Ask does not read links yet, and Kist does not suggest any yet. Both follow separately and need a phone eval first.
+- The linked memory pushes out the fifth hit, which can be one the question wanted when it asks for a list. The `LINKED`
+  questions of the Ask eval cover the gain and the other questions the cost; the real models decide on the phone.
+- Kist does not suggest links yet. That follows separately, once EmbeddingGemma scores are measured on the phone.

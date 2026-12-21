@@ -59,8 +59,7 @@ Builds directly on `ReceiptFactExtractor` and `SpendingAnalyzer`:
 
 ### 6. Related Memories & Clickable `MEM·XXX` Cross-Links (`S–M`)
 `VectorStore` (`core/data/.../VectorStore.kt`) already keeps every memory's 768-dim EmbeddingGemma 2 vector hot in flat contiguous int8 RAM (`FlatInt8VectorSet`, ~1 ms scan, zero LLM cost):
-- **Shipped (ADR 0028):** links made by hand, the **Linked** section on the memory page, tappable `MEM·XXX` codes, and links in the Markdown export.
-- **Ask reads links:** one confirmed link of the best two hits may take the fifth place in the prompt.
+- **Shipped (ADR 0028):** links made by hand, the **Linked** section on the memory page, tappable `MEM·XXX` codes, links in the Markdown export, and one link of the best two hits in the Ask prompt.
 - **Suggested links:** at most three on the memory page, each with its reason, once EmbeddingGemma scores are measured on the phone.
 
 ### 7. People Index (`M`)

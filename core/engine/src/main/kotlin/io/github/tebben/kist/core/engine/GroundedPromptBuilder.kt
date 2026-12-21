@@ -49,6 +49,9 @@ object GroundedPromptBuilder {
     /** Record line listing the dates found in its text ([EventDateExtractor]), e.g. `2026-09-18 16:30 (Friday)`. */
     const val DATES_LABEL = "Dates named:"
 
+    /** Record line for a memory that is in the Archive because the user linked it to a hit (ADR 0028). */
+    const val LINKED_LABEL = "Linked by the user, belongs with:"
+
     /** Dates per record in the prompt; tickets repeat theirs, and longer lists are mostly noise. */
     const val MAX_DATES_PER_RECORD = 3
 
@@ -176,6 +179,8 @@ object GroundedPromptBuilder {
         now: LocalTime? = null,
         /** Code of the record whose image is attached to this multimodal request (e.g. `MEM·014`), or null. */
         attachedImageCode: String? = null,
+        /** Code of the record each linked memory belongs with, by the linked memory's id. */
+        linkedTo: Map<Long, String> = emptyMap(),
         /** What long records are excerpted around: for a follow-up, its words plus those of the question it continues. */
         passageQuery: String = question,
         charBudget: Int = PROMPT_CHAR_BUDGET - systemPrompt().length
@@ -208,7 +213,7 @@ object GroundedPromptBuilder {
         var rawCap = MAX_RAW_CHARS_PER_RECORD
         var ocrCap = MAX_OCR_CHARS_PER_RECORD
         var kept = candidates
-        var archive = renderArchive(kept, today, passageQuery, rawCap, ocrCap)
+        var archive = renderArchive(kept, today, passageQuery, linkedTo, rawCap, ocrCap)
         while (archive.length > recordBudget && kept.size > 1) {
             if (rawCap > MIN_EXCERPT_CHARS || ocrCap > MIN_EXCERPT_CHARS) {
                 rawCap = maxOf(MIN_EXCERPT_CHARS, rawCap * 3 / 4)
@@ -216,18 +221,32 @@ object GroundedPromptBuilder {
             } else {
                 kept = kept.dropLast(1)
             }
-            archive = renderArchive(kept, today, passageQuery, rawCap, ocrCap)
+            archive = renderArchive(kept, today, passageQuery, linkedTo, rawCap, ocrCap)
         }
         return head + archive + tail
     }
 
-    private fun renderArchive(records: List<MemoryRecord>, today: LocalDate, query: String, rawCap: Int, ocrCap: Int): String =
-        buildString { records.forEach { appendRecord(it, today, query, rawCap, ocrCap) } }
+    private fun renderArchive(
+        records: List<MemoryRecord>,
+        today: LocalDate,
+        query: String,
+        linkedTo: Map<Long, String>,
+        rawCap: Int,
+        ocrCap: Int
+    ): String = buildString { records.forEach { appendRecord(it, today, query, linkedTo[it.raw.id], rawCap, ocrCap) } }
 
-    private fun StringBuilder.appendRecord(rec: MemoryRecord, today: LocalDate, query: String, rawCap: Int, ocrCap: Int) {
+    private fun StringBuilder.appendRecord(
+        rec: MemoryRecord,
+        today: LocalDate,
+        query: String,
+        linkedTo: String?,
+        rawCap: Int,
+        ocrCap: Int
+    ) {
         append("[${rec.raw.code}] (${rec.raw.capturedDate} ${rec.raw.capturedTime}")
         PlaceLabels.display(rec)?.let { append(" · $it") }
         appendLine(" · ${rec.space.name}):")
+        linkedTo?.let { appendLine("$LINKED_LABEL [$it]") }
         val rawExcerpt = PassageExtractor.extract(
             text = rec.raw.text,
             query = query,

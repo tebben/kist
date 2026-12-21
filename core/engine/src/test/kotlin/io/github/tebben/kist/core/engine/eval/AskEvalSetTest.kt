@@ -3,6 +3,7 @@ package io.github.tebben.kist.core.engine.eval
 import io.github.tebben.kist.core.engine.AskConversation
 import io.github.tebben.kist.core.engine.ConversationTurn
 import io.github.tebben.kist.core.engine.EmbeddingDocument
+import io.github.tebben.kist.core.engine.GroundedPromptBuilder
 import io.github.tebben.kist.core.engine.HybridRecallPipeline
 import io.github.tebben.kist.core.engine.LlmEngine
 import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
@@ -145,7 +146,12 @@ class AskEvalSetTest {
     }
 
     /** What one question puts in front of the model: the memory keys and the whole prompt. */
-    private fun ask(question: String, vararg earlier: ConversationTurn): Pair<List<String>, String> = runBlocking {
+    private fun ask(
+        question: String,
+        vararg earlier: ConversationTurn,
+        links: List<Pair<String, String>> = EvalVault.links,
+        spaceId: Long? = null
+    ): Pair<List<String>, String> = runBlocking {
         val records = buildRecords()
         val embedder = LocalHeuristicEmbeddingEngine()
         val vectors = records.associate { it.raw.id to embedder.embedDocument(vectorInput(it)) }
@@ -159,8 +165,8 @@ class AskEvalSetTest {
             }
         }
         var keys = emptyList<String>()
-        HybridRecallPipeline(InMemorySource(records, vectors), embedder, llm).ask(
-            question, EvalVault.TODAY, history = earlier.toList(),
+        HybridRecallPipeline(InMemorySource(records, vectors, links), embedder, llm).ask(
+            question, EvalVault.TODAY, spaceId = spaceId, history = earlier.toList(),
             onCandidates = { found -> keys = found.map { EvalVault.memories[(it.raw.id - 1).toInt()].key } }
         )
         keys to seen
@@ -175,6 +181,45 @@ class AskEvalSetTest {
         val wrongDay = ask("Wat was de wifi code voor gasten, van 5 december?").first
         assertTrue(wrongDay.toString(), "wifi_guest" in wrongDay && "ah_dec05" in wrongDay)
         assertTrue(ask("Wat heb ik afgelopen zaterdag gedaan?").second.contains("The period the question names: 2026-12-12 (Saturday, 6 days ago)"))
+    }
+
+    @Test
+    fun `a memory linked to a top hit takes the last place`() {
+        for (case in AskEvalSet.cases.filter { it.category == EvalCategory.LINKED }) {
+            val without = ask(case.question, links = emptyList()).first
+            assertFalse("${case.id} needs no link", without.any { it in case.expected })
+            val (keys, prompt) = ask(case.question)
+            assertEquals(case.id, without.take(4) + case.expected, keys)
+            assertTrue(prompt, prompt.contains("${GroundedPromptBuilder.LINKED_LABEL} [MEM·"))
+        }
+    }
+
+    @Test
+    fun `of several links only the one that fits the question best is added`() {
+        val links = listOf("boiler_service", "travel_insurance", "monstera").map { "klm_lisbon" to it }
+        val keys = ask("Wat is de vlucht naar Lissabon en welke verzekering hebben we, met annulering?", links = links).first
+        assertEquals(5, keys.size)
+        assertTrue(keys.toString(), "travel_insurance" in keys)
+        val flight = ask("What's my flight number to Lisbon?", links = links.reversed()).first
+        assertEquals(flight, ask("What's my flight number to Lisbon?", links = links).first)
+        assertEquals(1, flight.count { key -> links.any { it.second == key } && key !in ask("What's my flight number to Lisbon?", links = emptyList()).first })
+    }
+
+    @Test
+    fun `links are not followed twice, across Spaces with a Space chosen, or for periods, agendas and totals`() {
+        val flight = "What's my flight number to Lisbon?"
+        val plain = ask(flight, links = emptyList()).first
+        assertEquals(plain, ask(flight, links = listOf("travel_insurance" to "stamppot_recipe")).first)
+        assertFalse("travel_insurance" in ask(flight, spaceId = spaces.getValue(EvalVault.Space.TRAVEL).id).first)
+        for (question in listOf(
+            "What did I do on 5 December?", "Welke afspraken heb ik volgende week?", "Hoeveel heb ik deze maand bij Albert Heijn uitgegeven?"
+        )) {
+            val without = ask(question, links = emptyList()).first
+            val links = EvalVault.memories.map { it.key }.filter { it !in without }.flatMap { other -> without.take(2).map { it to other } }
+            val (keys, prompt) = ask(question, links = links)
+            assertEquals(question, without, keys)
+            assertFalse(prompt.contains(GroundedPromptBuilder.LINKED_LABEL))
+        }
     }
 
     @Test
@@ -243,7 +288,8 @@ class AskEvalSetTest {
 
     private class InMemorySource(
         private val records: List<MemoryRecord>,
-        private val vectors: Map<Long, FloatArray>
+        private val vectors: Map<Long, FloatArray>,
+        private val links: List<Pair<String, String>> = EvalVault.links
     ) : MemorySearchSource {
         private fun text(r: MemoryRecord) = AnswerCheck.fold(
             listOfNotNull(r.raw.text, r.raw.mediaName, r.derived.ocrText, r.derived.summary, r.derived.structuredFacts,
@@ -261,6 +307,12 @@ class AskEvalSetTest {
                 .sortedByDescending { it.score }.take(limit)
 
         override suspend fun getRecordsByIds(ids: List<Long>): List<MemoryRecord> = records.filter { it.raw.id in ids }
+
+        override suspend fun linkedMemoryIds(memoryId: Long): List<Long> {
+            val key = EvalVault.memories[(memoryId - 1).toInt()].key
+            return links.mapNotNull { (a, b) -> if (a == key) b else if (b == key) a else null }
+                .map { other -> EvalVault.memories.indexOfFirst { it.key == other } + 1L }
+        }
 
         override suspend fun listReceipts(spaceId: Long?): List<MemoryRecord> =
             records.filter { it.mediaType == MediaType.RECEIPT }
