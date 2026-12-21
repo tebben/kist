@@ -20,7 +20,7 @@ Give one primary user (Pixel 7 Pro) a zero-friction, 100% local pocket archive f
    - Configurable **Enrichment Queue** (`IMMEDIATE` or `CHARGING + IDLE` via `HeavyEnrichmentWorker`).
 3. **Archive & Hybrid Search (`Find`):**
    - Ships with `Inbox` only (`INBOX`); users create, rename, recolour and delete custom Spaces from the Find page.
-   - Search as you type on the bar's line in Find. Spaces and types are listed on the Find page with their counts; picking one browses it inside Find and the line then searches within it. **Calendar** and **Map** open from the bar.
+   - Search as you type on the bar's line in Find. Spaces and types are listed on the Find page with their counts; picking one browses it inside Find and the line then searches within it. **Calendar** and **Map** are pages in the same bar.
    - Tapping any memory opens its page (ADR 0027): photo, event day or receipt total, a fact table, tags and a small map, with one edit page for title, note, Space, type, saved-on day and event (user edit and type overlays, ADR 0008, 0010), display-time Markdown with clickable links/dates (ADR 0015), full-screen media viewer (`FullScreenMediaViewer`), and calendar hand-off.
 4. **Grounded Recall (asking in `Find`):**
    - A question typed on the Find line is answered from the vault; the arrow key or a question mark asks instead of searching.

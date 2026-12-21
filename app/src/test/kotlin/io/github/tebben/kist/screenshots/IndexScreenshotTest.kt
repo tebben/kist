@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
@@ -31,23 +32,30 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.engine.backup.BackupManifest
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.ui.engine.BackupUiState
 import io.github.tebben.kist.ui.index.BackupMessageContent
 import io.github.tebben.kist.ui.index.BackupWorkingContent
+import io.github.tebben.kist.ui.index.BarPage
 import io.github.tebben.kist.ui.index.ConfirmRestoreContent
 import io.github.tebben.kist.ui.index.ExportPassphraseContent
+import io.github.tebben.kist.ui.index.FindBarState
+import io.github.tebben.kist.ui.index.IndexBar
 import io.github.tebben.kist.ui.index.IndexDark
 import io.github.tebben.kist.ui.index.IndexLight
 import io.github.tebben.kist.ui.index.IxRule
@@ -105,6 +113,9 @@ open class IndexScreenshotTest {
         seedMemories()
         ActivityScenario.launch(MainActivity::class.java).use {
             shot("01_list")
+            composeRule.onNodeWithContentDescription("Map tab").performTouchInput { down(center) }
+            shot("01a_held_page")
+            composeRule.onNodeWithContentDescription("Map tab").performTouchInput { cancel() }
             composeRule.onNode(hasSetTextAction()).performTextInput("Call the plumber about the kitchen tap")
             shot("01b_writing")
             composeRule.onAllNodesWithText("Save").onLast().performClick()
@@ -144,9 +155,12 @@ open class IndexScreenshotTest {
             settle()
             composeRule.onNodeWithContentDescription("Find tab").performClick()
             settle()
-            composeRule.onNodeWithText("Calendar").performClick()
+            composeRule.onNodeWithContentDescription("Calendar tab").performClick()
             settle()
             shot("07_calendar")
+            composeRule.onNodeWithContentDescription("Map tab").performClick()
+            settle()
+            shot("07b_map")
             Espresso.pressBack()
             settle()
             composeRule.onNodeWithText("Notes").performClick()
@@ -260,6 +274,51 @@ open class IndexScreenshotTest {
     fun backupDone() = renderSheet("14_backup_done") {
         BackupMessageContent("Backup saved", "1 284 memories and 412 files are in kist-backup-2026-12-16.kistbackup.", isError = false, onDismiss = {})
     }
+
+    /** The bar's states under each other, on a phone of ordinary width: 411 dp, and once on a narrow one. */
+    @Test
+    fun barStates() = renderIndex("15_bar") {
+        val c = LocalIndexColors.current
+        Column(Modifier.fillMaxSize().background(c.bg), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+            val ordinary = Modifier.width(411.dp)
+            Bar(ordinary)
+            Bar(ordinary, status = "Reading 12 items")
+            Bar(ordinary, draft = "Call the plumber about the kitchen tap, and ask what a new one costs")
+            Bar(ordinary, page = BarPage.FIND)
+            Bar(ordinary, page = BarPage.FIND, query = "bike", hits = 12)
+            Bar(ordinary, page = BarPage.FIND, newQuestion = true)
+            Bar(ordinary, page = BarPage.CALENDAR)
+            Bar(Modifier.width(340.dp), page = BarPage.FIND, query = "bike", hits = 1)
+        }
+    }
+
+    @Composable
+    private fun Bar(
+        modifier: Modifier,
+        page: BarPage = BarPage.SAVE,
+        status: String? = null,
+        draft: String = "",
+        query: String = "",
+        hits: Int? = null,
+        newQuestion: Boolean = false
+    ) = IndexBar(
+        page = page,
+        onSelectPage = {},
+        status = status,
+        draftText = draft,
+        onDraftTextChange = {},
+        draftMediaUri = null,
+        onRemoveMedia = {},
+        onCamera = {},
+        onPhotos = {},
+        onFile = {},
+        onSave = {},
+        find = FindBarState(query, {}, if (newQuestion) "Ask a follow-up…" else "Search or ask…", {}, {}, busy = false, onStop = {}, hits = hits),
+        focusRequester = remember { FocusRequester() },
+        onFocusChange = {},
+        modifier = modifier,
+        onNewQuestion = if (newQuestion) ({}) else null
+    )
 
     @Test
     fun emptyList() {
