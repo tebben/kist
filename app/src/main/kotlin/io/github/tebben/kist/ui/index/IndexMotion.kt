@@ -50,7 +50,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.LocalView
+import io.github.tebben.kist.ui.components.KistHaptics
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.unit.Dp
@@ -71,20 +75,28 @@ internal object IxMotion {
     fun <T> fast(): FiniteAnimationSpec<T> = tween(FAST, easing = snap)
 }
 
-/** Press feedback: the row or key takes a flat tint at once and drops it at once. No ripple. */
+/**
+ * Press feedback for everything tappable that is not a key (rows, bar words, tools, tabs): a flat tint at once,
+ * dropped at once, no ripple, and a light haptic tick when the tap lands. Keys and chips invert and tick themselves.
+ */
 internal class IxIndication(private val tint: Color) : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode = Node(interactionSource, tint)
     override fun equals(other: Any?) = other is IxIndication && other.tint == tint
     override fun hashCode() = tint.hashCode()
 
-    private class Node(private val source: InteractionSource, private val tint: Color) : Modifier.Node(), DrawModifierNode {
+    private class Node(private val source: InteractionSource, private val tint: Color) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
         private var pressed = 0
         override fun onAttach() {
             coroutineScope.launch {
                 source.interactions.collect { interaction ->
                     when (interaction) {
                         is PressInteraction.Press -> pressed++
-                        is PressInteraction.Release, is PressInteraction.Cancel -> pressed = (pressed - 1).coerceAtLeast(0)
+                        is PressInteraction.Release -> {
+                            pressed = (pressed - 1).coerceAtLeast(0)
+                            // On release, not on press: a touch that turns into a scroll is cancelled and stays silent.
+                            KistHaptics.tick(currentValueOf(LocalView))
+                        }
+                        is PressInteraction.Cancel -> pressed = (pressed - 1).coerceAtLeast(0)
                     }
                     invalidateDraw()
                 }
@@ -109,16 +121,24 @@ internal fun IxWorkingRule(modifier: Modifier = Modifier, thick: Dp = LocalIndex
     val at by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(WORKING_CYCLE_MS, easing = LinearEasing), RepeatMode.Restart),
         label = "position"
     )
     Box(
         modifier.fillMaxWidth().height(thick).background(c.hair).drawBehind {
-            val length = size.width * 0.28f
-            val x = -length + (size.width + length) * at
-            drawRect(c.accent, Offset(x.coerceAtLeast(0f), 0f), Size((x + length).coerceAtMost(size.width) - x.coerceAtLeast(0f), size.height))
+            val (from, to) = workingSpan(at, size.width)
+            drawRect(c.accent, Offset(from, 0f), Size(to - from, size.height))
         }
     )
+}
+
+internal const val WORKING_CYCLE_MS = 1100
+
+/** Left and right edge of the orange length on a rule [width] wide, at [at] (0..1) of one pass. */
+internal fun workingSpan(at: Float, width: Float): Pair<Float, Float> {
+    val length = width * 0.28f
+    val x = -length + (width + length) * at
+    return x.coerceAtLeast(0f) to (x + length).coerceAtMost(width)
 }
 
 /** Blinking square: the cursor at the end of text that is still being written, and the lamp beside a running step. */

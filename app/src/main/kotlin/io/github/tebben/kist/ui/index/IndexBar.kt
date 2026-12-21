@@ -110,10 +110,7 @@ internal fun IndexBar(
                 Row(
                     Modifier
                         .fillMaxHeight()
-                        .clickable(role = Role.Tab) {
-                            if (tab != mode) haptics.tick()
-                            onSelectMode(tab)
-                        }
+                        .clickable(role = Role.Tab) { onSelectMode(tab) }
                         .semantics { contentDescription = tab.label + " tab" }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
