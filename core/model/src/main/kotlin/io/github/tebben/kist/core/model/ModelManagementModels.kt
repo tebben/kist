@@ -1,6 +1,6 @@
 package io.github.tebben.kist.core.model
 
-/** Runtime role for on-device FOSS models managed in the Local Engine sheet. */
+/** Runtime role for on-device FOSS models managed in Settings. */
 enum class ModelRole {
     LLM_VISION,
     EMBEDDING,
@@ -80,7 +80,7 @@ data class InstalledModelRecord(
         get() = artifacts.firstOrNull()?.sha256
 }
 
-/** Explicit failure modes surfaced cleanly in the Local Engine hardware sheet. */
+/** Explicit failure modes surfaced cleanly in Settings. */
 sealed interface ModelTransferFailure {
     val userMessage: String
 
@@ -137,7 +137,7 @@ sealed interface ModelTransferResult {
     data class Failure(val failure: ModelTransferFailure) : ModelTransferResult
 }
 
-/** Metadata describing a local FOSS model entry in the Local Engine hardware sheet. */
+/** Metadata describing a local FOSS model entry in Settings. */
 data class LocalModelInfo(
     val id: String,
     val displayName: String,

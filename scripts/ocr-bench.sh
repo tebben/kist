@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # OCR bench on the phone: scripts/ocr-bench.sh [label] [skip]
 #   Pushes scripts/ocr-bench/set into Kist Dev's files, reads every image with PaddleOCR and with the Gemma picked
-#   in Local Engine, scores both against the printed text and times the production enrichment call per image.
+#   in Settings, scores both against the printed text and times the production enrichment call per image.
 #   No vault database is opened for writing. The report lands in eval-results/ocr-<time>-<label>/.
 #   skip: comma-separated phases to leave out: paddle, gemma, enrich.
 source "$(dirname "$0")/lib.sh"

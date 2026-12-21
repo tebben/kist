@@ -1,29 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home screen widget palette, light. Mirrors the OP-1 deck tokens in ui/components/Op1Deck.kt (ADR 0019). -->
+<!-- Home screen widget palette, light. Mirrors the Index colours in ui/index/IndexTheme.kt. -->
 <resources>
-    <!-- Anodized housing, black seam grid, matte tiles. -->
-    <color name="widget_chassis">#FFC8C7C0</color>
-    <color name="widget_chassis_edge">#3D000000</color>
-    <color name="widget_seam">#FF1A1B1E</color>
-    <color name="widget_tile">#FFE6E5DF</color>
-    <color name="widget_tile_catchlight">#6BFFFFFF</color>
-    <!-- Matte PBT circle keys (neumorphicCap). -->
-    <color name="widget_cap_hi">#FFECEBE6</color>
-    <color name="widget_cap_mid">#FFE5E4DE</color>
-    <color name="widget_cap_lo">#FFDAD9D2</color>
-    <color name="widget_cap_pressed_hi">#FFD4D3CC</color>
-    <color name="widget_cap_pressed_lo">#FFEAE9E4</color>
-    <color name="widget_cap_moat">#14000000</color>
-    <color name="widget_cap_shadow">#42000000</color>
-    <color name="widget_cap_light">#EAFFFFFF</color>
-    <color name="widget_key_ink">#CC1D1D20</color>
+    <color name="widget_bg">#FFF7F7F4</color>
+    <color name="widget_ink">#FF0D0D0C</color>
+    <color name="widget_key_ink">#FF0D0D0C</color>
+    <color name="widget_ink3">#FF686865</color>
+    <color name="widget_line">#FF0D0D0C</color>
+    <color name="widget_press">#1A0D0D0C</color>
     <color name="widget_signal">#FFFF5B1F</color>
-    <!-- The OLED windows stay pitch-black glass in both finishes. -->
-    <color name="widget_display">#FF050506</color>
-    <color name="widget_display_rim">#26FFFFFF</color>
-    <color name="widget_display_sheen">#0EFFFFFF</color>
-    <color name="widget_display_ink">#FFEDEBE6</color>
-    <color name="widget_display_label">#D9EDEBE6</color>
-    <color name="widget_display_muted">#FF7C7C84</color>
-    <color name="widget_display_dim">#FF1E1E22</color>
+
 </resources>

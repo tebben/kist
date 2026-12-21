@@ -6,7 +6,7 @@ import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
-/** One day-bar group of the Stream and Vault reels: a stable [key] and the engraved [title]. */
+/** One group of the Save list: a stable [key] and its [title] (a day, a week, a month). */
 internal data class ReelBucket(val key: String, val title: String, val live: Boolean = false)
 
 /**

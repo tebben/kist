@@ -7,7 +7,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
-/** When reminders fire (Local Engine > Reminders). */
+/** When reminders fire (Settings > Reminders). */
 enum class ReminderTiming(val key: String, val label: String) {
     /** Timed events 1 h before, all-day events at 08:00 that day, due dates at 08:00 the day before. */
     ON_THE_DAY("on_the_day", "ON THE DAY"),

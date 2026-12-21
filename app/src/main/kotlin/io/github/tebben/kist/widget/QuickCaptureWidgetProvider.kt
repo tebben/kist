@@ -11,7 +11,7 @@ import io.github.tebben.kist.R
 
 /**
  * Lightweight platform `AppWidgetProvider` (no Glance dependency): a static 4x1 strip whose buttons
- * deep-link into the Stream composer or camera capture. It never reads the vault, so it needs no updates.
+ * deep-link into the writing line, the camera or the photo picker. It never reads the vault, so it needs no updates.
  */
 class QuickCaptureWidgetProvider : AppWidgetProvider() {
 

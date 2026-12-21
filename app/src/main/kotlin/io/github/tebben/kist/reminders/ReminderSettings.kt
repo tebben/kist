@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.time.LocalDateTime
 
 /**
- * Reminders switch, timing and the memories the user silenced. Off until the user turns it on in Local Engine, which
+ * Reminders switch, timing and the memories the user silenced. Off until the user turns it on in Settings, which
  * is also when Android asks for notification permission. Kept in preferences, not the database, so the schema and the
  * derived tables stay untouched; the backup carries these keys.
  */

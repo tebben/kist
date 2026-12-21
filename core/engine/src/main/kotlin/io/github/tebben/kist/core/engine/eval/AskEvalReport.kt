@@ -175,7 +175,7 @@ object AskEvalReport {
         append("- Eval vault: ${info.vaultSize} memories, built and embedded in ${seconds(info.vaultBuildMs)}\n")
         append("- Asked as of ${EvalVault.TODAY} ${EvalVault.NOW} (fixed, so runs compare)\n\n")
         if (FALLBACK_HINTS.any { it in info.answerModel.lowercase() } || FALLBACK_HINTS.any { it in info.embeddingModel.lowercase() }) {
-            append("> **Warning:** a stand-in model answered. Install and select Gemma and EmbeddingGemma 2 in Local Engine for a real score.\n\n")
+            append("> **Warning:** a stand-in model answered. Install and select Gemma and EmbeddingGemma 2 in Settings for a real score.\n\n")
         }
 
         append("## Score\n\n")

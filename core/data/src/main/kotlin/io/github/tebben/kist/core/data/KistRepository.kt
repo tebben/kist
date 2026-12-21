@@ -254,7 +254,7 @@ class KistRepository(
         getRecordsByIds(listOf(memoryId)).firstOrNull()
     }
 
-    /** Local Engine's retry key: [reindexMemory] for every memory with a recorded failure. Returns how many. */
+    /** The retry key in Settings: [reindexMemory] for every memory with a recorded failure. Returns how many. */
     suspend fun retryFailedMemories(): Int = withContext(ioDispatcher) {
         enrichInPasses(failures.failedIds())
     }

@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Persists the Local Engine **Summary language** choice ([SummaryLanguage]). The enrichment pass reads
+ * Persists the Settings **Summary language** choice ([SummaryLanguage]). The enrichment pass reads
  * [current] per memory, so a change applies to the next AI pass; existing summaries change only after
  * **Re-index vault**.
  */

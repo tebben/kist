@@ -3,8 +3,8 @@ package io.github.tebben.kist.map
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
 import io.github.tebben.kist.ui.map.KistMapStyle
-import io.github.tebben.kist.ui.theme.AnodizedGraphiteColors
-import io.github.tebben.kist.ui.theme.MatteStoneColors
+import io.github.tebben.kist.ui.theme.DarkMapColors
+import io.github.tebben.kist.ui.theme.LightMapColors
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -27,7 +27,7 @@ class KistMapStyleTest {
     )
 
     private fun style(dark: Boolean, tiles: Boolean): JSONObject {
-        val palette = KistMapStyle.palette(if (dark) AnodizedGraphiteColors else MatteStoneColors)
+        val palette = KistMapStyle.palette(if (dark) DarkMapColors else LightMapColors)
         val json = KistMapStyle.json(palette, useTiles = tiles)
         // Kept for review in a style editor such as Maputnik.
         File("build/outputs/map").mkdirs()
@@ -72,8 +72,8 @@ class KistMapStyleTest {
 
     @Test
     fun darkAndLightDiffer() {
-        val dark = KistMapStyle.palette(AnodizedGraphiteColors)
-        val light = KistMapStyle.palette(MatteStoneColors)
+        val dark = KistMapStyle.palette(DarkMapColors)
+        val light = KistMapStyle.palette(LightMapColors)
         assertTrue(dark.water != light.water)
         assertEquals("#0C0C0D", dark.background)
     }

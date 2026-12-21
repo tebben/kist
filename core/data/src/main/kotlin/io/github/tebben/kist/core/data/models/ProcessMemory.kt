@@ -4,7 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Debug
 
-/** One reading of this app's RAM and the phone's free RAM, for the Local Engine **Model memory** readout. */
+/** One reading of this app's RAM and the phone's free RAM, for the Settings **Model memory** readout. */
 data class MemorySnapshot(
     /** The app's total PSS: Java + native + graphics (GPU buffers on the Pixel) + mapped model files it touched. */
     val appPssBytes: Long,

@@ -111,7 +111,7 @@ class GeocodeWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
         return Result.success()
     }
 
-    /** Backfill progress for Local Engine. */
+    /** Backfill progress for Settings. */
     data class Progress(val running: Boolean, val done: Int, val total: Int)
 
     companion object {

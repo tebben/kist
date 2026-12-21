@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ask eval on the phone: scripts/eval.sh [label] [only]
-#   Runs the ~50 eval questions through Kist Dev's real models (EmbeddingGemma 2 + the Gemma picked in Local Engine)
+#   Runs the ~50 eval questions through Kist Dev's real models (EmbeddingGemma 2 + the Gemma picked in Settings)
 #   against a fixed eval vault in its own database (kist_eval.db). Kist Dev's own memories are never touched.
 #   The report lands in eval-results/<time>-<label>/ and, on the phone, in Downloads/Kist eval.
 #   only: comma-separated question ids, categories (place, ticket, …) or a language (nl, en).

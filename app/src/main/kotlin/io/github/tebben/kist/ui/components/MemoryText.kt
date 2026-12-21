@@ -1,7 +1,6 @@
 package io.github.tebben.kist.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,8 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,6 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.dp
 import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.MemoryMarkdown
@@ -40,12 +39,13 @@ import io.github.tebben.kist.core.model.MemoryMarkdown.Block
 import io.github.tebben.kist.core.model.MemoryMarkdown.LinkTarget
 import io.github.tebben.kist.core.model.MemoryMarkdown.Marker
 import io.github.tebben.kist.core.model.MemoryMarkdown.Run
-import io.github.tebben.kist.ui.theme.GeistMono
-import io.github.tebben.kist.ui.theme.LocalKistColors
+import io.github.tebben.kist.ui.index.Ix
+import io.github.tebben.kist.ui.index.IxMono
+import io.github.tebben.kist.ui.index.LocalIndexColors
 
 /**
- * Memory text with its light markdown rendered in the K.01 voice: mono list markers and section labels,
- * hairline rules and boxes, no colour for decoration. Line breaks are kept. URLs, e-mail addresses and phone
+ * Memory text with its light markdown rendered in the Index voice: mono list markers and section labels,
+ * hairline rules, a quote behind a heavy rule, no colour for decoration. Line breaks are kept. URLs, e-mail addresses and phone
  * numbers open in their app; dates open the calendar when [onDateClick] is given, and stay plain otherwise.
  * Display only: the stored text is untouched (see [MemoryMarkdown]).
  */
@@ -53,8 +53,8 @@ import io.github.tebben.kist.ui.theme.LocalKistColors
 fun MemoryText(
     text: String,
     modifier: Modifier = Modifier,
-    style: TextStyle = MaterialTheme.typography.bodyMedium,
-    color: Color = LocalKistColors.current.ink,
+    style: TextStyle = Ix.body,
+    color: Color = LocalIndexColors.current.ink,
     onDateClick: ((EventDate) -> Unit)? = null
 ) {
     val blocks = remember(text) { MemoryMarkdown.parse(text) }
@@ -66,7 +66,7 @@ fun MemoryText(
 
 @Composable
 private fun MemoryBlock(block: Block, style: TextStyle, color: Color, onDateClick: ((EventDate) -> Unit)?) {
-    val colors = LocalKistColors.current
+    val colors = LocalIndexColors.current
     when (block) {
         is MemoryMarkdown.Paragraph -> Text(
             text = rememberRichText(block.lines, onDateClick),
@@ -75,37 +75,33 @@ private fun MemoryBlock(block: Block, style: TextStyle, color: Color, onDateClic
         )
         is MemoryMarkdown.Heading -> Heading(block, style, color, onDateClick)
         is MemoryMarkdown.ListBlock -> ListBlock(block, style, color, onDateClick)
-        is MemoryMarkdown.Quote -> Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.recessed, QUOTE_SHAPE)
-                .border(1.dp, colors.border, QUOTE_SHAPE)
-                .padding(horizontal = 10.dp, vertical = 8.dp)
-        ) {
+        // A quote stands behind a heavy rule; nothing is boxed.
+        is MemoryMarkdown.Quote -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(colors.rule))
             Text(
                 text = rememberRichText(block.lines, onDateClick),
                 style = style.copy(fontStyle = FontStyle.Italic),
-                color = colors.muted
+                color = colors.ink2,
+                modifier = Modifier.padding(start = 10.dp)
             )
         }
         is MemoryMarkdown.Code -> Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.recessed, QUOTE_SHAPE)
-                .border(1.dp, colors.border, QUOTE_SHAPE)
+                .background(colors.sunk)
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            Text(text = block.text, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal), color = color, softWrap = false)
+            Text(text = block.text, style = Ix.mono.copy(fontWeight = FontWeight.Normal), color = color, softWrap = false)
         }
-        MemoryMarkdown.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
+        MemoryMarkdown.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hair))
     }
 }
 
-/** `#` reads as the memory's title; `##` and deeper as mono section labels, like the Inspector's own sections. */
+/** `#` reads as the memory's title; `##` and deeper as mono section labels, like the labels of the memory page. */
 @Composable
 private fun Heading(block: MemoryMarkdown.Heading, style: TextStyle, color: Color, onDateClick: ((EventDate) -> Unit)?) {
-    val colors = LocalKistColors.current
+    val colors = LocalIndexColors.current
     if (block.level == 1) {
         Text(
             text = rememberRichText(listOf(block.text), onDateClick),
@@ -122,17 +118,17 @@ private fun Heading(block: MemoryMarkdown.Heading, style: TextStyle, color: Colo
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-            color = if (block.level == 2) color else colors.muted
+            style = Ix.mono.copy(fontWeight = FontWeight.Bold),
+            color = if (block.level == 2) color else colors.ink3
         )
-        if (block.level == 2) Box(Modifier.weight(1f).height(1.dp).background(colors.border))
+        if (block.level == 2) Box(Modifier.weight(1f).height(1.dp).background(colors.hair))
     }
 }
 
 /** Mono markers in their own column (`–`, `01`, `[x]`) so wrapped lines hang under the text, not the marker. */
 @Composable
 private fun ListBlock(block: MemoryMarkdown.ListBlock, style: TextStyle, color: Color, onDateClick: ((EventDate) -> Unit)?) {
-    val colors = LocalKistColors.current
+    val colors = LocalIndexColors.current
     val markerWidth = when {
         block.items.any { it.marker is Marker.Task } -> 30.dp
         block.items.any { it.marker is Marker.Number } -> 24.dp
@@ -145,14 +141,14 @@ private fun ListBlock(block: MemoryMarkdown.ListBlock, style: TextStyle, color: 
                 Text(
                     text = markerText(item.marker, item.depth),
                     // A dash sits mid-line in the body font; numbers and boxes are mono labels.
-                    style = if (item.marker == Marker.Bullet) style else MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                    color = if (item.marker is Marker.Task && !done) color else colors.muted,
+                    style = if (item.marker == Marker.Bullet) style else Ix.mono.copy(fontWeight = FontWeight.Medium),
+                    color = if (item.marker is Marker.Task && !done) color else colors.ink3,
                     modifier = Modifier.width(markerWidth).alignByBaseline()
                 )
                 Text(
                     text = rememberRichText(item.text.split('\n'), onDateClick),
                     style = if (done) style.copy(textDecoration = TextDecoration.LineThrough) else style,
-                    color = if (done) colors.muted else color,
+                    color = if (done) colors.ink3 else color,
                     modifier = Modifier.weight(1f).alignByBaseline()
                 )
             }
@@ -170,7 +166,7 @@ private fun markerText(marker: Marker, depth: Int): String = when (marker) {
 private fun rememberRichText(lines: List<String>, onDateClick: ((EventDate) -> Unit)?): AnnotatedString {
     val onDate by rememberUpdatedState(onDateClick)
     val linkDates = onDateClick != null
-    val codeBackground = LocalKistColors.current.recessed
+    val codeBackground = LocalIndexColors.current.sunk
     return remember(lines, linkDates, codeBackground) {
         val runs = lines.flatMapIndexed { index, line ->
             val lineRuns = MemoryMarkdown.richLine(line, dates = linkDates)
@@ -189,7 +185,7 @@ internal fun buildRichText(runs: List<Run>, codeBackground: Color, onDate: (Even
             fontWeight = if (run.bold) FontWeight.Bold else null,
             fontStyle = if (run.italic) FontStyle.Italic else null,
             textDecoration = if (run.strike) TextDecoration.LineThrough else null,
-            fontFamily = if (run.code) GeistMono else null,
+            fontFamily = if (run.code) IxMono else null,
             background = if (run.code) codeBackground else Color.Unspecified
         )
         when (val link = run.link) {
@@ -202,4 +198,3 @@ internal fun buildRichText(runs: List<Run>, codeBackground: Color, onDate: (Even
     }
 }
 
-private val QUOTE_SHAPE = RoundedCornerShape(4.dp)

@@ -4,7 +4,6 @@ import android.content.Context
 import io.github.tebben.kist.core.data.MapSettings
 import io.github.tebben.kist.core.model.GeoBounds
 import io.github.tebben.kist.core.model.MapGeo
-import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,7 +42,17 @@ class OfflineAreas(private val context: Context, private val settings: MapSettin
     fun refresh() {
         manager.listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
             override fun onList(offlineRegions: Array<OfflineRegion>?) {
-                val regions = offlineRegions.orEmpty()
+                // An area saved before the style moved into the database points at a file the downloader could
+                // never read: it holds nothing, so it is dropped instead of being counted.
+                val (dead, regions) = offlineRegions.orEmpty().partition { region ->
+                    (region.definition as? OfflineTilePyramidRegionDefinition)?.styleURL?.startsWith("file://") == true
+                }
+                dead.forEach { region ->
+                    region.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
+                        override fun onDelete() = Unit
+                        override fun onError(error: String) = Unit
+                    })
+                }
                 settings.setHasSavedAreas(regions.isNotEmpty())
                 if (regions.isEmpty()) {
                     _state.value = _state.value.copy(areaCount = 0, bytes = 0)
@@ -77,12 +86,13 @@ class OfflineAreas(private val context: Context, private val settings: MapSettin
      */
     fun save(bounds: GeoBounds, styleJson: String): Boolean {
         val maxZoom = MapGeo.offlineMaxZoom(bounds) ?: return false
-        val styleFile = File(context.filesDir, "map/offline-style.json").apply {
-            parentFile?.mkdirs()
-            writeText(styleJson)
-        }
+        // The downloader only fetches a style over http(s), and Kist's style is built on the phone. So the style is
+        // put into MapLibre's own database under a name that resolves nowhere; the download finds it there and
+        // never asks the network for it. Tiles, glyphs and sprites then come from the URLs the style names.
+        val now = System.currentTimeMillis() / 1000
+        manager.putResourceWithUrl(OFFLINE_STYLE_URL, styleJson.toByteArray(Charsets.UTF_8), now, now + STYLE_KEEP_SECONDS, null, false)
         val definition = OfflineTilePyramidRegionDefinition(
-            "file://" + styleFile.absolutePath,
+            OFFLINE_STYLE_URL,
             LatLngBounds.from(bounds.north, bounds.east, bounds.south, bounds.west),
             0.0,
             maxZoom.toDouble(),
@@ -104,7 +114,10 @@ class OfflineAreas(private val context: Context, private val settings: MapSettin
                     }
 
                     override fun onError(error: OfflineRegionError) {
-                        _state.value = _state.value.copy(error = error.message)
+                        // A download that cannot even start must not sit at 0 % for ever.
+                        val stuck = (_state.value.progress ?: 0f) == 0f
+                        if (stuck) offlineRegion.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                        _state.value = _state.value.copy(progress = if (stuck) null else _state.value.progress, error = error.message)
                     }
 
                     override fun mapboxTileCountLimitExceeded(limit: Long) {
@@ -134,5 +147,11 @@ class OfflineAreas(private val context: Context, private val settings: MapSettin
                 _state.value = _state.value.copy(error = message)
             }
         })
+    }
+
+    private companion object {
+        /** `.invalid` never resolves (RFC 2606): the style under this name can only come from the database. */
+        const val OFFLINE_STYLE_URL = "https://offline-style.kist.invalid/style.json"
+        const val STYLE_KEEP_SECONDS = 20L * 365 * 24 * 3600
     }
 }

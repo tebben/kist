@@ -3,7 +3,7 @@ package io.github.tebben.kist.ui.map
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import io.github.tebben.kist.ui.theme.KistColorTokens
+import io.github.tebben.kist.ui.theme.MapColors
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -42,7 +42,7 @@ object KistMapStyle {
         val halo: String
     )
 
-    fun palette(colors: KistColorTokens): Palette {
+    fun palette(colors: MapColors): Palette {
         val dark = colors.canvas.luminance() < 0.5f
         return if (dark) {
             Palette(

@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 /**
- * Everything the Vault tab shows and remembers across tab switches: search terms and filters, the LIST / MAP / DATES
+ * Everything browsing and search show and remember across pages: search terms and filters, the LIST / MAP / DATES
  * view, the paged result window, and the map and agenda data. [viewState] and [lastSearchKeyState] come from
  * `rememberSaveable`, so they survive configuration changes as before.
  */
@@ -55,7 +55,6 @@ internal class VaultState(
     var limit by mutableIntStateOf(StreamPaging.PAGE_SIZE)
     var searchVersion by mutableIntStateOf(0)
     var isSearching by mutableStateOf(false)
-    var scrollToTopSignal by mutableIntStateOf(0)
 
     var dates by mutableStateOf<List<AgendaSection>>(emptyList())
     var datesFocusDay by mutableStateOf<LocalDate?>(null)
@@ -179,3 +178,6 @@ internal class VaultState(
         const val SEARCH_DEBOUNCE_MS = 180L
     }
 }
+
+/** The three views of the archive: the list, the map (ADR 0017) and the calendar of dated entries (ADR 0023). */
+enum class VaultView { LIST, MAP, DATES }

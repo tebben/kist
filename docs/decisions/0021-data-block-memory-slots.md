@@ -1,7 +1,7 @@
 # ADR 0021 — Data-Block Memory Slots
 
 - **Date:** 2026-12-19
-- **Status:** Accepted *(amends ADR 0019, section 4)*
+- **Status:** Superseded by [ADR 0027](0027-index-interface.md) (2026-12-21); was Accepted *(amends ADR 0019, section 4)*
 
 ## Context
 

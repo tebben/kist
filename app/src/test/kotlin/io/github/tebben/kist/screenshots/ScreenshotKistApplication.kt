@@ -38,3 +38,6 @@ class ScreenshotKistApplication : KistApplication() {
         const val SCREENSHOT_NOW = "2026-12-16T09:30:00Z"
     }
 }
+
+/** Robolectric qualifiers for the reference phone. */
+internal const val PIXEL_7_PRO = "w484dp-h1049dp-normal-long-notround-any-xxhdpi-keyshidden-nonav"

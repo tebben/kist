@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Persists the Local Engine **Unload after idle** choice ([IdleUnloadOption], default 5 min). The lifecycle
+ * Persists the Settings **Unload after idle** choice ([IdleUnloadOption], default 5 min). The lifecycle
  * manager reads [current] on every idle check, so a change applies to models already in RAM.
  */
 class ModelIdleSetting(context: Context) {

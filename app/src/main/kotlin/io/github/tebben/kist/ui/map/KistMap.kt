@@ -26,8 +26,8 @@ import io.github.tebben.kist.core.model.GeoMath
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.MapGeo
 import kotlin.math.cos
-import io.github.tebben.kist.ui.theme.KistColorTokens
-import io.github.tebben.kist.ui.theme.LocalKistColors
+import io.github.tebben.kist.ui.theme.MapColors
+import io.github.tebben.kist.ui.theme.LocalMapColors
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -67,7 +67,7 @@ data class MapContent(
     val selectedIds: Set<Long> = emptySet(),
     val zones: List<KnownPlace> = emptyList(),
     val draft: DraftZone? = null,
-    /** Phone's current GPS position (`latitude to longitude`), rendered as a K·01 hardware beacon. */
+    /** Phone's current GPS position (`latitude to longitude`), rendered as a beacon. */
     val userLocation: Pair<Double, Double>? = null
 )
 
@@ -173,7 +173,7 @@ fun KistMap(
     /** Camera centre and zoom while moving (the picker follows it). */
     onCameraMove: ((latitude: Double, longitude: Double, zoom: Double) -> Unit)? = null
 ) {
-    val colors = LocalKistColors.current
+    val colors = LocalMapColors.current
     if (!MapRenderer.isAvailable) {
         MapPlaceholder(content, colors, modifier)
         return
@@ -655,7 +655,7 @@ private fun bestZoneTagPlacement(zone: KnownPlace, pins: List<MapPin>): Triple<D
     } ?: candidates.first()
 }
 
-private fun markerColors(colors: KistColorTokens) = MapMarkers.Colors(
+private fun markerColors(colors: MapColors) = MapMarkers.Colors(
     canvas = colors.canvas.toArgb(),
     card = colors.card.toArgb(),
     ink = colors.ink.toArgb(),
@@ -681,7 +681,7 @@ private fun hexOf(argb: Int) = String.format("#%06X", argb and 0xFFFFFF)
  * the chrome around the map can be checked without the native renderer.
  */
 @Composable
-private fun MapPlaceholder(content: MapContent, colors: KistColorTokens, modifier: Modifier) {
+private fun MapPlaceholder(content: MapContent, colors: MapColors, modifier: Modifier) {
     val all = content.pins + content.dimPins
     Box(modifier.background(colors.canvas)) {
         Canvas(Modifier.fillMaxSize()) {

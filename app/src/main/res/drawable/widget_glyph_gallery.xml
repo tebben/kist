@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Hairline IMG glyph, same geometry as GalleryGlyph in ui/components/KistIcons.kt. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="16dp"
-    android:height="16dp"
+    android:width="22dp"
+    android:height="22dp"
     android:viewportWidth="16"
     android:viewportHeight="16">
     <path
         android:pathData="M4.44,2.24h7.12a2.2,2.2 0,0 1,2.2 2.2v7.12a2.2,2.2 0,0 1,-2.2 2.2h-7.12a2.2,2.2 0,0 1,-2.2 -2.2v-7.12a2.2,2.2 0,0 1,2.2 -2.2z"
-        android:strokeWidth="1.1"
+        android:strokeWidth="1"
         android:strokeColor="@color/widget_key_ink" />
     <path
         android:pathData="M4.32,5.7a1.15,1.15 0,1 0,2.3 0a1.15,1.15 0,1 0,-2.3 0z"
         android:fillColor="@color/widget_key_ink" />
     <path
         android:pathData="M3.62,12.03L7.31,8.23L9.61,10.3L12.15,7.31"
-        android:strokeWidth="1.1"
+        android:strokeWidth="1"
         android:strokeColor="@color/widget_key_ink"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />

@@ -21,7 +21,7 @@ import java.io.IOException
 /** The last export made on this phone (kept locally, never inside a backup). */
 data class LastBackupInfo(val atIso: String, val memoryCount: Int, val bytes: Long)
 
-/** What the Local Engine **Backup** card and its dialogs show. */
+/** What the Settings **Backup** card and its dialogs show. */
 sealed interface BackupUiState {
     data object Idle : BackupUiState
 
@@ -42,7 +42,7 @@ sealed interface BackupUiState {
 }
 
 /**
- * Runs encrypted export and restore for the Local Engine sheet on the app scope, so closing the sheet or
+ * Runs encrypted export and restore for Settings on the app scope, so closing the sheet or
  * rotating the phone does not stop a long backup. The passphrase lives here only between the dialog and the
  * file picker, and is wiped when the work starts.
  */
