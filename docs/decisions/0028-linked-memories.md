@@ -33,6 +33,12 @@ is a small set with our own labels, and it does not cover EmbeddingGemma scores,
    best takes the fifth place, with a line saying which record it belongs with. At most one, never links of links, so
    the prompt does not grow. Questions about a period, the agenda or spending skip this, a chosen Space still applies,
    and the linked memory is a source only when the answer cites it.
+9. **Suggestions:** a memory's page may ask **Belongs with this?** for at most three memories, each with its reason and
+   the keys **Link** and a cross. A suggestion needs a shared code (booking, model or order number, in at most three
+   memories), or a high meaning score **and** a second sign: the same event date, the same day and place outside known
+   places, or a name at most five memories mention. Two receipts and two copies of one file are never suggested.
+   Suggestions are worked out when the page opens, from stored vectors and without loading a model, and never stored; a
+   cross stores the pair as `DISMISSED`. No suggestions after saving, no notifications and no counters.
 
 Rejected: automatic links (see the numbers above), link types (a form to fill in for what both entries already say),
 and transitive links (one wrong link would pull in a whole cluster).
@@ -42,4 +48,6 @@ and transitive links (one wrong link would pull in a whole cluster).
 - An older Kist cannot restore a backup made with v16, as with every schema change.
 - The linked memory pushes out the fifth hit, which can be one the question wanted when it asks for a list. The `LINKED`
   questions of the Ask eval cover the gain and the other questions the cost; the real models decide on the phone.
-- Kist does not suggest links yet. That follows separately, once EmbeddingGemma scores are measured on the phone.
+- `LinkSuggester.MIN_SCORE` is a guess until it is measured: `just eval` ends its report with how many suggestions are
+  right at each minimum score. The second signs alone, without a meaning score, are right for 3 of 11 pairs. When fewer
+  than about half are right at any score, keep only shared codes.

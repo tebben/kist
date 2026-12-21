@@ -17,6 +17,12 @@ internal class MemoryLinkStore(private val dbHelper: KistDatabaseHelper) {
         arrayOf(memoryId.toString(), memoryId.toString())
     ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
 
+    /** Every memory the user linked to [memoryId] or said does not belong with it. */
+    fun decidedIds(memoryId: Long): Set<Long> = dbHelper.readableDatabase.rawQuery(
+        "SELECT high_id FROM memory_links WHERE low_id = ? UNION SELECT low_id FROM memory_links WHERE high_id = ?",
+        arrayOf(memoryId.toString(), memoryId.toString())
+    ).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
+
     /** Every link, listed from both of its memories. */
     fun all(): Map<Long, List<Long>> {
         val links = HashMap<Long, MutableList<Long>>()

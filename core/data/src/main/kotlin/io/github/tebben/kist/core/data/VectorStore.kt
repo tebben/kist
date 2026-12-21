@@ -46,6 +46,13 @@ internal class VectorStore(
             arrayOf(memoryId.toString(), modelId, kind.name)
         ).use { it.moveToFirst() }
 
+    /** The stored vector, or `null` when [memoryId] has none from [modelId]. */
+    fun read(memoryId: Long, modelId: String, kind: VectorKind): FloatArray? =
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT dimensions, vector_blob FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE memory_id = ? AND model_id = ? AND kind = ?",
+            arrayOf(memoryId.toString(), modelId, kind.name)
+        ).use { c -> if (c.moveToFirst()) VectorCodec.fromBytes(c.getBlob(1), c.getInt(0)).takeIf { it.isNotEmpty() } else null }
+
     /** Memories that still need a vector from the active model: text for all, image for photos when it reads images. */
     fun staleIds(modelId: String, withImages: Boolean): List<Long> {
         val sql = buildString {

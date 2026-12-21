@@ -12,6 +12,8 @@ import io.github.tebben.kist.core.engine.EventDateExtractor
 import io.github.tebben.kist.core.engine.PdfDates
 import io.github.tebben.kist.core.engine.MediaTypeDetector
 import io.github.tebben.kist.core.engine.InboxDefaultSpaceClassifier
+import io.github.tebben.kist.core.engine.LinkReason
+import io.github.tebben.kist.core.engine.LinkSuggester
 import io.github.tebben.kist.core.engine.LlmEnrichmentInput
 import io.github.tebben.kist.core.engine.LlmEnrichmentOutcome
 import io.github.tebben.kist.core.engine.MemoryLlmEnricher
@@ -1071,6 +1073,43 @@ class KistRepository(
         }
     }
 
+    /** Up to three memories that may belong with [memoryId], each with its reason; never stored. */
+    suspend fun suggestLinks(memoryId: Long): List<Pair<MemoryRecord, LinkReason>> = withContext(ioDispatcher) {
+        val suggestions = linkSuggester().suggest(memoryId, linkScores(memoryId), links.decidedIds(memoryId))
+        val records = getRecordsByIds(suggestions.map { it.memoryId }).associateBy { it.raw.id }
+        suggestions.mapNotNull { s -> records[s.memoryId]?.let { it to s.reason } }
+    }
+
+    /** The user says [other] does not belong with [memoryId]: it is not suggested again. An existing link stays. */
+    suspend fun dismissLinkSuggestion(memoryId: Long, other: Long): Unit = withContext(ioDispatcher) {
+        writeLock.withLock {
+            if (other in links.decidedIds(memoryId) || getRecordsByIds(listOf(memoryId, other)).size != 2) return@withLock
+            links.set(dbHelper.writableDatabase, memoryId, other, MemoryLinkStore.DISMISSED)
+            notifyChanged()
+        }
+    }
+
+    /**
+     * How close every memory is to [memoryId] in meaning, from the stored vectors, so no model is loaded. Only
+     * EmbeddingGemma 2 counts: the stand-in embedder compares spelling, not meaning.
+     */
+    suspend fun linkScores(memoryId: Long): Map<Long, Double> = withContext(ioDispatcher) {
+        val model = ModelCatalog.EMBEDDING_GEMMA_2_ID
+        val vector = vectors.read(memoryId, model, VectorKind.TEXT) ?: return@withContext emptyMap()
+        vectors.score(model, VectorKind.TEXT, vector, spaceId = null, limit = LINK_SCORE_HITS).associate { it.memoryId to it.score }
+    }
+
+    @Volatile
+    private var linkSuggesterCache: Triple<Long, LocalDate, LinkSuggester>? = null
+
+    /** Reads the whole vault, so it is kept until the next write or the next day. */
+    suspend fun linkSuggester(): LinkSuggester = withContext(ioDispatcher) {
+        val stamp = _changes.value
+        val today = KistClock.today()
+        linkSuggesterCache?.takeIf { it.first == stamp && it.second == today }?.third
+            ?: LinkSuggester(recordReader.ordered(spaceId = null), today).also { linkSuggesterCache = Triple(stamp, today, it) }
+    }
+
     /**
      * Moves [memoryId] to [date] (ADR 0022), keeping its time of day: stored in the `memory_user_dates` overlay, never
      * in `raw_memories`. `null`, or the day it was saved, removes the overlay. Stream, Vault and Ask follow the new
@@ -1612,6 +1651,8 @@ class KistRepository(
     }
 
     companion object {
+        /** Nearest memories looked at for a suggested link; anything further away is below the minimum score. */
+        private const val LINK_SCORE_HITS = 200
         private const val MODEL_ID_SEPARATOR = " + "
         private val IMAGE_KINDS = VectorStore.IMAGE_KINDS
         private const val OCR_MODEL_PREFIX = "paddleocr"

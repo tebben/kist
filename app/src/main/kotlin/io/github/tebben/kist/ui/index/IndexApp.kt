@@ -257,6 +257,7 @@ private fun IndexAppContent(
     }
     val inspected = inspector.inspected
     LaunchedEffect(inspected?.raw?.id) { inspector.loadLinks() }
+    LaunchedEffect(inspected?.raw?.id) { inspector.loadSuggestions() }
     LaunchedEffect(inspected?.raw?.id, inspected?.derived?.status) { inspector.loadDuplicates() }
     LaunchedEffect(inspected?.raw?.id, inspected?.derived?.status, inspected?.raw?.capturedDate) { inspector.loadDateSuggestions() }
     LaunchedEffect(isEnrichingNow, heavyQueueState) {
@@ -652,6 +653,7 @@ private fun IndexAppContent(
                         knownPlaces = state.knownPlaces,
                         links = MemoryLinks(
                             linked = inspector.linkedTo(record.raw.id),
+                            suggested = inspector.suggestedFor(record.raw.id),
                             mediaFile = { container.mediaFileFor(it.raw.mediaRelPath) },
                             search = { container.repository.searchVault(query = it, limit = StreamPaging.PAGE_SIZE) },
                             onOpen = inspector::follow,
@@ -661,7 +663,8 @@ private fun IndexAppContent(
                                 }
                             },
                             onLink = { inspector.link(record.raw.id, it) },
-                            onUnlink = { inspector.unlink(record.raw.id, it) }
+                            onUnlink = { inspector.unlink(record.raw.id, it) },
+                            onDismiss = { inspector.dismissSuggestion(record.raw.id, it) }
                         )
                     )
                 }

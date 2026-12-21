@@ -14,12 +14,14 @@ import io.github.tebben.kist.KistContainer
 import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.engine.HybridRecallPipeline
+import io.github.tebben.kist.core.engine.LinkSuggester
 import io.github.tebben.kist.core.engine.OfflinePlaceIndex
 import io.github.tebben.kist.core.engine.eval.AskEvalCase
 import io.github.tebben.kist.core.engine.eval.AskEvalReport
 import io.github.tebben.kist.core.engine.eval.AskEvalRunInfo
 import io.github.tebben.kist.core.engine.eval.AskEvalRunner
 import io.github.tebben.kist.core.engine.eval.AskEvalSet
+import io.github.tebben.kist.core.engine.eval.EvalLinks
 import io.github.tebben.kist.core.engine.eval.EvalVault
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.LocationSource
@@ -140,6 +142,8 @@ object DebugEvalRunner {
             repository.resolvePlaces(recheckKnownPlaces = true)
             repository.updateSearchVectors { done, total -> progress("embedding $done/$total") }
             val vaultBuildMs = msSince(t)
+            progress("checking suggested links")
+            val suggestedLinks = EvalLinks.report(LinkSuggester(repository.listAllMemories(), EvalVault.TODAY), keyById, repository::linkScores)
 
             val llm = container.llmEngine
             var answerLoadMs = 0L
@@ -172,7 +176,7 @@ object DebugEvalRunner {
                 vaultSize = keyById.size,
                 vaultBuildMs = vaultBuildMs
             )
-            return writeRun(ctx, startedAt, label, info, results, compareWith)
+            return writeRun(ctx, startedAt, label, info, results, compareWith, suggestedLinks)
         } finally {
             helper.close()
         }
@@ -184,7 +188,8 @@ object DebugEvalRunner {
         label: String,
         info: AskEvalRunInfo,
         results: List<io.github.tebben.kist.core.engine.eval.AskEvalCaseResult>,
-        compareWith: String?
+        compareWith: String?,
+        suggestedLinks: String
     ): File {
         val runsDir = File(ctx.filesDir, "eval/runs").apply { mkdirs() }
         val name = startedAt.format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + "-" + label
@@ -193,7 +198,7 @@ object DebugEvalRunner {
         val previous = previousDir?.let { File(it, "results.tsv") }?.takeIf { it.isFile }
             ?.let { AskEvalReport.parseTsv(it.readText()) }
         val dir = File(runsDir, name).apply { mkdirs() }
-        val report = AskEvalReport.toMarkdown(info, results, previous)
+        val report = AskEvalReport.toMarkdown(info, results, previous) + suggestedLinks
         File(dir, "results.tsv").writeText(AskEvalReport.toTsv(info, results))
         File(dir, "report.md").writeText(report)
         runCatching { copyToDownloads(ctx, "kist-eval-$name.md", report) }
