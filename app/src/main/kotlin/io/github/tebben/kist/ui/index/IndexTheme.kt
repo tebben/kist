@@ -71,7 +71,8 @@ internal data class IndexColors(
     /** Selection and search highlight: ink in light, the orange in dark. */
     val active: Color,
     val onActive: Color,
-    val isDark: Boolean
+    val isDark: Boolean,
+    val blocks: IndexBlocks? = null
 )
 
 internal val IndexLight = IndexColors(

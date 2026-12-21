@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,11 @@ import java.util.Locale
 @Composable
 internal fun CountHeadline(count: String, line: String, sub: String, modifier: Modifier = Modifier) {
     val c = LocalIndexColors.current
+    val blocks = c.blocks
+    if (blocks != null && c.bg != blocks.blue) {
+        OnBlock(blocks.blue, Modifier.padding(bottom = 10.dp)) { CountHeadline(count, line, sub, modifier) }
+        return
+    }
     Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(count, style = Ix.heavy(if (count.length > 5) 54f else 72f, -0.05f).copy(lineHeight = 62.sp), color = c.ink, maxLines = 1)
         Column(Modifier.padding(bottom = 6.dp)) {
@@ -135,7 +141,8 @@ internal fun FindHome(
             SectionLabel(if (canEdit) "Spaces · hold to edit" else "Spaces", action = "New space", onAction = onNewSpace)
         }
         item {
-            LeaderGrid(spaces) { space, cell ->
+            if (c.blocks != null) SpaceBlocks(spaces, counts, onBrowseSpace, onEditSpace)
+            else LeaderGrid(spaces) { space, cell ->
                 LeaderRow(
                     space.name,
                     counts?.let { groupedCount(it.bySpace[space.id] ?: 0) },
@@ -171,6 +178,32 @@ internal fun FindHome(
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 NavRow("Settings", "Look, on-device AI, places, reminders, lock, backup", onSettings, divider = false)
+            }
+        }
+    }
+}
+
+/** Every Space as a solid block in its own colour: its name set heavy, its count beside it. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun SpaceBlocks(spaces: List<Space>, counts: IndexCounts?, onBrowse: (Long) -> Unit, onEdit: (Space) -> Unit) {
+    val b = LocalIndexColors.current.blocks!!
+    Column(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        spaces.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                pair.forEach { space ->
+                    val fill = b.space(space.colorHex)
+                    Row(
+                        Modifier.weight(1f).height(48.dp).background(fill)
+                            .combinedClickable(onClick = { onBrowse(space.id) }, onLongClick = { if (space.id != DefaultSpaces.Inbox.id) onEdit(space) })
+                            .padding(horizontal = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(space.name, style = Ix.heavy(18f, -0.03f), color = b.on(fill), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(counts?.let { groupedCount(it.bySpace[space.id] ?: 0) }.orEmpty(), style = Ix.mono.copy(fontSize = 14.sp), color = b.on(fill))
+                    }
+                }
+                if (pair.size == 1) Box(Modifier.weight(1f))
             }
         }
     }
@@ -380,6 +413,13 @@ internal fun AnswerThread(
 @Composable
 private fun QuestionHeading(question: String, working: Boolean = false) {
     val c = LocalIndexColors.current
+    c.blocks?.let { b ->
+        OnBlock(b.blue) {
+            Text(question, style = Ix.heavy(30f, -0.035f).copy(lineHeight = 33.sp), color = b.on(b.blue), modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 16.dp))
+        }
+        if (working) IxSteadyWorkingRule()
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Text(question, style = Ix.heavy(19f, -0.02f).copy(fontWeight = FontWeight(700), lineHeight = 24.sp), color = c.ink2, modifier = Modifier.padding(top = 18.dp, bottom = 9.dp))
         if (working) IxSteadyWorkingRule() else IxRule()

@@ -1,0 +1,73 @@
+package io.github.tebben.kist.screenshots
+
+import android.animation.ValueAnimator
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.tebben.kist.KistApplication
+import io.github.tebben.kist.MainActivity
+import io.github.tebben.kist.debug.DebugDemoSeeder
+import io.github.tebben.kist.ui.index.Mock
+import io.github.tebben.kist.ui.index.MockScheme
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
+open class BauhausMockTest {
+    protected open val theme = "light"
+    @get:Rule val rule = createEmptyComposeRule()
+
+    @Before fun setUp() {
+        ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 0f)
+        DebugDemoSeeder.seed(ApplicationProvider.getApplicationContext<KistApplication>())
+    }
+    @After fun reset() { Mock.scheme = MockScheme.CURRENT }
+
+    private fun settle() = repeat(6) { Thread.sleep(200); rule.mainClock.advanceTimeBy(500) }
+
+    private fun run(scheme: MockScheme) {
+        Mock.scheme = scheme
+        fun shot(name: String) {
+            settle()
+            rule.onRoot().captureRoboImage("build/outputs/roborazzi/bauhaus/${theme}_${name}_${scheme.name.lowercase()}.png")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            settle()
+            shot("1_stream")
+            rule.onAllNodesWithText("Concert Lucas Meijer", substring = true, useUnmergedTree = true).onLast().performClick()
+            shot("5_event")
+            Espresso.pressBack(); settle()
+            rule.onAllNodesWithText("Weekly groceries", substring = true, useUnmergedTree = true).onFirst().performClick()
+            settle(); settle(); shot("6_receipt")
+            Espresso.pressBack(); settle()
+            val list = rule.onAllNodes(hasScrollToNodeAction()).onFirst()
+            list.performScrollToNode(hasText("NOV"))
+            list.performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.42f, durationMillis = 1200) }
+            shot("2_months")
+            rule.onNodeWithContentDescription("Find tab").performClick()
+            shot("3_find")
+            rule.onNode(hasSetTextAction()).performTextInput("When is the Lucas Meijer concert?")
+            rule.onNode(hasSetTextAction()).performImeAction()
+            settle()
+            shot("4_ask")
+        }
+    }
+
+    @Test fun current() = run(MockScheme.CURRENT)
+    @Test fun colours() = run(MockScheme.COLOURS)
+    @Test fun poster() = run(MockScheme.POSTER)
+}
+
+@Config(qualifiers = "+night")
+class DarkBauhausMockTest : BauhausMockTest() { override val theme = "dark" }

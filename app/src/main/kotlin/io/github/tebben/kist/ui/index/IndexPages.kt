@@ -221,8 +221,16 @@ internal fun MemoryPage(
                     IxIcon(IxGlyph.FORWARD, c.ink, 16.dp)
                 }
             }
+            val headline = when {
+                parts?.title != null -> if (event != null && !shown.plain) shown.title else parts.title
+                parts != null -> null
+                shown.plain -> null
+                else -> shown.title
+            }
+            val head: @Composable () -> Unit = {
+                val c = LocalIndexColors.current
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(Modifier.size(10.dp).background(Color(record.space.colorHex)))
+                Box(Modifier.size(10.dp).background(if (c.blocks != null) c.ink else Color(record.space.colorHex)))
                 IxLabel("${record.space.name} · ${typeWord(record)}", color = c.ink, modifier = Modifier.weight(1f))
                 IxLabel(if (isImage) "${record.raw.code} · tap photo to enlarge" else record.raw.code)
             }
@@ -243,12 +251,6 @@ internal fun MemoryPage(
                 total != null -> TotalHero(total)
             }
 
-            val headline = when {
-                parts?.title != null -> if (event != null && !shown.plain) shown.title else parts.title
-                parts != null -> null
-                shown.plain -> null
-                else -> shown.title
-            }
             if (headline != null && shown.reading) {
                 // Nothing read yet: the headline is the working word, set large.
                 IxWorkingWord(
@@ -267,6 +269,9 @@ internal fun MemoryPage(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)
                 )
             }
+            }
+            val blocks = c.blocks
+            if (blocks != null) OnBlock(blocks.space(record.space.colorHex), Modifier.padding(top = if (mediaFile != null && !isImage) 14.dp else 0.dp), hairlines = false) { head(); Box(Modifier.height(if (headline != null) 18.dp else 6.dp)) } else head()
             when {
                 // Your own words, as you wrote them.
                 parts != null -> {

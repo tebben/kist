@@ -290,14 +290,14 @@ internal fun highlighted(text: String, terms: List<String>): AnnotatedString {
 
 /** Heading of a day group: `Today` with the date beside it, over a thick rule. */
 @Composable
-internal fun DayHeading(title: String, trailing: String?) {
+internal fun DayHeading(title: String, trailing: String?, rule: Boolean = true) {
     val c = LocalIndexColors.current
     Column(Modifier.fillMaxWidth().background(c.bg).padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 7.dp), verticalAlignment = Alignment.Bottom) {
             Text(title, style = Ix.heavy(38f), color = c.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (trailing != null) Text(trailing, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = c.ink2, modifier = Modifier.padding(bottom = 5.dp))
         }
-        IxRule()
+        if (rule) IxRule()
     }
 }
 
@@ -370,7 +370,7 @@ internal fun EntryRow(
                 if (meta.isNotEmpty() || workLabel) {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (workLabel && work != null) IxWorkingWord(workWords(work, record))
-                        if (record.space.id != DefaultSpaces.Inbox.id) Box(Modifier.size(8.dp).background(Color(record.space.colorHex)))
+                        if (record.space.id != DefaultSpaces.Inbox.id) Box(Modifier.size(8.dp).background(c.blocks?.space(record.space.colorHex) ?: Color(record.space.colorHex)))
                         if (meta.isNotEmpty()) IxLabel(meta)
                     }
                 }
@@ -464,7 +464,7 @@ internal fun EntryTile(
             val today = KistClock.today()
             val upcoming = event.isUpcoming(today)
             Box(
-                Modifier.size(size).background(c.bg).border(TILE_FRAME, if (upcoming) c.accent else c.line),
+                Modifier.size(size).background(if (c.blocks != null) (if (upcoming) c.blocks.red else c.hair) else c.bg).border(TILE_FRAME, if (upcoming) c.accent else if (c.blocks != null) c.hair else c.line),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -473,8 +473,8 @@ internal fun EntryTile(
                         date.year != today.year -> "${IxDates.month(date).uppercase(Locale.ENGLISH)} ’${date.year % 100}"
                         else -> IxDates.month(date).uppercase(Locale.ENGLISH)
                     }
-                    Text(top, style = Ix.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight(600), letterSpacing = 0.6.sp), color = if (upcoming) c.accentInk else c.ink3, maxLines = 1)
-                    Text(date.dayOfMonth.toString(), style = Ix.heavy(24f, -0.03f), color = c.ink)
+                    Text(top, style = Ix.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight(600), letterSpacing = 0.6.sp), color = if (upcoming) (if (c.blocks != null) c.onAccent else c.accentInk) else c.ink3, maxLines = 1)
+                    Text(date.dayOfMonth.toString(), style = Ix.heavy(24f, -0.03f), color = if (upcoming && c.blocks != null) c.onAccent else c.ink)
                 }
             }
         }
@@ -501,7 +501,7 @@ internal fun EntryTile(
 @Composable
 private fun TileBox(size: androidx.compose.ui.unit.Dp, reading: Boolean, content: @Composable () -> Unit) {
     val c = LocalIndexColors.current
-    Box(Modifier.size(size).background(c.bg).border(TILE_FRAME, c.line), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).background(if (c.blocks != null) c.hair else c.bg).border(TILE_FRAME, if (c.blocks != null) c.hair else c.line), contentAlignment = Alignment.Center) {
         content()
         if (reading) ReadingVeil()
     }
