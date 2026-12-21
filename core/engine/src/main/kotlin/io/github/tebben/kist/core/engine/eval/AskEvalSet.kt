@@ -10,6 +10,9 @@ import java.time.LocalDate
 enum class EvalCategory {
     RECEIPT, SPENDING, TICKET, EVENT, NOTE, PHOTO, PLACE, RELATIVE_DATE, NAME, FOLLOW_UP, NOT_IN_VAULT,
 
+    /** The answer is in a memory the user linked to the one the question names ([EvalVault.links]). */
+    LINKED,
+
     /** Complete answers from notes with several moments, kept in order, told to the user in the second person. */
     ANSWER_STYLE
 }
@@ -429,6 +432,23 @@ object AskEvalSet {
             "en-car-insurance-policy-missing", "en", EvalCategory.NOT_IN_VAULT,
             "What is my car insurance policy number?",
             emptyList(), listOf(SaysNotFound, not("4402-318-77", "[MEM·"))
+        ),
+
+        // ── Answer in a linked memory (ADR 0028) ─────────────────────────────────
+        AskEvalCase(
+            "en-lisbon-flight-cancel-linked", "en", EvalCategory.LINKED,
+            "If we cancel the Lisbon flight, are we insured and with whom?",
+            listOf("travel_insurance"), listOf(has("Unigarant"))
+        ),
+        AskEvalCase(
+            "nl-kerstdiner-shopping-linked", "nl", EvalCategory.LINKED,
+            "Wat moet ik in huis halen voor het kerstdiner met Lotte?",
+            listOf("stamppot_recipe"), listOf(has("aardappel"), has("boerenkool"), has("rookworst"))
+        ),
+        AskEvalCase(
+            "en-fuik-party-number-linked", "en", EvalCategory.LINKED,
+            "Which number do I call about the party at Café De Fuik?",
+            listOf("partner_phone"), listOf(has("06-12345678", "0612345678", "06 12345678"))
         )
     )
 }

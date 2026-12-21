@@ -127,6 +127,7 @@ class KistDatabaseHelper(
         createUserTypesTable(db)
         createUserDatesTable(db)
         createUserEventsTable(db)
+        createLinksTable(db)
         createEnrichmentFailuresTable(db)
         createLocationTables(db)
 
@@ -239,6 +240,10 @@ class KistDatabaseHelper(
                 // v15: "Captured image" and the like leave the full-text index; only derived rows change.
                 clearPlaceholderText(db)
             }
+            if (oldVersion < 16) {
+                // v16 (ADR 0028): memories the user linked to each other; starts empty.
+                createLinksTable(db)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -318,6 +323,28 @@ class KistDatabaseHelper(
             )
             """.trimIndent()
         )
+    }
+
+    /**
+     * Two memories the user linked (ADR 0028), stored once with the lower id first because a link has no direction.
+     * `status` is `LINKED`, or `DISMISSED` for a pair the user took apart. Written only by the user; enrichment and
+     * **Re-index vault** never touch it, and deleting either memory removes the row.
+     */
+    private fun createLinksTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS memory_links (
+                low_id INTEGER NOT NULL REFERENCES raw_memories(id) ON DELETE CASCADE,
+                high_id INTEGER NOT NULL REFERENCES raw_memories(id) ON DELETE CASCADE,
+                status TEXT NOT NULL,
+                set_at_iso TEXT NOT NULL,
+                PRIMARY KEY (low_id, high_id),
+                CHECK (low_id < high_id)
+            )
+            """.trimIndent()
+        )
+        // The primary key finds a memory's links from the low side; this one finds them from the high side.
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_links_high ON memory_links(high_id)")
     }
 
     /**
@@ -605,7 +632,7 @@ class KistDatabaseHelper(
         /** A restore swap is renames plus one open; anything waiting longer gives up with an exception. */
         private const val SWAP_WAIT_SECONDS = 60L
         private const val VECTOR_COMPACT_BATCH = 256
-        const val DATABASE_VERSION = 15
+        const val DATABASE_VERSION = 16
         const val FTS_TABLE = "memory_fts"
         const val VECTOR_TABLE = "memory_vectors"
         const val PIPELINE_VERSION = 6

@@ -27,7 +27,7 @@ just screenshots
 # Roborazzi screenshot comparisons on demand (workflow_dispatch). Screenshot tests pin the wall clock via
 # KistClock in ScreenshotKistApplication; read time through KistClock, never LocalDate.now(), so renders stay repeatable.
 
-# Ask eval with the REAL on-device models (EmbeddingGemma 2 + selected Gemma) on the phone: 70 NL/EN questions over a
+# Ask eval with the REAL on-device models (EmbeddingGemma 2 + selected Gemma) on the phone: 73 NL/EN questions over a
 # fixed eval vault in its own kist_eval.db (Kist Dev's vault untouched). Report → eval-results/<run>/report.md, compared
 # with the previous run. Run before and after any retrieval, prompt or model change. See docs/spec/ask-eval.md.
 just eval <label>                 # e.g. just eval before-nearby; `just eval x place,ticket` for a subset
@@ -50,7 +50,7 @@ just seed-demo
 
 - `core/model` — Pure Kotlin/JVM domain models, `DateMath`, `HybridRanker` (RRF + cosine), `VectorQuantizer` / `FlatInt8VectorSet` (ADR 0020), `EuropeanFormat`. **Zero Android SDK imports.**
 - `core/engine` — Pure Kotlin/JVM inference contracts (`LlmEngine`, `EmbeddingEngine`, `OcrEngine`, `ModelLifecycleManager`), `GroundedPromptBuilder`, `CitationParser`, `HybridRecallPipeline`, the Ask eval set + scorer (`eval/`), and deterministic test/fallback stubs. **Zero Android SDK imports.**
-- `core/data` — Android SQLite (`KistDatabaseHelper` + FTS4 + compact int8 BLOB vectors, ADR 0020), `ExifContextReader`, `MediaStoreManager`, `KistRepository` (public API, capture and enrichment) over `MemoryRecordReader` (record SQL), `FtsIndex` (every FTS write, `docid = memory_id`), `VectorStore` (vectors + search caches) and `EnrichmentFailureStore`, `EnrichmentWorker` / `HeavyEnrichmentWorker` + `EnrichmentQueue`, `MediaBitmapDecoder`.
+- `core/data` — Android SQLite (`KistDatabaseHelper` + FTS4 + compact int8 BLOB vectors, ADR 0020), `ExifContextReader`, `MediaStoreManager`, `KistRepository` (public API, capture and enrichment) over `MemoryRecordReader` (record SQL), `FtsIndex` (every FTS write, `docid = memory_id`), `VectorStore` (vectors + search caches), `EnrichmentFailureStore` and `MemoryLinkStore` (ADR 0028), `EnrichmentWorker` / `HeavyEnrichmentWorker` + `EnrichmentQueue`, `MediaBitmapDecoder`.
 - `app` — Jetpack Compose **Index** UI in `ui/index/` (ADR 0027; `IndexApp` reads its state from plain `@Stable` holders: `KistAppState` with `VaultState`, `AskState`, `InspectorState`; no ViewModels), `KistContainer` manual DI, `MainActivity` (quick-capture widget deep links), `share/ShareReceiverActivity` (Share Sheet quick save, `ACTION_SEND` / `ACTION_SEND_MULTIPLE` / `ACTION_PROCESS_TEXT`), `widget/QuickCaptureWidgetProvider`.
 - `baselineprofile` — test-only Macrobenchmark module that records the release baseline profile on the phone (`just baseline-profile`); ships nothing.
 
@@ -101,6 +101,7 @@ just seed-demo
   - [docs/decisions/0025-single-pass-vlm-and-batched-ocr.md](docs/decisions/0025-single-pass-vlm-and-batched-ocr.md)
   - [docs/decisions/0026-paddleocr-reads-gemma-understands.md](docs/decisions/0026-paddleocr-reads-gemma-understands.md)
   - [docs/decisions/0027-index-interface.md](docs/decisions/0027-index-interface.md)
+  - [docs/decisions/0028-linked-memories.md](docs/decisions/0028-linked-memories.md)
 - **Specs & Design:**
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)

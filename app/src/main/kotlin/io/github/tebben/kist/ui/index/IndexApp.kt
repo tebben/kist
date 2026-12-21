@@ -44,6 +44,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -69,6 +70,7 @@ import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.ModelStatus
+import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.StreamPaging
 import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.location.DeviceLocator
@@ -252,6 +254,7 @@ private fun IndexAppContent(
         }
     }
     val inspected = inspector.inspected
+    LaunchedEffect(inspected?.raw?.id) { inspector.loadLinks() }
     LaunchedEffect(inspected?.raw?.id, inspected?.derived?.status) { inspector.loadDuplicates() }
     LaunchedEffect(inspected?.raw?.id, inspected?.derived?.status, inspected?.raw?.capturedDate) { inspector.loadDateSuggestions() }
     LaunchedEffect(isEnrichingNow, heavyQueueState) {
@@ -409,7 +412,7 @@ private fun IndexAppContent(
 
     BackHandler(enabled = inspected != null || page != IxPage.LIST || finding || narrowed) {
         when {
-            inspected != null -> inspector.inspected = null
+            inspected != null -> inspector.back()
             page != IxPage.LIST -> page = IxPage.LIST
             finding && vault.query.isNotBlank() -> vault.query = ""
             narrowed -> {
@@ -625,36 +628,53 @@ private fun IndexAppContent(
                 exit = slideOutHorizontally(IxMotion.page()) { it }
             ) {
                 val record = inspected ?: lastInspected ?: return@AnimatedVisibility
-                MemoryPage(
-                    record = record,
-                    spaces = state.spaces,
-                    mediaFile = container.resolveMediaFile(record.raw.mediaRelPath),
-                    remind = reminderSettings.takeIf { it.enabled }?.let { record.raw.id !in it.muted },
-                    onBack = { inspector.inspected = null },
-                    onOpenMedia = { openMedia(record) },
-                    edits = MemoryEdits(
-                        onSave = { inspector.save(record, it) },
-                        dateSuggestions = inspector.dateSuggestions
-                    ),
-                    onSetRemind = { on ->
-                        container.reminderScheduler.settings.setMuted(record.raw.id, !on)
-                        if (!on) container.reminderScheduler.dismiss(record.raw.id)
-                    },
-                    onAddToCalendar = { CalendarHandoff.addEvent(context, record, it) },
-                    onShowOnMap = {
-                        inspector.inspected = null
-                        vault.showOnMap(record.raw.id)
-                        page = IxPage.MAP
-                    },
-                    onReindex = { inspector.reindex(record.raw.id) },
-                    onDelete = { inspector.delete(record) },
-                    reindexing = record.raw.id in inspector.aiInFlight || record.raw.id in inProgress,
-                    aiWaitsForCharger = heavyQueueState == HeavyQueueState.WAITING_FOR_CHARGING_IDLE &&
-                        record.raw.id !in inProgress &&
-                        (record.derived.status == EnrichmentStatus.INDEXED || record.derived.status == EnrichmentStatus.OCR_INDEXED),
-                    mapBase = MapBase(useTiles = mapSettings.onlineTiles || mapSettings.hasSavedAreas, online = mapSettings.onlineTiles),
-                    knownPlaces = state.knownPlaces
-                )
+                val pages = rememberSaveableStateHolder()
+                // Following a link and coming back leaves each page where it was scrolled to.
+                pages.SaveableStateProvider(inspector.visitKey) {
+                    MemoryPage(
+                        record = record,
+                        spaces = state.spaces,
+                        mediaFile = container.resolveMediaFile(record.raw.mediaRelPath),
+                        remind = reminderSettings.takeIf { it.enabled }?.let { record.raw.id !in it.muted },
+                        onBack = { inspector.back() },
+                        onOpenMedia = { openMedia(record) },
+                        edits = MemoryEdits(
+                            onSave = { inspector.save(record, it) },
+                            dateSuggestions = inspector.dateSuggestions
+                        ),
+                        onSetRemind = { on ->
+                            container.reminderScheduler.settings.setMuted(record.raw.id, !on)
+                            if (!on) container.reminderScheduler.dismiss(record.raw.id)
+                        },
+                        onAddToCalendar = { CalendarHandoff.addEvent(context, record, it) },
+                        onShowOnMap = {
+                            inspector.inspected = null
+                            vault.showOnMap(record.raw.id)
+                            page = IxPage.MAP
+                        },
+                        onReindex = { inspector.reindex(record.raw.id) },
+                        onDelete = { inspector.delete(record) },
+                        reindexing = record.raw.id in inspector.aiInFlight || record.raw.id in inProgress,
+                        aiWaitsForCharger = heavyQueueState == HeavyQueueState.WAITING_FOR_CHARGING_IDLE &&
+                            record.raw.id !in inProgress &&
+                            (record.derived.status == EnrichmentStatus.INDEXED || record.derived.status == EnrichmentStatus.OCR_INDEXED),
+                        mapBase = MapBase(useTiles = mapSettings.onlineTiles || mapSettings.hasSavedAreas, online = mapSettings.onlineTiles),
+                        knownPlaces = state.knownPlaces,
+                        links = MemoryLinks(
+                            linked = inspector.linkedTo(record.raw.id),
+                            mediaFile = { container.mediaFileFor(it.raw.mediaRelPath) },
+                            search = { container.repository.searchVault(query = it, limit = StreamPaging.PAGE_SIZE) },
+                            onOpen = inspector::follow,
+                            onOpenCode = { id ->
+                                inspector.followCode(id) {
+                                    Toast.makeText(context, "There is no ${EuropeanFormat.formatMemoryCode(id)}", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onLink = { inspector.link(record.raw.id, it) },
+                            onUnlink = { inspector.unlink(record.raw.id, it) }
+                        )
+                    )
+                }
             }
         }
 

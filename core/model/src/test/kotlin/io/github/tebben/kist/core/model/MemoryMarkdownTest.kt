@@ -154,4 +154,17 @@ class MemoryMarkdownTest {
         val runs = MemoryMarkdown.richLine("`06-12345678` [bel](tel:0612345678)")
         assertEquals(listOf(Run("06-12345678", code = true), Run(" "), Run("bel", link = LinkTarget.Uri("tel:0612345678"))), runs)
     }
+
+    @Test
+    fun `memory codes are tappable however they were typed`() {
+        fun ids(text: String) = MemoryMarkdown.richLine(text).mapNotNull { (it.link as? LinkTarget.Memory)?.id }
+        assertEquals(listOf(14L, 2L), ids("See MEM·014 and [MEM·002]."))
+        assertEquals(listOf(14L, 14L, 14L), ids("MEM 14, MEM-14, **MEM.014**"))
+        assertEquals(emptyList<Long>(), ids("REMEM·014, mem 14, MEM 14b, MEM·000, 14 MEM, `MEM·014`"))
+        assertEquals(emptyList<Long>(), MemoryMarkdown.richLine("MEM·014", memories = false).mapNotNull { (it.link as? LinkTarget.Memory)?.id })
+        assertEquals(
+            listOf(Run("Same **as** "), Run("MEM·014", link = LinkTarget.Memory(14))),
+            MemoryMarkdown.memoryLinks("Same **as** MEM·014")
+        )
+    }
 }

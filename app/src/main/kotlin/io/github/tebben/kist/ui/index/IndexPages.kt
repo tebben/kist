@@ -53,6 +53,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,6 +73,7 @@ import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.ui.components.LocalMemoryThumbnail
 import io.github.tebben.kist.ui.components.MemoryText
 import io.github.tebben.kist.ui.components.ThumbnailCache
+import io.github.tebben.kist.ui.components.rememberTitleWithLinks
 import java.io.File
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -165,7 +167,8 @@ internal fun MemoryPage(
     mapBase: MapBase?,
     knownPlaces: List<KnownPlace>,
     modifier: Modifier = Modifier,
-    aiWaitsForCharger: Boolean = false
+    aiWaitsForCharger: Boolean = false,
+    links: MemoryLinks? = null
 ) {
     val c = LocalIndexColors.current
     val context = LocalContext.current
@@ -177,6 +180,7 @@ internal fun MemoryPage(
     val parts = remember(userNote) { userNote?.let(::noteParts) }
     val total = remember(record) { receiptTotal(record) }
     var editing by remember(record.raw.id) { mutableStateOf(false) }
+    var linking by remember(record.raw.id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showText by remember(record.raw.id) { mutableStateOf(false) }
@@ -186,6 +190,12 @@ internal fun MemoryPage(
     BackHandler(enabled = editing) { editing = false }
     if (editing) {
         MemoryEditPage(record, spaces, edits, onClose = { editing = false }, modifier = modifier)
+        return
+    }
+
+    BackHandler(enabled = linking) { linking = false }
+    if (linking && links != null) {
+        LinkPickerPage(record, links, onClose = { linking = false }, modifier = modifier)
         return
     }
 
@@ -251,7 +261,7 @@ internal fun MemoryPage(
                 )
             } else if (headline != null) {
                 Text(
-                    headline,
+                    if (links != null) rememberTitleWithLinks(headline, links.onOpenCode) else AnnotatedString(headline),
                     style = Ix.heavy(if (headline.length > 34) 28f else 34f, -0.035f).copy(lineHeight = if (headline.length > 34) 31.sp else 37.sp),
                     color = c.ink,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)
@@ -271,7 +281,8 @@ internal fun MemoryPage(
                             text = body,
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (headline != null) 10.dp + left else 14.dp),
                             style = reading,
-                            color = c.ink
+                            color = c.ink,
+                            onMemoryClick = links?.onOpenCode
                         )
                     }
                 }
@@ -352,6 +363,7 @@ internal fun MemoryPage(
                     }
                 }
             }
+            if (links != null) LinkedSection(links, onAdd = { linking = true })
         }
         val upcoming = event?.takeIf { it.isUpcoming(today) }
         PageFoot("Back", onBack) {
