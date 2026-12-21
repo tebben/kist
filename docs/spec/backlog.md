@@ -59,8 +59,9 @@ Builds directly on `ReceiptFactExtractor` and `SpendingAnalyzer`:
 
 ### 6. Related Memories & Clickable `MEM·XXX` Cross-Links (`S–M`)
 `VectorStore` (`core/data/.../VectorStore.kt`) already keeps every memory's 768-dim EmbeddingGemma 2 vector hot in flat contiguous int8 RAM (`FlatInt8VectorSet`, ~1 ms scan, zero LLM cost):
-- **RELATED strip in Inspector:** Show a quiet 3-row **RELATED** section inside `MemoryInspectorSheet` blending semantic cosine neighbors with same-day and same-place proximity (plus optional manual links later).
-- **Clickable `MEM·XXX` links:** Parse `MEM·XXX` references as tappable links in `MemoryText` (`app/.../ui/components/MemoryText.kt`) so manual notes and saved Ask answers (`Sources: MEM·011…`) jump straight to the referenced memory.
+- **Shipped (ADR 0028):** links made by hand, the **Linked** section on the memory page, tappable `MEM·XXX` codes, and links in the Markdown export.
+- **Ask reads links:** one confirmed link of the best two hits may take the fifth place in the prompt.
+- **Suggested links:** at most three on the memory page, each with its reason, once EmbeddingGemma scores are measured on the phone.
 
 ### 7. People Index (`M`)
 - Extract recurring person names from notes and captions (building on `NameSpellingGuard`) into a rebuildable derived index.

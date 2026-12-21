@@ -65,7 +65,8 @@ data class MarkdownExportResult(val memoryCount: Int, val mediaCount: Int, val m
  */
 class MarkdownVaultExporter(
     private val loadRecords: suspend () -> List<MemoryRecord>,
-    private val mediaFile: (String?) -> File?
+    private val mediaFile: (String?) -> File?,
+    private val loadLinks: suspend () -> Map<Long, List<Long>> = { emptyMap() }
 ) {
     suspend fun export(
         target: ExportFolder,
@@ -77,7 +78,7 @@ class MarkdownVaultExporter(
     ): MarkdownExportResult {
         val records = loadRecords()
         val files = records.associate { it.raw.id to mediaFile(it.raw.mediaRelPath)?.takeIf { f -> f.isFile } }
-        val entries = MarkdownExport.entries(records, today) { files[it.raw.id] != null }
+        val entries = MarkdownExport.entries(records, today, loadLinks()) { files[it.raw.id] != null }
         val root = target.folder(folderName)
         try {
             val folders = HashMap<String, ExportFolder>()

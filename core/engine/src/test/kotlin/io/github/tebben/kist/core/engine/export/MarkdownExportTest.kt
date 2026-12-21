@@ -185,4 +185,26 @@ class MarkdownExportTest {
         )
         assertTrue(md.contains("ai_summary: \"a \\\\ b \\\"c\\\"\\td\"\n"))
     }
+
+    @Test
+    fun `linked notes point at each other by relative path`() {
+        val records = listOf(
+            record(id = 3, text = "Warranty"),
+            record(id = 2, text = "Dishwasher [AEG]", date = "2025-03-14"),
+            record(id = 1, text = "Manual")
+        )
+        val entries = MarkdownExport.entries(records, today, mapOf(3L to listOf(1L, 2L, 99L), 2L to listOf(3L), 1L to listOf(3L)))
+        val (warranty, receipt, manual) = entries.map { it.markdown }
+        assertTrue(warranty.contains("linked: [\"MEM·001\", \"MEM·002\"]\n"))
+        assertTrue(
+            warranty,
+            warranty.endsWith(
+                "\nWarranty\n\n## Linked\n\n- [Manual](2026-12-19-1430-manual.md)\n" +
+                    "- [Dishwasher \\[AEG\\]](../../2025/03/2025-03-14-1430-dishwasher-aeg.md)\n"
+            )
+        )
+        assertTrue(receipt.endsWith("- [Warranty](../../2026/12/2026-12-19-1430-warranty.md)\n"))
+        assertTrue(manual.endsWith("- [Warranty](2026-12-19-1430-warranty.md)\n"))
+        assertFalse(MarkdownExport.entries(records, today).any { it.markdown.contains("inked") })
+    }
 }

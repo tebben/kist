@@ -330,7 +330,8 @@ class KistContainer(context: Context) {
         context = appContext,
         exporter = MarkdownVaultExporter(
             loadRecords = { repository.listAllMemories() },
-            mediaFile = mediaManager::resolveMediaFile
+            mediaFile = mediaManager::resolveMediaFile,
+            loadLinks = { repository.allLinks() }
         ),
         scope = appScope
     )
