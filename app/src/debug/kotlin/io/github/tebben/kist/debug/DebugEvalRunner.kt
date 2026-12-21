@@ -286,6 +286,16 @@ private object EvalVaultWriter {
                     })
                 }
             }
+            val idByKey = keyById.entries.associate { (id, key) -> key to id }
+            for ((a, b) in EvalVault.links) {
+                val pair = listOf(idByKey.getValue(a), idByKey.getValue(b)).sorted()
+                db.insertOrThrow("memory_links", null, ContentValues().apply {
+                    put("low_id", pair[0])
+                    put("high_id", pair[1])
+                    put("status", "LINKED")
+                    put("set_at_iso", "${EvalVault.TODAY}T00:00:00")
+                })
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()

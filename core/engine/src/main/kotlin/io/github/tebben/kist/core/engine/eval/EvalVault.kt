@@ -430,6 +430,13 @@ object EvalVault {
         )
     )
 
+    /** Pairs the user linked by hand (ADR 0028); the `LINKED` questions need the second memory to find the answer. */
+    val links: List<Pair<String, String>> = listOf(
+        "klm_lisbon" to "travel_insurance",
+        "christmas_dinner" to "stamppot_recipe",
+        "partner_party" to "partner_phone"
+    )
+
     /** Memory for [key]; throws on a typo so a broken question fails loudly. */
     fun memory(key: String): Memory = memories.firstOrNull { it.key == key } ?: error("No eval memory '$key'")
 }

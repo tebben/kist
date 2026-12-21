@@ -52,6 +52,9 @@ interface MemorySearchSource {
      * query names no place the user has memories near ([NearbyPlaceSearch]). Used as a ranking boost only.
      */
     suspend fun nearbyMatch(query: String, spaceId: Long?): NearbyMatch? = null
+
+    /** Memories the user linked to [memoryId] (ADR 0028), in no particular order. */
+    suspend fun linkedMemoryIds(memoryId: Long): List<Long> = emptyList()
 }
 
 /**
@@ -116,9 +119,16 @@ class HybridRecallPipeline(
         // Agenda and spending records join the search hits; only a question that is nothing but an agenda or a
         // "what did I save" question may fill every place.
         val leadPlaces = if (temporal?.isWholeQuestion == true) topK else unreserved(topK)
-        val candidates = (lead.take(leadPlaces) + retrieved + lead)
+        val found = (lead.take(leadPlaces) + retrieved + lead)
             .distinctBy { it.raw.id }
             .take(topK)
+        // A period, agenda or spending question asks for a bounded set; a link would add something from outside it.
+        val linked = if (spending == null && temporal == null && retrieval.periods.isEmpty()) {
+            linkedRecord(found, retrieval, spaceId, topK)
+        } else {
+            null
+        }
+        val candidates = if (linked == null) found else found.take(topK - 1) + linked.record
         onCandidates(candidates)
         if (candidates.isEmpty() && spending == null) {
             return AskResult(
@@ -155,6 +165,7 @@ class HybridRecallPipeline(
             history = history,
             now = now,
             attachedImageCode = visualAttachment?.record?.raw?.code,
+            linkedTo = linked?.let { mapOf(it.record.raw.id to it.partner.raw.code) }.orEmpty(),
             passageQuery = NameSpellingGuard.alignAccents(fullQuestion, nameSources(fullQuestion, candidates).drop(1))
         )
         if (!llmEngine.isWarm) {
@@ -211,8 +222,38 @@ class HybridRecallPipeline(
         val records: List<MemoryRecord>,
         val nearby: NearbyMatch?,
         val imageHitIds: Set<Long>,
-        val periods: List<DateWindow>
+        val periods: List<DateWindow>,
+        val queryVector: FloatArray,
+        /** Every hit, best first, including those that did not get a place. */
+        val ranking: List<Long>
     )
+
+    private class LinkedRecord(val record: MemoryRecord, /** The hit it is linked to. */ val partner: MemoryRecord)
+
+    /**
+     * The memory the user linked to one of the best [LINK_SOURCES] of [found] that fits the question best, unless it
+     * already has a place (ADR 0028). It takes the last place, so a link never grows the prompt; links of links are
+     * not followed.
+     */
+    private suspend fun linkedRecord(found: List<MemoryRecord>, retrieval: Retrieval, spaceId: Long?, topK: Int): LinkedRecord? {
+        if (topK <= LINK_SOURCES) return null
+        val present = found.map { it.raw.id }.toSet()
+        val partners = LinkedHashMap<Long, MemoryRecord>()
+        for (hit in found.take(LINK_SOURCES)) {
+            searchSource.linkedMemoryIds(hit.raw.id).filter { it !in present }.forEach { partners.putIfAbsent(it, hit) }
+        }
+        if (partners.isEmpty()) return null
+        val usable = AskConversation.withoutSavedAnswers(searchSource.getRecordsByIds(partners.keys.toList()), searchSource)
+            .filter { spaceId == null || it.space.id == spaceId }
+        val best = if (usable.size < 2) usable.firstOrNull() else {
+            // Linked memories often share no word with the question, so those without a rank go by meaning.
+            val scored = searchSource.scoreAllVectors(retrieval.queryVector, spaceId, limit = ALL_VECTOR_HITS)
+                .sortedByDescending { it.score }.map { it.memoryId }
+            val order = (retrieval.ranking + scored).distinct().withIndex().associate { (index, id) -> id to index }
+            usable.minByOrNull { order[it.raw.id] ?: Int.MAX_VALUE }
+        }
+        return best?.let { LinkedRecord(it, partners.getValue(it.raw.id)) }
+    }
 
     private suspend fun retrieve(query: String, spaceId: Long?, topK: Int, today: LocalDate?): Retrieval {
         val queryVec = embeddingEngine.embedQuery(query)
@@ -222,7 +263,7 @@ class HybridRecallPipeline(
             PeriodParser.parse(query, today, preferFuture = true)
         ).distinct()
         val ftsIds = searchSource.searchFtsIds(query, spaceId, limit = topK * 3)
-        val scored = searchSource.scoreAllVectors(queryVec, spaceId, limit = if (periods.isEmpty()) topK * 3 else PERIOD_VECTOR_HITS)
+        val scored = searchSource.scoreAllVectors(queryVec, spaceId, limit = if (periods.isEmpty()) topK * 3 else ALL_VECTOR_HITS)
             .sortedByDescending { it.score }
         val vectorHits = scored.take(topK * 3)
         val imageHits = searchSource.scoreImageVectors(queryVec, spaceId)
@@ -242,7 +283,7 @@ class HybridRecallPipeline(
             periodIds = periodIds,
             periodWeight = PERIOD_FUSION_WEIGHT
         ).map { it.memoryId }
-        if (ranked.isEmpty()) return Retrieval(emptyList(), nearby, imageHitIds, periods)
+        if (ranked.isEmpty()) return Retrieval(emptyList(), nearby, imageHitIds, periods, queryVec, ranked)
         val found = AskConversation.withoutSavedAnswers(searchSource.getRecordsByIds(ranked), searchSource).associateBy { it.raw.id }
         val usable = ranked.filter { it in found }
         // The best memories of the period always get in; the other places go by rank, so a memory that matches the
@@ -250,7 +291,7 @@ class HybridRecallPipeline(
         val ofPeriod = periodIds.filter { it in found }.take(unreserved(topK)).toSet()
         val others = usable.filter { it !in ofPeriod }.take(topK - ofPeriod.size)
         val records = usable.filter { it in ofPeriod || it in others }.mapNotNull { found[it] }
-        return Retrieval(records, nearby, imageHitIds, periods)
+        return Retrieval(records, nearby, imageHitIds, periods, queryVec, ranked)
     }
 
     /**
@@ -386,8 +427,11 @@ class HybridRecallPipeline(
         const val SHORT_PERIOD_DAYS = 14L
         const val PERIOD_RECORDS = 200
 
-        /** Enough meaning scores to order a whole period by relevance. */
-        const val PERIOD_VECTOR_HITS = 500
+        /** Enough meaning scores to order a whole period, or the links of a memory, by relevance. */
+        const val ALL_VECTOR_HITS = 500
+
+        /** Only links of the best hits count: lower hits are often not what the question is about. */
+        const val LINK_SOURCES = 2
 
         /** As strong as a match on words and meaning together, since the question names the period outright. */
         const val PERIOD_FUSION_WEIGHT = 2.0

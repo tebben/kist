@@ -1039,6 +1039,8 @@ class KistRepository(
             .sortedWith(compareByDescending<MemoryRecord> { it.raw.capturedDate }.thenByDescending { it.raw.capturedTime }.thenByDescending { it.raw.id })
     }
 
+    override suspend fun linkedMemoryIds(memoryId: Long): List<Long> = withContext(ioDispatcher) { links.linkedIds(memoryId) }
+
     /** Every link in the vault, listed from both sides: the Markdown export. */
     suspend fun allLinks(): Map<Long, List<Long>> = withContext(ioDispatcher) { links.all() }
 

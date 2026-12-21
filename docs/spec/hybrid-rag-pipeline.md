@@ -57,6 +57,7 @@ Enrichment runs in two passes (ADR 0007). PaddleOCR (warm tier) and the selected
 3. **Reciprocal Rank Fusion (`RRF`, `k = 60`):**
    - Fuse lexical, text-vector, photo-vector and nearby ranks deterministically, plus the period list (`HybridRanker.fuseReciprocalRank`): `score = sum(weight / (k + rank_1_based))`, weight `1,0` for every list (`NearbyPlaceSearch.FUSION_WEIGHT` for nearby) except the period's `2,0`. Vault hits lifted by distance show it after the place (`◎ LEIDSCHENDAM, NL · 6,2 KM`); Ask adds `[MEM·XXX] saved 6,2 km from Den Haag` hint lines so the model links nearby records to the place asked about.
    - Prepend any carried follow-up memories and select top `K = 5` `MemoryRecord` candidates.
+   - **Linked memory (ADR 0028):** when one of the best two has a memory the user linked to it and that has no place yet, the one that fits the question best (its own rank, else its meaning score) replaces the fifth. Its evidence block says `Linked by the user, belongs with: [MEM·XXX]`. At most one, no links of links, not from outside a chosen Space, and not for questions with a period, agenda or spending total.
 4. **Deterministic Date & Age Enrichment (`DateMath`):**
    - When the question asks for a birthday or age (whole words only), `BirthDates` reads birth dates in any usual style from the candidates. A date counts only next to a birth word on the same line, because the model is told to trust the hint.
    - Compute `nextBirthday` and `turningAge` relative to injected `today: LocalDate` so small 2B–4B LLMs never guess calendar arithmetic.
