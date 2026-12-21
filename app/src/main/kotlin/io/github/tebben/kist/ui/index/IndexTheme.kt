@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -14,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -182,11 +186,15 @@ internal fun IxKey(
     val c = LocalIndexColors.current
     val ink = if (onDark) c.onStrip else c.ink
     val line = if (onDark) c.onStrip else c.line
+    val page = if (onDark) c.strip else c.bg
+    // A held key inverts, like a lit key on a hardware panel: ink fills it and its word takes the page colour.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val (bg, fg, border) = when (style) {
-        IxKeyStyle.OUTLINE -> Triple(Color.Transparent, ink, line)
-        IxKeyStyle.FILLED -> Triple(ink, if (onDark) c.strip else c.bg, ink)
-        IxKeyStyle.PRIMARY -> Triple(c.accent, c.onAccent, c.accent)
-        IxKeyStyle.PLAIN -> Triple(Color.Transparent, ink, Color.Transparent)
+        IxKeyStyle.OUTLINE -> if (pressed) Triple(ink, page, ink) else Triple(Color.Transparent, ink, line)
+        IxKeyStyle.FILLED -> if (pressed) Triple(page, ink, ink) else Triple(ink, page, ink)
+        IxKeyStyle.PRIMARY -> if (pressed) Triple(ink, c.accent, ink) else Triple(c.accent, c.onAccent, c.accent)
+        IxKeyStyle.PLAIN -> if (pressed) Triple(ink, page, ink) else Triple(Color.Transparent, ink, Color.Transparent)
         IxKeyStyle.OFF -> Triple(c.sunk, c.ink3, c.hair)
     }
     Row(
@@ -194,7 +202,7 @@ internal fun IxKey(
             .height(height)
             .background(bg)
             .border(IxStroke.key, border)
-            .clickable(enabled = style != IxKeyStyle.OFF, role = Role.Button, onClickLabel = description ?: label, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, enabled = style != IxKeyStyle.OFF, role = Role.Button, onClickLabel = description ?: label, onClick = onClick)
             .then(if (label == null && description != null) Modifier.semantics { contentDescription = description } else Modifier)
             .padding(horizontal = if (label == null) 0.dp else 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -217,13 +225,25 @@ internal fun IxKey(
 @Composable
 internal fun IxChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, count: Int? = null) {
     val c = LocalIndexColors.current
-    val fg = if (selected) c.onActive else c.ink
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    // Held, an unselected chip inverts as a key does; a selected one is already filled and stays so.
+    val fill = when {
+        selected -> c.active
+        pressed -> c.ink
+        else -> Color.Transparent
+    }
+    val fg = when {
+        selected -> c.onActive
+        pressed -> c.bg
+        else -> c.ink
+    }
     Row(
         modifier = modifier
             .height(38.dp)
-            .background(if (selected) c.active else Color.Transparent)
-            .border(IxStroke.key, if (selected) c.active else c.line)
-            .clickable(role = Role.Button, onClick = onClick)
+            .background(fill)
+            .border(IxStroke.key, if (selected) c.active else if (pressed) c.ink else c.line)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically

@@ -41,7 +41,8 @@ Index is a Swiss typographic, brutalist interface: type and rules carry the page
 **Motion**
 
 - Cuts and single-axis slides. No fades, no bounce.
-- A press is a flat tint, not a ripple.
+- A press is a flat tint, not a ripple. A held key or chip inverts: ink fills it and its word takes the page colour (amended 2026-12-21).
+- Haptic ticks mark a mode switch and each day or month the fast-scroll handle passes; Save writes with a confirm click (amended 2026-12-21).
 - While Kist works, an orange segment travels along a rule and a square blinks. An answer is written out with that square as its cursor.
 
 **Memory page and editing**

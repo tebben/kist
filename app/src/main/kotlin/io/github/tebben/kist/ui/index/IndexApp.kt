@@ -909,8 +909,8 @@ private fun EntryList(
                     item(key = "day-$key") {
                         val monthOf = if (key.startsWith("ym-")) IxDates.parse(sectionRecords.first().raw.capturedDate) else null
                         if (monthOf != null) {
-                            MonthHeading(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size)
-                        } else {
+                            MonthHeading(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, remember(sectionRecords) { dayCounts(sectionRecords) })
+                            } else {
                             val (heading, trailing) = headingOf(key, title, sectionRecords.first())
                             DayHeading(heading, trailing)
                         }
@@ -927,6 +927,10 @@ private fun EntryList(
                             )
                         }
                     }
+                }
+                // Everything is loaded: the list ends the way a printed index does.
+                if (records.size >= memoryCount) {
+                    item(key = "colophon") { Colophon(memoryCount, records.lastOrNull()?.let { IxDates.parse(it.raw.capturedDate) }) }
                 }
             }
             IxFastScroll(listState) { index ->

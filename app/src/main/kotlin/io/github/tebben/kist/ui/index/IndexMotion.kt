@@ -182,6 +182,7 @@ internal fun BoxScope.IxFastScroll(state: LazyListState, labelAt: (Int) -> Strin
     val c = LocalIndexColors.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val haptics = io.github.tebben.kist.ui.components.rememberKistHaptics()
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
     var shown by remember { mutableStateOf(false) }
@@ -214,6 +215,12 @@ internal fun BoxScope.IxFastScroll(state: LazyListState, labelAt: (Int) -> Strin
             verticalAlignment = Alignment.CenterVertically
         ) {
             val label = if (dragging) labelAt(state.firstVisibleItemIndex) else null
+            // A notch under the thumb each time the handle passes into another day or month.
+            var lastLabel by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(label) {
+                if (label != null && lastLabel != null && label != lastLabel) haptics.tick()
+                lastLabel = label
+            }
             if (label != null) {
                 Text(label, style = Ix.heavy(20f, -0.03f), color = c.onActive, maxLines = 1, modifier = Modifier.background(c.active).padding(horizontal = 12.dp, vertical = 8.dp))
             }
