@@ -60,8 +60,7 @@ open class MemoryWorkScreenshotTest {
 
     @Before
     fun setUp() {
-        // Animations keep their real length here, so the working rule is caught mid-run rather than at rest.
-        ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 1f)
+        ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 0f)
         Robolectric.setupContentProvider(TestAttachmentProvider::class.java, TestAttachmentProvider.AUTHORITY)
     }
 
@@ -103,7 +102,7 @@ open class MemoryWorkScreenshotTest {
                 }
             }
             // The working rule is a running animation; stop at a frame where its orange length is in view.
-            // The working rule is a running animation; the still shows one moment of it.
+            // The working word steps on the frame clock; the still catches it with one letter set in reverse.
             composeRule.mainClock.autoAdvance = false
             composeRule.mainClock.advanceTimeBy(1_500)
             composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/index/$theme/$name.png")
@@ -138,7 +137,7 @@ open class MemoryWorkScreenshotTest {
         remind = null,
         onBack = {},
         onOpenMedia = {},
-        edits = MemoryEdits({}, {}, { _, _ -> }, {}, {}, {}, emptyList()),
+        edits = MemoryEdits({}, emptyList()),
         onSetRemind = {},
         onAddToCalendar = {},
         onShowOnMap = {},

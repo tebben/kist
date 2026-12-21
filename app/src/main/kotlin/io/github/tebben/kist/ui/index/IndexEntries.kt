@@ -320,8 +320,7 @@ internal fun EntryRow(
     val meta = remember(record, showType, event) { entryMeta(record, showType, event) }
     val work = memoryWork(record, LocalMemoryWork.current)
     Column(modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp)) {
-        // While Kist works on the entry, the rule above it is the working rule, so a busy row is seen while scrolling.
-        if (work != null) IxWorkingRule(thick = 1.5.dp) else if (divider) IxRule(thick = 1.dp, color = c.hair)
+        if (divider) IxRule(thick = 1.dp, color = c.hair)
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.width(44.dp).padding(top = 2.dp)) {
                 Text(stamp.first, style = Ix.mono.copy(fontSize = 12.5.sp), color = c.ink2, maxLines = 1, softWrap = false)
@@ -348,11 +347,11 @@ internal fun EntryRow(
                         }
                     }
                 }
-                // A title that already says "Reading this photo…" needs no second line saying it again.
-                val workLabel = work != null && !shown.reading
+                // The work is shown in one place: on the tile while a picture or file is first read, else here.
+                val workLabel = work != null && !(work == MemoryWork.READING && record.raw.mediaRelPath != null)
                 if (meta.isNotEmpty() || workLabel) {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (workLabel && work != null) IxLabel(workWords(work, record) + "…", color = c.ink)
+                        if (workLabel && work != null) IxWorkingWord(workWords(work, record))
                         if (record.space.id != DefaultSpaces.Inbox.id) Box(Modifier.size(8.dp).background(Color(record.space.colorHex)))
                         if (meta.isNotEmpty()) IxLabel(meta)
                     }
@@ -517,8 +516,7 @@ private fun GlyphTile(glyph: IxGlyph, label: String) {
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.ReadingVeil() {
     Box(Modifier.matchParentSize().background(Color(0xB30D0D0C)), contentAlignment = Alignment.Center) {
-        Text("READING", style = Ix.label.copy(fontSize = 10.sp, fontWeight = FontWeight(600)), color = Color.White)
-        IxWorkingRule(Modifier.align(Alignment.BottomCenter), thick = 3.dp)
+        IxWorkingWord("Reading", color = Color.White, style = Ix.label.copy(fontSize = 10.sp, fontWeight = FontWeight(600), letterSpacing = 0.3.sp))
     }
 }
 

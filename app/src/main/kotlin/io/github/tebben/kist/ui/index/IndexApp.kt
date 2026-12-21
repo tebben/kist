@@ -165,6 +165,20 @@ private fun IndexAppContent(
     var spaceEditor by remember { mutableStateOf<SpaceEdit?>(null) }
     var locationAskMemoryId by remember { mutableStateOf<Long?>(null) }
     var locationPermissionMemoryId by remember { mutableStateOf<Long?>(null) }
+
+    // The map's phone position. Read fresh on every open: the one from an earlier open (or app start) can be hours
+    // and kilometres old. Showing it needs only the Android permission; whether captures keep a location is a
+    // separate choice (Settings, Places) that the map never changes.
+    fun refreshPhoneLocation() {
+        vault.userLocation = container.deviceLocator.cachedLocation()?.let { it.latitude to it.longitude }
+    }
+    suspend fun findPhone() {
+        refreshPhoneLocation()
+        container.deviceLocator.currentLocation(timeoutMs = 5_000L)?.let { vault.userLocation = it.latitude to it.longitude }
+    }
+    val mapPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.any { it }) scope.launch { findPhone() }
+    }
     var recent by remember { mutableStateOf(uiPrefs.getString(KEY_RECENT_SEARCHES, null)?.lines()?.filter { it.isNotBlank() } ?: emptyList()) }
     var barFocused by remember { mutableStateOf(false) }
     val barFocus = remember { FocusRequester() }
@@ -220,8 +234,7 @@ private fun IndexAppContent(
     LaunchedEffect(vault.isMapView) {
         if (vault.isMapView) {
             vault.loadMap()
-            container.deviceLocator.cachedLocation()?.let { vault.userLocation = it.latitude to it.longitude }
-            container.deviceLocator.currentLocation(timeoutMs = 5_000L)?.let { vault.userLocation = it.latitude to it.longitude }
+            findPhone()
         } else {
             vault.mapFocusId = null
         }
@@ -449,6 +462,13 @@ private fun IndexAppContent(
                         focusMemoryId = vault.mapFocusId,
                         onFocusConsumed = { vault.mapFocusId = null },
                         userLocation = vault.userLocation,
+                        onFindMe = {
+                            if (container.deviceLocator.hasPermission()) {
+                                scope.launch { findPhone() }
+                            } else {
+                                mapPermissionLauncher.launch(DeviceLocator.PERMISSIONS)
+                            }
+                        },
                         canSaveArea = mapSettings.onlineTiles,
                         saveProgress = offline.progress,
                         onSaveArea = {
@@ -577,6 +597,7 @@ private fun IndexAppContent(
                         },
                         onMap = {
                             dismissKeyboard()
+                            refreshPhoneLocation()
                             page = IxPage.MAP
                         },
                         onNewQuestion = if (finding && conversation && !ask.isQuerying) ask::newConversation else null
@@ -602,12 +623,7 @@ private fun IndexAppContent(
                     onBack = { inspector.inspected = null },
                     onOpenMedia = { openMedia(record) },
                     edits = MemoryEdits(
-                        onAssignSpace = { inspector.assignSpace(record, it) },
-                        onEditText = { inspector.editText(record, it) },
-                        onSetMediaType = { type, keepAsNote -> inspector.setMediaType(record, type, keepAsNote) },
-                        onSetDate = { inspector.setDate(record, it) },
-                        onSetEvent = { inspector.setEvent(record, it) },
-                        onResetEvent = { inspector.resetEvent(record) },
+                        onSave = { inspector.save(record, it) },
                         dateSuggestions = inspector.dateSuggestions
                     ),
                     onSetRemind = { on ->

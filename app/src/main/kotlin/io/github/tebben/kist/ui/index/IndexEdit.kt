@@ -44,6 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.core.engine.EventResolver
 import io.github.tebben.kist.core.model.EventDate
+import io.github.tebben.kist.ui.EventChange
+import io.github.tebben.kist.ui.MemoryChanges
+import io.github.tebben.kist.ui.TypeChange
 import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
@@ -97,17 +100,22 @@ internal fun MemoryEditPage(record: MemoryRecord, spaces: List<Space>, edits: Me
 
     fun save() {
         val text = listOf(title.trim(), note.trim()).filter { it.isNotEmpty() }.joinToString("\n")
-        if (text.isNotEmpty() && text != userNote?.trim()) edits.onEditText(text)
-        if (spaceId != record.space.id) edits.onAssignSpace(spaceId)
-        if (type != record.mediaType) edits.onSetMediaType(type, type == null)
-        if (day != savedDay) edits.onSetDate(day)
         val time = TIME.find(timeText.trim())?.let { LocalTime.of(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
-        when (val draft = eventDraft) {
-            EventDraft.Keep -> if (event != null && time != event.start.time) edits.onSetEvent(EventDate(event.start.date, time))
-            is EventDraft.On -> edits.onSetEvent(EventDate(draft.date, time))
-            EventDraft.None -> edits.onSetEvent(null)
-            EventDraft.Auto -> edits.onResetEvent()
+        val eventChange = when (val draft = eventDraft) {
+            EventDraft.Keep -> if (event != null && time != event.start.time) EventChange.Set(EventDate(event.start.date, time)) else null
+            is EventDraft.On -> EventChange.Set(EventDate(draft.date, time))
+            EventDraft.None -> EventChange.Set(null)
+            EventDraft.Auto -> EventChange.Reset
         }
+        edits.onSave(
+            MemoryChanges(
+                text = text.takeIf { it.isNotEmpty() && it != userNote?.trim() },
+                spaceId = spaceId.takeIf { it != record.space.id },
+                type = if (type != record.mediaType) TypeChange(type, keepAsNote = type == null) else null,
+                day = day.takeIf { it != savedDay },
+                event = eventChange
+            )
+        )
         onClose()
     }
 

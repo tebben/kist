@@ -7,7 +7,7 @@ import io.github.tebben.kist.core.model.PlaceStats
 data class PlacesUiState(
     val recordLocation: Boolean = false,
     val hasPermission: Boolean = false,
-    /** ACCESS_MEDIA_LOCATION: keep GPS of photos other apps share. */
+    /** ACCESS_MEDIA_LOCATION + photo library read: keep or recover the GPS of photos other apps share. */
     val canReadSharedPhotoLocation: Boolean = true,
     val geocoderEnabled: Boolean = false,
     val geocoderAvailable: Boolean = true,

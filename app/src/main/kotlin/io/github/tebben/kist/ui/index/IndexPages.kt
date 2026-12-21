@@ -17,6 +17,7 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.tebben.kist.core.model.DateSuggestion
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.MediaType
+import io.github.tebben.kist.ui.MemoryChanges
 import io.github.tebben.kist.core.model.MemoryEvent
 import io.github.tebben.kist.ui.map.KistMap
 import io.github.tebben.kist.ui.map.KistMapController
@@ -134,12 +135,8 @@ internal fun countdownWords(date: java.time.LocalDate, today: java.time.LocalDat
 
 /** Everything the edit page can change, so the memory page's own signature stays readable. */
 internal class MemoryEdits(
-    val onAssignSpace: (Long) -> Unit,
-    val onEditText: (String) -> Unit,
-    val onSetMediaType: (MediaType?, Boolean) -> Unit,
-    val onSetDate: (java.time.LocalDate?) -> Unit,
-    val onSetEvent: (EventDate?) -> Unit,
-    val onResetEvent: () -> Unit,
+    /** The edit page's Save: every change at once, see [io.github.tebben.kist.ui.InspectorState.save]. */
+    val onSave: (MemoryChanges) -> Unit,
     val dateSuggestions: List<DateSuggestion>
 )
 
@@ -218,14 +215,10 @@ internal fun MemoryPage(
                 IxLabel("${record.space.name} · ${typeWord(record)}", color = c.ink, modifier = Modifier.weight(1f))
                 IxLabel(if (isImage) "${record.raw.code} · tap photo to enlarge" else record.raw.code)
             }
-            // Work under way runs along the rule under the heading, with what it is in words; the page fills in after.
+            // Work under way is said once, under the heading, in the working word; the page fills in after.
             if (work != null) {
-                IxWorkingRule(Modifier.padding(horizontal = 16.dp))
-                if (!shown.reading) IxLabel(
-                    workWords(work, record) + "…",
-                    color = c.ink,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)
-                )
+                IxRule(Modifier.padding(horizontal = 16.dp))
+                if (!shown.reading) IxWorkingWord(workWords(work, record), Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
             } else {
                 IxRule(Modifier.padding(horizontal = 16.dp))
                 if (aiWaitsForCharger) {
@@ -245,11 +238,20 @@ internal fun MemoryPage(
                 shown.plain -> null
                 else -> shown.title
             }
-            if (headline != null) {
+            if (headline != null && shown.reading) {
+                // Nothing read yet: the headline is the working word, set large.
+                IxWorkingWord(
+                    headline.removeSuffix("…"),
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
+                    color = c.ink3,
+                    style = Ix.heavy(34f, -0.035f).copy(lineHeight = 37.sp),
+                    uppercase = false
+                )
+            } else if (headline != null) {
                 Text(
                     headline,
                     style = Ix.heavy(if (headline.length > 34) 28f else 34f, -0.035f).copy(lineHeight = if (headline.length > 34) 31.sp else 37.sp),
-                    color = if (shown.reading) c.ink3 else c.ink,
+                    color = c.ink,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)
                 )
             }

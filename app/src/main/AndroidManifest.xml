@@ -12,8 +12,14 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Keeps the GPS tags of photos other apps share as content://media URIs (scoped storage strips them
-         otherwise). Asked for from Settings > Places; Kist reads no other media. -->
+         otherwise). Asked for from Settings > Places. -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <!-- Opt-in, from the same Settings > Places key: Google Photos and chat apps share a copy without GPS, so Kist
+         looks up that one photo's original in the library and reads only its GPS tags. Never browses the library. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- Declared so Android 14+ treats "selected photos only" as its own answer, which Kist reports as not allowed. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Local reminders for memory events (events, tickets, due dates). Asked for when Reminders is turned on in
          Settings; nothing is posted before that. -->
