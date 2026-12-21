@@ -24,6 +24,8 @@ import io.github.tebben.kist.ui.vault.VaultState
 import io.github.tebben.kist.ui.vault.VaultView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 private const val ASK_SESSION_FILE = "ask_session.json"
@@ -84,8 +86,12 @@ internal class KistAppState(
         refresh = { refresh() }
     )
 
+    /** One refresh at a time: two running side by side could finish out of order and show the older read last. */
+    private val refreshLock = Mutex()
+
     /** [includeVault] = false skips the Vault list, for change refreshes while it is off screen. */
-    suspend fun refresh(includeVault: Boolean = true) {
+    suspend fun refresh(includeVault: Boolean = true): Unit = refreshLock.withLock {
+        inspector.reload()
         spaces = repository.listSpaces()
         knownPlaces = repository.listKnownPlaces()
         // Drop filters/scopes pointing at a deleted Space or place and pick up renamed/recolored ones.

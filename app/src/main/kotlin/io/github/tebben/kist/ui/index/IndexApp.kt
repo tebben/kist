@@ -595,12 +595,7 @@ private fun IndexAppContent(
                     onBack = { inspector.inspected = null },
                     onOpenMedia = { openMedia(record) },
                     edits = MemoryEdits(
-                        onAssignSpace = { inspector.assignSpace(record, it) },
-                        onEditText = { inspector.editText(record, it) },
-                        onSetMediaType = { type, keepAsNote -> inspector.setMediaType(record, type, keepAsNote) },
-                        onSetDate = { inspector.setDate(record, it) },
-                        onSetEvent = { inspector.setEvent(record, it) },
-                        onResetEvent = { inspector.resetEvent(record) },
+                        onSave = { inspector.save(record, it) },
                         dateSuggestions = inspector.dateSuggestions
                     ),
                     onSetRemind = { on ->

@@ -17,8 +17,8 @@ import java.time.LocalDate
 
 /**
  * The open Memory Inspector and the edits made from it, plus which memories have an AI pass running right now
- * (the cards' progress veil). Every edit writes through [repository], refreshes the open record, then [refresh]es
- * the lists.
+ * (the cards' progress veil). Every edit writes through [repository], then [refresh]es, which re-reads the lists and
+ * the open record ([reload]).
  */
 @Stable
 internal class InspectorState(
@@ -63,7 +63,7 @@ internal class InspectorState(
         aiInFlight = aiInFlight + memoryId
         scope.launch {
             try {
-                repository.reindexMemory(memoryId)?.let { showIfOpen(memoryId, it) }
+                repository.reindexMemory(memoryId)
                 refresh()
             } finally {
                 aiInFlight = aiInFlight - memoryId
@@ -76,38 +76,34 @@ internal class InspectorState(
         scope.launch { inspected = repository.getRecordsByIds(listOf(memoryId)).firstOrNull() }
     }
 
-    fun assignSpace(record: MemoryRecord, spaceId: Long) {
+    /**
+     * Saves the edit page as one change. The quick overlay writes (Space, day, event, type, text) go first, so the
+     * page and the lists show all of them at once; then one re-index for a new text or type (it may wait for a
+     * running AI pass), then the AI pass again. The open page and the lists are re-read from the database after
+     * every step ([refresh]), never set from a step's own result, so a slower step can't show an older state.
+     */
+    fun save(record: MemoryRecord, changes: MemoryChanges) {
+        if (changes.isEmpty) return
+        val memoryId = record.raw.id
         scope.launch {
-            val updated = repository.assignMemorySpace(memoryId = record.raw.id, spaceId = spaceId, lockByUser = true)
-            if (updated != null) inspected = updated
+            changes.spaceId?.let { repository.assignMemorySpace(memoryId, it, lockByUser = true) }
+            changes.day?.let { repository.setUserDate(memoryId, it) }
+            when (val event = changes.event) {
+                is EventChange.Set -> repository.setUserEvent(memoryId, event.start)
+                EventChange.Reset -> repository.resetUserEvent(memoryId)
+                null -> Unit
+            }
+            changes.type?.let { repository.setUserMediaType(memoryId, it.type, it.keepAsNote, reindex = false) }
+            changes.text?.let { repository.editMemoryText(memoryId, it, reindex = false) }
             refresh()
+            if (changes.reindexes) {
+                repository.reindexEdited(memoryId)
+                refresh()
+                // The caption prompt depends on the text and the type, so the AI pass runs again too.
+                rerunAiPass(memoryId)
+            }
         }
     }
-
-    fun editText(record: MemoryRecord, text: String) {
-        scope.launch {
-            val memoryId = record.raw.id
-            repository.editMemoryText(memoryId, text)?.let { showIfOpen(memoryId, it) }
-            refresh()
-            rerunAiPass(memoryId)
-        }
-    }
-
-    fun setMediaType(record: MemoryRecord, type: MediaType?, keepAsNote: Boolean) {
-        scope.launch {
-            val memoryId = record.raw.id
-            repository.setUserMediaType(memoryId, type, keepAsNote)?.let { showIfOpen(memoryId, it) }
-            refresh()
-            // The caption prompt depends on the type, so re-run the AI pass too.
-            rerunAiPass(memoryId)
-        }
-    }
-
-    fun setEvent(record: MemoryRecord, start: EventDate?) = update(record) { repository.setUserEvent(it, start) }
-
-    fun resetEvent(record: MemoryRecord) = update(record) { repository.resetUserEvent(it) }
-
-    fun setDate(record: MemoryRecord, date: LocalDate?) = update(record) { repository.setUserDate(it, date) }
 
     fun delete(record: MemoryRecord) {
         inspected = null
@@ -117,23 +113,42 @@ internal class InspectorState(
         }
     }
 
-    private fun update(record: MemoryRecord, write: suspend (Long) -> MemoryRecord?) {
-        scope.launch {
-            val memoryId = record.raw.id
-            write(memoryId)?.let { showIfOpen(memoryId, it) }
-            refresh()
-        }
-    }
-
     private suspend fun rerunAiPass(memoryId: Long) {
-        if (afterFastPassTracked(memoryId)) {
-            repository.getRecordsByIds(listOf(memoryId)).firstOrNull()?.let { showIfOpen(memoryId, it) }
-            refresh()
-        }
+        if (afterFastPassTracked(memoryId)) refresh()
     }
 
-    /** The user may have closed the Inspector or opened another memory meanwhile. */
-    private fun showIfOpen(memoryId: Long, updated: MemoryRecord) {
-        if (inspected?.raw?.id == memoryId) inspected = updated
+    /**
+     * Re-reads the open memory, as part of every refresh: it follows the database like the lists do, whoever
+     * wrote (an edit, a background pass). A memory deleted meanwhile closes. The user may have closed the page or
+     * opened another memory while this read ran.
+     */
+    suspend fun reload() {
+        val id = inspected?.raw?.id ?: return
+        val fresh = repository.getRecordsByIds(listOf(id)).firstOrNull()
+        if (inspected?.raw?.id == id) inspected = fresh
     }
+}
+
+/** Everything one save of the edit page changes; `null` leaves that part as it is. */
+internal data class MemoryChanges(
+    val text: String? = null,
+    val spaceId: Long? = null,
+    val type: TypeChange? = null,
+    val day: LocalDate? = null,
+    val event: EventChange? = null
+) {
+    val isEmpty: Boolean get() = this == MemoryChanges()
+
+    /** A new text or type rebuilds the derived rows and the AI caption. */
+    val reindexes: Boolean get() = text != null || type != null
+}
+
+/** The type the user picked (`null`: back to detection), or [keepAsNote] for a note that is not a recipe. */
+internal data class TypeChange(val type: MediaType?, val keepAsNote: Boolean)
+
+internal sealed interface EventChange {
+    /** [start] `null` marks it "not an event". */
+    data class Set(val start: EventDate?) : EventChange
+    /** Kist decides again from the text. */
+    data object Reset : EventChange
 }

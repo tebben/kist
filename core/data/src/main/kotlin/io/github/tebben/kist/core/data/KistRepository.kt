@@ -92,7 +92,18 @@ class KistRepository(
     private val offlinePlaces: (() -> OfflinePlaceIndex?)? = null
 ) : MemorySearchSource {
 
-    private val enrichmentMutex = Mutex()
+    /**
+     * One enrichment pass at a time (OCR, embeddings, the local model): models load once and a multi-second VLM
+     * pass never runs twice for one memory. Held for seconds. Taken before [writeLock], never inside it.
+     */
+    private val passLock = Mutex()
+
+    /**
+     * Every write to a memory's rows: the user's edits and deletes, Space and place changes, and each pass's
+     * commit. Held only for database work, never across a model call, so an edit or a delete never waits for a
+     * running AI pass, and a pass sees the user's latest writes when it commits (see [enrichMemoryLocked]).
+     */
+    private val writeLock = Mutex()
 
     private val _changes = MutableStateFlow(0L)
 
@@ -225,7 +236,7 @@ class KistRepository(
 
     /** Fast pass: OCR + image-type detection + embeddings + FTS for one memory without touching `raw_memories`. */
     suspend fun enrichMemory(memoryId: Long): Boolean = withContext(ioDispatcher) {
-        enrichmentMutex.withLock {
+        passLock.withLock {
             enrichTrackedLocked(memoryId, runOcr = true, runLlm = false)
         }
     }
@@ -236,7 +247,7 @@ class KistRepository(
      */
     suspend fun enrichMemoryWithLlm(memoryId: Long): Boolean = withContext(ioDispatcher) {
         if (llmEnricher?.isAvailable != true) return@withContext false
-        enrichmentMutex.withLock {
+        passLock.withLock {
             enrichTrackedLocked(memoryId, runOcr = false, runLlm = true)
         }
     }
@@ -247,9 +258,9 @@ class KistRepository(
      * The user's text, type, day and locked Space are overlays and stay as they are. Returns the record as now stored.
      */
     suspend fun reindexMemory(memoryId: Long): MemoryRecord? = withContext(ioDispatcher) {
-        enrichmentMutex.withLock { enrichTrackedLocked(memoryId, runOcr = true, runLlm = false) }
+        passLock.withLock { enrichTrackedLocked(memoryId, runOcr = true, runLlm = false) }
         if (llmEnricher?.isAvailable == true) {
-            enrichmentMutex.withLock { enrichTrackedLocked(memoryId, runOcr = false, runLlm = true) }
+            passLock.withLock { enrichTrackedLocked(memoryId, runOcr = false, runLlm = true) }
         }
         getRecordsByIds(listOf(memoryId)).firstOrNull()
     }
@@ -260,7 +271,7 @@ class KistRepository(
     }
 
     /**
-     * [enrichMemoryLocked] that records a failure instead of throwing, so one broken memory neither stops a batch nor
+     * [enrichMemoryLocked] (caller holds [passLock]) that records a failure instead of throwing, so one broken memory neither stops a batch nor
      * makes WorkManager retry the whole queue forever. A memory whose first read fails leaves `PENDING` for `FAILED`
      * (it would otherwise show READING… for good); one that was already indexed keeps what it had.
      */
@@ -271,7 +282,7 @@ class KistRepository(
     } catch (e: Exception) {
         val stage = if (runLlm && !runOcr) EnrichmentStage.AI else EnrichmentStage.INDEX
         failures.record(memoryId, stage, EnrichmentFailureStore.reasonOf(e))
-        if (stage == EnrichmentStage.INDEX) {
+        if (stage == EnrichmentStage.INDEX) writeLock.withLock {
             dbHelper.writableDatabase.update(
                 "derived_enrichments",
                 ContentValues().apply { put("status", EnrichmentStatus.FAILED.name) },
@@ -291,9 +302,15 @@ class KistRepository(
      * Every image is OCR'd and every file's text is read ([MediaTextReader]); that text is indexed and, with
      * cheap file signals, decides the detected [MediaType], which picks receipt fact extraction, the type tag,
      * and the Gemma caption prompt.
+     *
+     * The caller holds [passLock]. The models run without [writeLock], so the user can edit or delete the memory
+     * meanwhile; the commit takes it and reads the memory again first. Deleted, or its text, type, day or place
+     * changed: the result is dropped (that edit runs its own pass). A Space the user picked meanwhile is kept.
      */
     private suspend fun enrichMemoryLocked(memoryId: Long, runOcr: Boolean, runLlm: Boolean): Boolean {
-        val current = resolvePlaceLocked(getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return false)
+        val current = writeLock.withLock {
+            getRecordsByIds(listOf(memoryId)).firstOrNull()?.let { resolvePlaceLocked(it) }
+        } ?: return false
         // Known places (Home, Work) and bare coordinates stay out of every index and model prompt; see PlaceLabels.
         val placeText = PlaceLabels.searchable(current)
         val llmOnly = runLlm && !runOcr
@@ -373,13 +390,12 @@ class KistRepository(
         val combinedText = listOfNotNull(raw.text, raw.mediaName, ocrText, llm?.caption, placeText)
             .joinToString(" ")
         val llmSpaceId = llm?.spaceCode?.let { code -> spaces.firstOrNull { it.code == code }?.id }
-        val spaceId = when {
+        val routedSpaceId = when {
             isLocked -> current.derived.spaceId
             llmSpaceId != null -> llmSpaceId
             else -> spaceClassifier.classifySpaceId(combinedText, mediaType, spaces, inboxId)
         }
-        val assignedSpace = spaces.firstOrNull { it.id == spaceId }
-        val tags = (SpaceTagging.structuralTags(mediaType, assignedSpace) + llm?.tags.orEmpty()).distinct()
+        val routedTags = (SpaceTagging.structuralTags(mediaType, spaces.firstOrNull { it.id == routedSpaceId }) + llm?.tags.orEmpty()).distinct()
         val deterministicSummary = if (isReceipt && !ocrText.isNullOrBlank()) {
             if (CapturePlaceholders.isPlaceholder(raw.text)) {
                 structuredFacts
@@ -405,7 +421,7 @@ class KistRepository(
                 caption = llm?.caption,
                 aiSummary = llm?.summary,
                 receiptFacts = structuredFacts,
-                tags = tags,
+                tags = routedTags,
                 location = placeText,
                 ocrText = ocrText
             )
@@ -424,48 +440,84 @@ class KistRepository(
             ?.let { embeddingEngine.embedImage(it.absolutePath) }
         val imageModelId = embeddingEngine.modelId
 
-        val nowIso = KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
-        val db = dbHelper.writableDatabase
-        db.beginTransaction()
-        try {
-            val derivedValues = ContentValues().apply {
-                put("memory_id", memoryId)
-                put("space_id", spaceId)
-                put("space_user_locked", if (current.derived.isSpaceUserLocked) 1 else 0)
-                put("ocr_text", ocrText)
-                put("summary", summary)
-                put("structured_facts", structuredFacts)
-                put("tags_json", JSONArray(tags).toString())
-                put("pipeline_version", KistDatabaseHelper.PIPELINE_VERSION)
-                put("model_id", derivedModelId)
-                put("status", status.name)
-                put("updated_at_iso", nowIso)
-                put("media_type", mediaType?.name)
-                put("media_sha256", mediaSha256)
-                put("event_dates", JSONArray(eventDates.map { it.token }).toString())
+        return writeLock.withLock {
+            commitPassLocked(memoryId, current) { latest ->
+                // A Space the user picked while the models ran wins over the routed one.
+                val userSpace = latest.derived.isSpaceUserLocked
+                val spaceId = if (userSpace) latest.derived.spaceId else routedSpaceId
+                val tags = if (spaceId == routedSpaceId) {
+                    routedTags
+                } else {
+                    val spacesNow = recordReader.spaces()
+                    SpaceTagging.retag(routedTags, mediaType, spacesNow.firstOrNull { it.id == routedSpaceId }, spacesNow.firstOrNull { it.id == spaceId })
+                }
+                val nowIso = KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                val db = dbHelper.writableDatabase
+                db.beginTransaction()
+                try {
+                    val derivedValues = ContentValues().apply {
+                        put("memory_id", memoryId)
+                        put("space_id", spaceId)
+                        put("space_user_locked", if (userSpace) 1 else 0)
+                        put("ocr_text", ocrText)
+                        put("summary", summary)
+                        put("structured_facts", structuredFacts)
+                        put("tags_json", JSONArray(tags).toString())
+                        put("pipeline_version", KistDatabaseHelper.PIPELINE_VERSION)
+                        put("model_id", derivedModelId)
+                        put("status", status.name)
+                        put("updated_at_iso", nowIso)
+                        put("media_type", mediaType?.name)
+                        put("media_sha256", mediaSha256)
+                        put("event_dates", JSONArray(eventDates.map { it.token }).toString())
+                    }
+                    db.replaceOrThrow("derived_enrichments", null, derivedValues)
+
+                    vectors.write(db, memoryId, vectorModelId, VectorKind.TEXT, vector)
+                    imageVector?.let { vectors.write(db, memoryId, imageModelId, VectorKind.IMAGE, it) }
+
+                    FtsIndex.upsertRow(
+                        db = db,
+                        memoryId = memoryId,
+                        rawText = FtsIndex.rawText(raw),
+                        ocrText = ocrText.orEmpty(),
+                        summary = summary.orEmpty(),
+                        structuredFacts = structuredFacts.orEmpty(),
+                        tags = tags.joinToString(" "),
+                        exifLocation = placeText.orEmpty()
+                    )
+                    failures.clear(db, memoryId, listOfNotNull(EnrichmentStage.INDEX.takeIf { runOcr }, EnrichmentStage.AI.takeIf { llm != null }))
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
             }
-            db.replaceOrThrow("derived_enrichments", null, derivedValues)
+        }
+    }
 
-            vectors.write(db, memoryId, vectorModelId, VectorKind.TEXT, vector)
-            imageVector?.let { vectors.write(db, memoryId, imageModelId, VectorKind.IMAGE, it) }
-
-            FtsIndex.upsertRow(
-                db = db,
-                memoryId = memoryId,
-                rawText = FtsIndex.rawText(raw),
-                ocrText = ocrText.orEmpty(),
-                summary = summary.orEmpty(),
-                structuredFacts = structuredFacts.orEmpty(),
-                tags = tags.joinToString(" "),
-                exifLocation = placeText.orEmpty()
-            )
-            failures.clear(db, memoryId, listOfNotNull(EnrichmentStage.INDEX.takeIf { runOcr }, EnrichmentStage.AI.takeIf { llm != null }))
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+    /**
+     * Runs [write] with the memory as stored now, unless it was deleted or what the pass read from it (text, type,
+     * file, place) changed since [snapshot]: the edit that changed it runs its own pass. A day moved meanwhile only
+     * dates the receipt facts, so those follow it here. Caller holds [writeLock]. Returns whether it wrote.
+     */
+    private suspend inline fun commitPassLocked(
+        memoryId: Long,
+        snapshot: MemoryRecord,
+        write: (latest: MemoryRecord) -> Unit
+    ): Boolean {
+        val latest = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return false
+        if (passInputs(latest) != passInputs(snapshot)) return false
+        write(latest)
+        if (latest.raw.capturedDate != snapshot.raw.capturedDate) {
+            getRecordsByIds(listOf(memoryId)).firstOrNull()?.let { refreshReceiptFactDateLocked(it, factsOnly = true) }
         }
         notifyChanged()
         return true
+    }
+
+    /** What a pass reads from the memory itself and no later write repairs; not the user's Space, event or day. */
+    private fun passInputs(record: MemoryRecord): List<Any?> = with(record.raw) {
+        listOf(text, mediaName, mediaRelPath, userMediaType, userKeepsNote, PlaceLabels.searchable(record))
     }
 
     // region Location and places (ADR 0013)
@@ -548,7 +600,7 @@ class KistRepository(
      */
     suspend fun attachDeviceLocation(memoryId: Long, location: MemoryLocation): MemoryRecord? =
         withContext(ioDispatcher) {
-            enrichmentMutex.withLock {
+            passLock.withLock { writeLock.withLock {
                 val inserted = placeStore.insertLocation(
                     dbHelper.writableDatabase,
                     memoryId,
@@ -556,7 +608,7 @@ class KistRepository(
                 )
                 if (inserted) updatePlaceLocked(memoryId).also { notifyChanged() }
                 else getRecordsByIds(listOf(memoryId)).firstOrNull()
-            }
+            } }
         }
 
     /**
@@ -569,7 +621,7 @@ class KistRepository(
         val known = placeStore.knownPlaces()
         ids.forEach { id ->
             currentCoroutineContext().ensureActive()
-            enrichmentMutex.withLock { updatePlaceLocked(id, known) }
+            passLock.withLock { writeLock.withLock { updatePlaceLocked(id, known) } }
         }
         if (ids.isNotEmpty()) notifyChanged()
         ids.size
@@ -587,7 +639,7 @@ class KistRepository(
      * it is not asked again) and re-indexes the memory so search finds the street name.
      */
     suspend fun storeGeocodedLabel(memoryId: Long, label: String?): MemoryRecord? = withContext(ioDispatcher) {
-        enrichmentMutex.withLock {
+        passLock.withLock { writeLock.withLock {
             val before = resolvePlaceLocked(getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null)
             val place = before.place ?: return@withLock before
             if (place.knownPlaceId != null) return@withLock before
@@ -602,7 +654,7 @@ class KistRepository(
             if (PlaceLabels.searchable(before) != PlaceLabels.searchable(after)) refreshPlaceIndexLocked(after)
             notifyChanged()
             after
-        }
+        } }
     }
 
     suspend fun placeStats(): PlaceStats = withContext(ioDispatcher) { placeStore.stats() }
@@ -691,7 +743,7 @@ class KistRepository(
         var updated = 0
         for (id in ids) {
             currentCoroutineContext().ensureActive()
-            enrichmentMutex.withLock {
+            passLock.withLock {
                 val record = getRecordsByIds(listOf(id)).firstOrNull() ?: return@withLock
                 val needsText = !vectors.has(id, modelId, VectorKind.TEXT)
                 val text = if (needsText) embeddingEngine.embedDocument(storedVectorInput(record)) else null
@@ -704,16 +756,21 @@ class KistRepository(
                     return@withContext updated
                 }
                 if (text == null && image == null) return@withLock
-                val db = dbHelper.writableDatabase
-                db.beginTransaction()
-                try {
-                    text?.let { vectors.write(db, id, modelId, VectorKind.TEXT, it) }
-                    image?.let { vectors.write(db, id, modelId, VectorKind.IMAGE, it) }
-                    db.setTransactionSuccessful()
-                } finally {
-                    db.endTransaction()
+                val written = writeLock.withLock {
+                    // Deleted while it embedded: nothing to fill in.
+                    if (getRecordsByIds(listOf(id)).isEmpty()) return@withLock false
+                    val db = dbHelper.writableDatabase
+                    db.beginTransaction()
+                    try {
+                        text?.let { vectors.write(db, id, modelId, VectorKind.TEXT, it) }
+                        image?.let { vectors.write(db, id, modelId, VectorKind.IMAGE, it) }
+                        db.setTransactionSuccessful()
+                    } finally {
+                        db.endTransaction()
+                    }
+                    true
                 }
-                updated++
+                if (written) updated++
             }
             done++
             onProgress(done, ids.size)
@@ -778,9 +835,9 @@ class KistRepository(
         memoryId: Long,
         spaceId: Long,
         lockByUser: Boolean = true
-    ): MemoryRecord? = withContext(ioDispatcher) {
-        val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withContext null
-        val targetSpace = listSpaces().firstOrNull { it.id == spaceId } ?: return@withContext null
+    ): MemoryRecord? = withContext(ioDispatcher) { writeLock.withLock {
+        val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
+        val targetSpace = recordReader.spaces().firstOrNull { it.id == spaceId } ?: return@withLock null
         val tags = SpaceTagging.retag(current.derived.tags, current.mediaType, current.space, targetSpace)
         val nowIso = KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
 
@@ -805,15 +862,18 @@ class KistRepository(
         }
         notifyChanged()
         getRecordsByIds(listOf(memoryId)).firstOrNull()
-    }
+    } }
 
     /**
      * Stores a user edit of [memoryId]'s text in `memory_user_edits` (never touching `raw_memories`) and
      * rebuilds its derived rows from the new text. Text equal to the original capture, or blank text,
      * removes the edit and reverts to the original. Callers may follow up with [enrichMemoryWithLlm].
+     *
+     * The edit is stored, and the lists told, before the re-index, which may wait for a running AI pass. With
+     * [reindex] = false the caller runs [reindexEdited] itself, once for several edits.
      */
-    suspend fun editMemoryText(memoryId: Long, newText: String): MemoryRecord? = withContext(ioDispatcher) {
-        enrichmentMutex.withLock {
+    suspend fun editMemoryText(memoryId: Long, newText: String, reindex: Boolean = true): MemoryRecord? = withContext(ioDispatcher) {
+        writeLock.withLock {
             val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
             val clean = newText.trim()
             val db = dbHelper.writableDatabase
@@ -827,29 +887,46 @@ class KistRepository(
                     put("edited_at_iso", KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
                 })
             }
-            // OCR depends only on the image, so reuse stored OCR unless the first pass never ran.
-            val ocrNeverRan = current.derived.status == EnrichmentStatus.PENDING || current.derived.status == EnrichmentStatus.FAILED
+            notifyChanged()
+            current
+        } ?: return@withContext null
+        if (reindex) reindexEdited(memoryId) else getRecordsByIds(listOf(memoryId)).firstOrNull()
+    }
+
+    /**
+     * Rebuilds [memoryId]'s derived rows after the user changed its text or type. OCR depends only on the image, so
+     * the stored OCR is reused unless the first pass never ran. Waits for a running pass. Returns the record as now
+     * stored.
+     */
+    suspend fun reindexEdited(memoryId: Long): MemoryRecord? = withContext(ioDispatcher) {
+        passLock.withLock {
+            val status = getRecordsByIds(listOf(memoryId)).firstOrNull()?.derived?.status ?: return@withLock
+            val ocrNeverRan = status == EnrichmentStatus.PENDING || status == EnrichmentStatus.FAILED
             enrichTrackedLocked(memoryId, runOcr = ocrNeverRan, runLlm = false)
-            getRecordsByIds(listOf(memoryId)).firstOrNull()
         }
+        getRecordsByIds(listOf(memoryId)).firstOrNull()
     }
 
     /**
      * Stores the user's [type] for [memoryId] in the `memory_user_types` overlay (or removes it when `null`,
      * returning to detection) and rebuilds derived rows: receipt facts, type tag, and summary follow the new
-     * type. Callers may follow up with the LLM pass, whose caption prompt depends on the type.
+     * type. Callers may follow up with the LLM pass, whose caption prompt depends on the type. [reindex] as in
+     * [editMemoryText].
      *
      * With [keepAsNote] (notes only) the overlay stores `NOTE`, so a note detected as a recipe stays a plain note.
      */
     suspend fun setUserMediaType(
         memoryId: Long,
         type: MediaType?,
-        keepAsNote: Boolean = false
+        keepAsNote: Boolean = false,
+        reindex: Boolean = true
     ): MemoryRecord? = withContext(ioDispatcher) {
-        enrichmentMutex.withLock {
+        var unchanged = false
+        val current = writeLock.withLock {
             val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
-            if (type != null && type !in MediaType.choicesFor(current.raw.kind)) return@withLock current
-            if (keepAsNote && current.raw.kind != MemoryKind.FACT) return@withLock current
+            unchanged = (type != null && type !in MediaType.choicesFor(current.raw.kind)) ||
+                (keepAsNote && current.raw.kind != MemoryKind.FACT)
+            if (unchanged) return@withLock current
             val stored = if (keepAsNote) MediaType.USER_TYPE_NOTE else type?.name
             val db = dbHelper.writableDatabase
             val idArg = arrayOf(memoryId.toString())
@@ -862,9 +939,13 @@ class KistRepository(
                     put("set_at_iso", KistClock.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
                 })
             }
-            val ocrNeverRan = current.derived.status == EnrichmentStatus.PENDING || current.derived.status == EnrichmentStatus.FAILED
-            enrichTrackedLocked(memoryId, runOcr = ocrNeverRan, runLlm = false)
-            getRecordsByIds(listOf(memoryId)).firstOrNull()
+            notifyChanged()
+            current
+        } ?: return@withContext null
+        when {
+            unchanged -> current
+            reindex -> reindexEdited(memoryId)
+            else -> getRecordsByIds(listOf(memoryId)).firstOrNull()
         }
     }
 
@@ -872,7 +953,7 @@ class KistRepository(
      * The user's fix of [memoryId]'s event (ADR 0023), kept in `memory_user_events`: [start] is the event's date (and
      * time), `null` marks it "not an event". Raw text and derived dates stay as they are.
      */
-    suspend fun setUserEvent(memoryId: Long, start: EventDate?): MemoryRecord? = withContext(ioDispatcher) {
+    suspend fun setUserEvent(memoryId: Long, start: EventDate?): MemoryRecord? = withContext(ioDispatcher) { writeLock.withLock {
         dbHelper.writableDatabase.replaceOrThrow("memory_user_events", null, ContentValues().apply {
             put("memory_id", memoryId)
             put("status", if (start == null) MemoryRecordReader.USER_EVENT_NONE else MemoryRecordReader.USER_EVENT_SET)
@@ -881,14 +962,14 @@ class KistRepository(
         })
         notifyChanged()
         getRecordsByIds(listOf(memoryId)).firstOrNull()
-    }
+    } }
 
     /** Drops the user's event fix of [memoryId], so Kist decides again from the text (the undo of [setUserEvent]). */
-    suspend fun resetUserEvent(memoryId: Long): MemoryRecord? = withContext(ioDispatcher) {
+    suspend fun resetUserEvent(memoryId: Long): MemoryRecord? = withContext(ioDispatcher) { writeLock.withLock {
         dbHelper.writableDatabase.delete("memory_user_events", "memory_id = ?", arrayOf(memoryId.toString()))
         notifyChanged()
         getRecordsByIds(listOf(memoryId)).firstOrNull()
-    }
+    } }
 
     /**
      * Moves [memoryId] to [date] (ADR 0022), keeping its time of day: stored in the `memory_user_dates` overlay, never
@@ -896,7 +977,7 @@ class KistRepository(
      * day. A receipt whose facts fell back to the saved day gets them rebuilt; an AI caption is kept.
      */
     suspend fun setUserDate(memoryId: Long, date: LocalDate?): MemoryRecord? = withContext(ioDispatcher) {
-        enrichmentMutex.withLock {
+        val rebuild = writeLock.withLock {
             val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
             val raw = current.raw
             val savedDate = raw.savedDate
@@ -914,25 +995,23 @@ class KistRepository(
                 })
             }
             val moved = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
-            refreshReceiptFactDate(moved)
-            notifyChanged()
-            getRecordsByIds(listOf(memoryId)).firstOrNull()
-        }
+            refreshReceiptFactDateLocked(moved).also { notifyChanged() }
+        } ?: return@withContext null
+        if (rebuild) passLock.withLock { enrichTrackedLocked(memoryId, runOcr = false, runLlm = false) }
+        getRecordsByIds(listOf(memoryId)).firstOrNull()
     }
 
     /**
      * Receipt facts name the memory's own day when the OCR shows none. After a move they must name the new day:
-     * without an AI caption the deterministic rows are rebuilt; with one only the facts change, so the caption stays.
+     * without an AI caption the deterministic rows are rebuilt (returns `true`: the caller runs that pass once it
+     * let go of [writeLock]); with one, or with [factsOnly], only the facts change here, so the caption stays.
      */
-    private suspend fun refreshReceiptFactDate(record: MemoryRecord) {
-        if (record.mediaType != MediaType.RECEIPT) return
-        val ocrText = record.derived.ocrText?.takeIf { it.isNotBlank() } ?: return
+    private fun refreshReceiptFactDateLocked(record: MemoryRecord, factsOnly: Boolean = false): Boolean {
+        if (record.mediaType != MediaType.RECEIPT) return false
+        val ocrText = record.derived.ocrText?.takeIf { it.isNotBlank() } ?: return false
         val facts = ReceiptFactExtractor.buildReceiptStructuredFacts(ocrText, record.raw.capturedDate)
-        if (facts == record.derived.structuredFacts) return
-        if (record.derived.status != EnrichmentStatus.LLM_INDEXED) {
-            enrichTrackedLocked(record.raw.id, runOcr = false, runLlm = false)
-            return
-        }
+        if (facts == record.derived.structuredFacts) return false
+        if (!factsOnly && record.derived.status != EnrichmentStatus.LLM_INDEXED) return true
         val db = dbHelper.writableDatabase
         db.beginTransaction()
         try {
@@ -947,6 +1026,7 @@ class KistRepository(
         } finally {
             db.endTransaction()
         }
+        return false
     }
 
     /**
@@ -1038,7 +1118,7 @@ class KistRepository(
      * enrichments and vectors), its FTS row, and its vault media copy.
      */
     suspend fun deleteMemory(memoryId: Long): Boolean = withContext(ioDispatcher) {
-        enrichmentMutex.withLock {
+        writeLock.withLock {
             val current = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock false
             val db = dbHelper.writableDatabase
             val idArg = arrayOf(memoryId.toString())
@@ -1086,7 +1166,7 @@ class KistRepository(
      * Returns the number of memories moved, or `null` when the Space is missing or is the Inbox.
      */
     suspend fun deleteSpace(spaceId: Long): Int? = withContext(ioDispatcher) {
-        enrichmentMutex.withLock {
+        writeLock.withLock {
             val spaces = listSpaces()
             val target = spaces.firstOrNull { it.id == spaceId } ?: return@withLock null
             val inboxId = resolveInboxId(spaces)
@@ -1148,7 +1228,7 @@ class KistRepository(
             while (c.moveToNext()) pendingIds += c.getLong(0)
         }
         val indexedIds = pendingIds.filter { id ->
-            enrichmentMutex.withLock {
+            passLock.withLock {
                 val stillPending = db.rawQuery(
                     "SELECT status FROM derived_enrichments WHERE memory_id = ?",
                     arrayOf(id.toString())
@@ -1197,7 +1277,7 @@ class KistRepository(
     /** Pass 1 (OCR + embeddings) over all [ids], then pass 2 (local LLM/VLM) so heavy weights swap once. */
     private suspend fun enrichInPasses(ids: List<Long>): Int {
         val indexedIds = ids.filter { id ->
-            enrichmentMutex.withLock { enrichTrackedLocked(id, runOcr = true, runLlm = false) }
+            passLock.withLock { enrichTrackedLocked(id, runOcr = true, runLlm = false) }
         }
         runLlmPass(indexedIds)
         return indexedIds.size
@@ -1208,7 +1288,7 @@ class KistRepository(
         var enriched = 0
         for (id in ids) {
             currentCoroutineContext().ensureActive()
-            if (enrichmentMutex.withLock { enrichTrackedLocked(id, runOcr = false, runLlm = true) }) enriched++
+            if (passLock.withLock { enrichTrackedLocked(id, runOcr = false, runLlm = true) }) enriched++
         }
         return enriched
     }

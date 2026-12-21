@@ -17,6 +17,7 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.tebben.kist.core.model.DateSuggestion
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.MediaType
+import io.github.tebben.kist.ui.MemoryChanges
 import io.github.tebben.kist.core.model.MemoryEvent
 import io.github.tebben.kist.ui.map.KistMap
 import io.github.tebben.kist.ui.map.KistMapController
@@ -134,12 +135,8 @@ internal fun countdownWords(date: java.time.LocalDate, today: java.time.LocalDat
 
 /** Everything the edit page can change, so the memory page's own signature stays readable. */
 internal class MemoryEdits(
-    val onAssignSpace: (Long) -> Unit,
-    val onEditText: (String) -> Unit,
-    val onSetMediaType: (MediaType?, Boolean) -> Unit,
-    val onSetDate: (java.time.LocalDate?) -> Unit,
-    val onSetEvent: (EventDate?) -> Unit,
-    val onResetEvent: () -> Unit,
+    /** The edit page's Save: every change at once, see [io.github.tebben.kist.ui.InspectorState.save]. */
+    val onSave: (MemoryChanges) -> Unit,
     val dateSuggestions: List<DateSuggestion>
 )
 
