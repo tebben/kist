@@ -23,8 +23,13 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.tebben.kist.KistApplication
+import io.github.tebben.kist.core.engine.AskProgress
 import io.github.tebben.kist.core.model.EnrichmentStage
+import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.ui.ask.AskStep
+import io.github.tebben.kist.ui.ask.PendingAsk
+import io.github.tebben.kist.ui.index.AnswerThread
 import io.github.tebben.kist.ui.index.DayHeading
 import io.github.tebben.kist.ui.index.EntryRow
 import io.github.tebben.kist.ui.index.IndexDark
@@ -128,6 +133,25 @@ open class MemoryWorkScreenshotTest {
         val seeded = seed()
         render("16_memory_reading", emptyMap()) { page(seeded.readingPhoto) }
         render("16b_memory_summarising", mapOf(seeded.summarisingNote.raw.id to EnrichmentStage.AI)) { page(seeded.summarisingNote) }
+    }
+
+    /** A question being answered: whole seconds for the running step, tenths for the finished one. */
+    @Test
+    fun questionBeingAnswered() {
+        // With animations on, so the orange rule brings up its own surface.
+        ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 1f)
+        val now = KistClock.millis()
+        val pending = PendingAsk(
+            "When is the dentist?",
+            listOf(
+                AskStep(AskProgress.Retrieving, now - 4_800, now - 4_400),
+                AskStep(AskProgress.Generating("gemma-4-e2b-litertlm"), now - 4_400)
+            )
+        )
+        render("18_ask_thinking", emptyMap()) { AnswerThread(emptyList(), pending, onOpenSource = {}, onSave = {}) }
+        render("18b_ask_writing", emptyMap()) {
+            AnswerThread(emptyList(), pending.copy(partialAnswer = "The dentist is on Tuesday at"), onOpenSource = {}, onSave = {})
+        }
     }
 
     /** Line breaks and empty lines typed in the composer show on the memory page as they were typed. */

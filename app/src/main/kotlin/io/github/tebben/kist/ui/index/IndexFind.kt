@@ -54,6 +54,7 @@ import io.github.tebben.kist.core.model.SearchRank
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.ui.ask.AnsweredAsk
+import io.github.tebben.kist.ui.ask.AskStep
 import io.github.tebben.kist.ui.ask.CitationText
 import io.github.tebben.kist.ui.ask.PendingAsk
 import io.github.tebben.kist.ui.ask.modelName
@@ -376,7 +377,7 @@ private fun QuestionHeading(question: String, working: Boolean = false) {
     val c = LocalIndexColors.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Text(question, style = Ix.heavy(19f, -0.02f).copy(fontWeight = FontWeight(700), lineHeight = 24.sp), color = c.ink2, modifier = Modifier.padding(top = 18.dp, bottom = 9.dp))
-        if (working) IxWorkingRule() else IxRule()
+        if (working) IxSteadyWorkingRule() else IxRule()
     }
 }
 
@@ -448,20 +449,12 @@ private fun AnswerBlock(answered: AnsweredAsk, onOpenSource: (Long) -> Unit, onS
 @Composable
 private fun PendingBlock(pending: PendingAsk) {
     val c = LocalIndexColors.current
-    var now by remember { mutableLongStateOf(KistClock.millis()) }
-    LaunchedEffect(pending.question) {
-        while (true) {
-            now = KistClock.millis()
-            delay(100)
-        }
-    }
     Column(Modifier.fillMaxWidth()) {
         QuestionHeading(pending.question, working = true)
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             val writing = pending.partialAnswer.isNotBlank()
             val current = pending.steps.lastOrNull { it.finishedAtMs == null } ?: pending.steps.lastOrNull()
             if (!writing) {
-                val elapsed = current?.let { ((it.finishedAtMs ?: now) - it.startedAtMs).coerceAtLeast(0) } ?: 0
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         current?.let { stepWord(it.progress) } ?: "Starting",
@@ -469,7 +462,9 @@ private fun PendingBlock(pending: PendingAsk) {
                         color = c.ink,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(EuropeanFormat.formatSeconds(elapsed), style = Ix.heavy(22f, -0.02f), color = c.ink3, modifier = Modifier.padding(bottom = 3.dp))
+                    if (current != null) StepSeconds(current) {
+                        Text(it, style = Ix.heavy(22f, -0.02f), color = c.ink3, modifier = Modifier.padding(bottom = 3.dp))
+                    }
                 }
                 current?.let { stepDetail(it.progress) }?.let { IxLabel(it, modifier = Modifier.padding(top = 4.dp)) }
             } else {
@@ -493,16 +488,36 @@ private fun PendingBlock(pending: PendingAsk) {
             Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 pending.steps.forEach { step ->
                     val running = step.finishedAtMs == null
-                    val elapsed = ((step.finishedAtMs ?: now) - step.startedAtMs).coerceAtLeast(0)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         if (running) IxBlink(size = 8.dp) else Box(Modifier.size(8.dp).background(c.ink3))
                         IxLabel(stepLabel(step.progress, running), color = if (running) c.ink else c.ink3, modifier = Modifier.weight(1f))
-                        IxLabel(EuropeanFormat.formatSeconds(elapsed))
+                        StepSeconds(step) { IxLabel(it) }
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * The time a step took, or, while it runs, its whole seconds so far. Tenths would need ten redraws a second and
+ * visibly skip while the model holds the GPU; only [content] is redrawn when a second passes.
+ */
+@Composable
+private fun StepSeconds(step: AskStep, content: @Composable (String) -> Unit) {
+    val finished = step.durationMs
+    if (finished != null) {
+        content(EuropeanFormat.formatSeconds(finished))
+        return
+    }
+    var elapsed by remember(step.startedAtMs) { mutableLongStateOf((KistClock.millis() - step.startedAtMs).coerceAtLeast(0L)) }
+    LaunchedEffect(step.startedAtMs) {
+        while (true) {
+            elapsed = (KistClock.millis() - step.startedAtMs).coerceAtLeast(0L)
+            delay(1_000L - elapsed % 1_000L)
+        }
+    }
+    content("${elapsed / 1_000L} s")
 }
 
 private const val CURSOR = "cursor"
