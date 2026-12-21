@@ -910,6 +910,7 @@ private fun EntryList(
                         val monthOf = if (key.startsWith("ym-")) IxDates.parse(sectionRecords.first().raw.capturedDate) else null
                         if (monthOf != null) {
                             MonthHeading(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size)
+                            if (IxFlair.on) dayCounts(sectionRecords)?.let { (_, counts) -> Column(Modifier.background(c.bg).padding(horizontal = 16.dp)) { MonthDayStrip(counts) } }
                         } else {
                             val (heading, trailing) = headingOf(key, title, sectionRecords.first())
                             DayHeading(heading, trailing)
@@ -927,6 +928,9 @@ private fun EntryList(
                             )
                         }
                     }
+                }
+                if (IxFlair.on && records.size >= memoryCount) {
+                    item(key = "colophon") { Colophon(memoryCount, records.lastOrNull()?.let { IxDates.parse(it.raw.capturedDate) }) }
                 }
             }
             IxFastScroll(listState) { index ->

@@ -84,6 +84,7 @@ internal fun IndexCalendar(
                     val title = item.section.title.lowercase(Locale.ENGLISH).replaceFirstChar { it.titlecase(Locale.ENGLISH) }
                     val count = item.section.rows.size
                     SectionHeading(title, if (item.section.isToday) IxDates.long(today) else if (count > 1) "$count dates" else null)
+                    if (IxFlair.on && item.section.isToday) NowRule()
                 }
                 CalendarItem.NothingToday -> Text("Nothing today.", style = Ix.heavy(24f, -0.03f), color = c.ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
                 is CalendarItem.Event -> EventRow(item.row, today, divider = !item.first, sayHowFar = sectionOf(items, index)?.let { !it.isToday && !it.title.equals("tomorrow", ignoreCase = true) } ?: true, mediaFile = resolveMediaFile(item.row.record.raw.mediaRelPath), onClick = { onOpen(item.row.record) })
