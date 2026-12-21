@@ -109,16 +109,24 @@ internal fun IxWorkingRule(modifier: Modifier = Modifier, thick: Dp = LocalIndex
     val at by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(WORKING_CYCLE_MS, easing = LinearEasing), RepeatMode.Restart),
         label = "position"
     )
     Box(
         modifier.fillMaxWidth().height(thick).background(c.hair).drawBehind {
-            val length = size.width * 0.28f
-            val x = -length + (size.width + length) * at
-            drawRect(c.accent, Offset(x.coerceAtLeast(0f), 0f), Size((x + length).coerceAtMost(size.width) - x.coerceAtLeast(0f), size.height))
+            val (from, to) = workingSpan(at, size.width)
+            drawRect(c.accent, Offset(from, 0f), Size(to - from, size.height))
         }
     )
+}
+
+internal const val WORKING_CYCLE_MS = 1100
+
+/** Left and right edge of the orange length on a rule [width] wide, at [at] (0..1) of one pass. */
+internal fun workingSpan(at: Float, width: Float): Pair<Float, Float> {
+    val length = width * 0.28f
+    val x = -length + (width + length) * at
+    return x.coerceAtLeast(0f) to (x + length).coerceAtMost(width)
 }
 
 /** Blinking square: the cursor at the end of text that is still being written, and the lamp beside a running step. */
