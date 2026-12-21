@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.tebben.kist.ui.components.rememberKistHaptics
 import io.github.tebben.kist.R
 
 /** Index palette: near-white, near-black and one orange. Nothing else carries colour except photos. */
@@ -190,6 +192,7 @@ internal fun IxKey(
     // A held key inverts, like a lit key on a hardware panel: ink fills it and its word takes the page colour.
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    KeyDownHaptic(pressed, enabled = style != IxKeyStyle.OFF)
     val (bg, fg, border) = when (style) {
         IxKeyStyle.OUTLINE -> if (pressed) Triple(ink, page, ink) else Triple(Color.Transparent, ink, line)
         IxKeyStyle.FILLED -> if (pressed) Triple(page, ink, ink) else Triple(ink, page, ink)
@@ -227,6 +230,7 @@ internal fun IxChip(label: String, selected: Boolean, onClick: () -> Unit, modif
     val c = LocalIndexColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    KeyDownHaptic(pressed)
     // Held, an unselected chip inverts as a key does; a selected one is already filled and stays so.
     val fill = when {
         selected -> c.active
@@ -338,4 +342,11 @@ internal fun DrawScope.dottedLeader(color: Color) {
 internal object IxStroke {
     val tile = 1.5.dp
     val key = 1.dp
+}
+
+/** A key going down is felt the moment it inverts, as a hardware key bottoms out. */
+@Composable
+private fun KeyDownHaptic(pressed: Boolean, enabled: Boolean = true) {
+    val haptics = rememberKistHaptics()
+    LaunchedEffect(pressed) { if (pressed && enabled) haptics.keyPress() }
 }
