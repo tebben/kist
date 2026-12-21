@@ -230,7 +230,7 @@ class GroundedSynthesisTest {
     }
 
     @Test
-    fun `refusal answers stay uncited while factual negations keep fallback citation`() = runBlocking {
+    fun `refusal answers stay uncited and an uncited answer gets no guessed source`() = runBlocking {
         val rec = record(14, "Het concert is in Den Haag", EnrichmentStatus.INDEXED)
         val source = object : MemorySearchSource {
             override suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int) = listOf(14L)
@@ -268,9 +268,14 @@ class GroundedSynthesisTest {
         )) {
             reply = factualNegation
             val result = pipeline.ask("Waar is het concert?", today)
-            assertTrue("Factual answer '$factualNegation' should keep fallback citation: ${result.answer}", result.answer.endsWith("[MEM·014]"))
-            assertEquals(14L, result.citations.single().memoryId)
+            assertEquals("no source is added that the model did not name", factualNegation, result.answer)
+            assertTrue(result.citations.isEmpty())
         }
+
+        reply = "Het concert is in Den Haag (MEM·014)."
+        val looselyCited = pipeline.ask("Waar is het concert?", today)
+        assertEquals("Het concert is in Den Haag [MEM·014].", looselyCited.answer)
+        assertEquals(14L, looselyCited.citations.single().memoryId)
 
         reply = "I couldn't find a warranty expiration date in that record [MEM·014]."
         val citedRefusal = pipeline.ask("When does the warranty expire?", today)

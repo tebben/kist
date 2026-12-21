@@ -180,6 +180,27 @@ class TemporalQueryRouterTest {
     }
 
     @Test
+    fun `a topic no event is about leaves the places to search`() = runBlocking {
+        val missed = TemporalQueryRouter.resolve("Wat staat er gepland voor de badkamer?", today, null, source)!!
+        assertTrue(missed.records.isEmpty())
+        assertTrue(!missed.isWholeQuestion)
+        assertTrue(missed.hinted.isNotEmpty())
+        assertNotNull(TemporalQueryRouter.classify("What's on my calendar?", today))
+        assertNotNull(TemporalQueryRouter.classify("What's on this weekend?", today))
+    }
+
+    @Test
+    fun `agenda records never push out the best search hits when a topic is named`() = runBlocking {
+        val searching = object : MemorySearchSource by source {
+            override suspend fun searchFtsIds(query: String, spaceId: Long?, limit: Int) = listOf(9L, 8L, 7L)
+        }
+        var prompted = emptyList<MemoryRecord>()
+        HybridRecallPipeline(searching, LocalHeuristicEmbeddingEngine(), StubLlmEngine())
+            .ask("Which concerts do I have coming up?", today, topK = 3, onCandidates = { prompted = it })
+        assertEquals(listOf(2L, 9L, 8L), prompted.map { it.raw.id })
+    }
+
+    @Test
     fun `does not hijack spending or specific-topic queries`() {
         val nonTemporal = listOf(
             "How much did I spend at AH this month?",
@@ -194,7 +215,9 @@ class TemporalQueryRouterTest {
             "Who am I going to the Völker concert with?",
             "When is my mom's birthday and what will be her age?",
             "When did we go to the Rijksmuseum?",
-            "Hoe laat begint het concert in het Paard?"
+            "Hoe laat begint het concert in het Paard?",
+            "What's on the whiteboard?",
+            "What's on the guest wifi note?"
         )
         for (q in nonTemporal) {
             assertNull("Expected router to leave '$q' to normal retrieval", TemporalQueryRouter.classify(q, today))

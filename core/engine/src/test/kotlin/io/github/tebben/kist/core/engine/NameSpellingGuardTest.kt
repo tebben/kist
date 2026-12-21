@@ -51,6 +51,16 @@ class NameSpellingGuardTest {
     }
 
     @Test
+    fun `leaves months, weekdays, place names in another language and other people alone`() {
+        val sources = listOf("Op 8 januari met Maria naar Berlijn, terug op zondag. In oktober met Jonah.")
+        listOf(
+            "You went to Berlin with Maria in January.",
+            "The trip in October was with Marie.",
+            "Jonas was there too on Sunday."
+        ).forEach { assertEquals(it, NameSpellingGuard.restore(it, sources)) }
+    }
+
+    @Test
     fun `ties between two source names change nothing`() {
         val sources = listOf("Met Marieke en Marijke naar de film")
         assertEquals("Marike went too.", NameSpellingGuard.restore("Marike went too.", sources))

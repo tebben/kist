@@ -86,6 +86,38 @@ class SpendingAndDatesTest {
         assertTrue(q == null || SpendingAnalyzer.summarize(q, spends()) == null)
     }
 
+    private fun summary(question: String, from: List<MemoryRecord> = receipts) =
+        SpendingAnalyzer.parse(question, today)?.let { SpendingAnalyzer.summarize(it, from.mapNotNull(SpendingAnalyzer::fromRecord)) }
+
+    @Test
+    fun `a named store without receipts never sums the other stores`() {
+        for (q in listOf("Hoeveel heb ik in november bij de Lidl uitgegeven?", "How much did I spend at Lidl in November?")) {
+            val s = summary(q)!!
+            assertTrue(q, s.receipts.isEmpty())
+            assertTrue(SpendingAnalyzer.hintLines(s).single().contains("no receipts found at Lidl in 2026-11"))
+        }
+        assertEquals(listOf(1L, 2L), summary("Hoeveel heb ik in november bij AH uitgegeven?")!!.receipts.map { it.record.raw.id })
+    }
+
+    @Test
+    fun `amounts that are not money go to normal retrieval`() {
+        listOf(
+            "Hoeveel kilometer heb ik deze maand gelopen?", "Hoeveel foto's heb ik deze maand gemaakt?",
+            "How much coffee did we drink this year?", "Hoeveel heb ik deze maand geslapen?"
+        ).forEach { assertNull(it, summary(it)) }
+    }
+
+    @Test
+    fun `a topic narrows the sum or leaves it to normal retrieval`() {
+        val groceries = receipts[0].copy(raw = receipts[0].raw.copy(rawText = "Boodschappen"))
+        val vault = listOf(groceries) + receipts.drop(1)
+        val s = summary("Hoeveel heb ik in november uitgegeven aan boodschappen?", vault)!!
+        assertEquals(listOf(1L), s.receipts.map { it.record.raw.id })
+        assertTrue(SpendingAnalyzer.hintLines(s).first().contains("mentioning \"boodschappen\""))
+        assertNull(summary("How much did I pay for the dishwasher in November?", vault))
+        assertEquals(3, summary("Hoeveel heb ik in november in totaal betaald?", vault)!!.receipts.size)
+    }
+
     @Test
     fun `month without a year is the latest past occurrence`() {
         assertEquals("2026-03", SpendingAnalyzer.parsePeriod("uitgaven in maart", today)!!.label)

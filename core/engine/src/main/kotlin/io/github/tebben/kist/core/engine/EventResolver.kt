@@ -73,6 +73,8 @@ object EventResolver {
         "zondag" to DayOfWeek.SUNDAY, "sunday" to DayOfWeek.SUNDAY
     )
 
+    internal val weekdayNames: Set<String> get() = weekdays.keys
+
     private val nextWeekDay = Regex(
         """(?i)\b(?:volgende week|next week|next)\s+(${weekdays.keys.joinToString("|")})"""
     )

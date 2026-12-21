@@ -14,6 +14,9 @@ import java.text.Normalizer
  * - only words of [MIN_WORD_LENGTH]+ letters, one edit apart (two from [LONG_WORD_LENGTH] letters);
  * - the first letter must match, and inflections (one word a prefix of the other) are left alone;
  * - at least one side must look like a name: capitalised in the middle of a sentence;
+ * - words under [LONG_WORD_LENGTH] letters only get a missing, extra or swapped letter fixed, never a different one:
+ *   `Marike` is a slip for `Marieke`, but `Marie` and `Maria` are two people;
+ * - months, weekdays and place names in another language (`January`, `Berlin`) are correct words, not slips;
  * - a tie between two different source names changes nothing.
  */
 object NameSpellingGuard {
@@ -43,7 +46,7 @@ object NameSpellingGuard {
             val text = word.text
             if (text.length < MIN_WORD_LENGTH || !text[0].isUpperCase()) continue
             val lower = text.lowercase()
-            if (lower in vocabulary) continue
+            if (lower in vocabulary || lower in CALENDAR_WORDS) continue
 
             val match = closestName(lower, word.midSentenceCapital, vocabulary) ?: continue
             result.replace(word.range.first, word.range.last + 1, matchCase(match, text))
@@ -124,8 +127,10 @@ object NameSpellingGuard {
             if (!answerLooksLikeName && !term.looksLikeName) continue
             if (candidate.startsWith(lower) || lower.startsWith(candidate)) continue
             if (kotlin.math.abs(candidate.length - lower.length) > maxDistance) continue
+            if (NearbyPlaceSearch.isSamePlace(lower, candidate)) continue
             val distance = editDistance(lower, candidate, maxDistance)
             if (distance > maxDistance) continue
+            if (lower.length < LONG_WORD_LENGTH && isOtherLetter(lower, candidate)) continue
             when {
                 distance < bestDistance -> {
                     best = term
@@ -137,6 +142,12 @@ object NameSpellingGuard {
         }
         return best?.takeUnless { tied }?.spelling
     }
+
+    /** True when the words have the same letters apart from one that differs (`marie` / `maria`), not a swap. */
+    private fun isOtherLetter(a: String, b: String): Boolean =
+        a.length == b.length && a.indices.count { a[it] != b[it] } == 1
+
+    private val CALENDAR_WORDS: Set<String> = ReceiptFactExtractor.monthMap.keys + EventResolver.weekdayNames
 
     private fun words(text: String): List<Word> =
         wordRegex.findAll(text).map { m ->
