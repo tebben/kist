@@ -2,7 +2,6 @@ package io.github.tebben.kist.ui.index
 
 import android.net.Uri
 import android.provider.OpenableColumns
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,6 +55,7 @@ import io.github.tebben.kist.ui.components.registerComposerTouchZone
 import io.github.tebben.kist.ui.components.rememberKistHaptics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /** What the writing line does: write something down, or search and ask. */
 internal enum class BarMode { SAVE, FIND }
@@ -149,7 +149,7 @@ internal fun IndexBar(
                 } else {
                     if (draftMediaUri != null) DraftAttachment(draftMediaUri, onRemoveMedia)
                     // The writing line keeps its place in this row whatever is beside it, so it never drops its focus.
-                    Row(Modifier.padding(end = if (canSave) 16.dp else TOOL_EDGE)) {
+                    Row(Modifier.padding(end = if (canSave) 16.dp else 0.dp)) {
                         BarField(
                             value = draftText,
                             onValueChange = onDraftTextChange,
@@ -186,9 +186,8 @@ private val BAR_FOOT = 48.dp
 /** From the page margin to where the text of an entry starts: the time column and its gap, as in [EntryRow]. */
 private val TEXT_COLUMN = 56.dp
 
-/** Space between a tool's touch area and its icon, and the margin that puts the last icon on the page's right edge. */
+/** Space between a tool's touch area and its icon. It is also what puts the last icon on the page's right margin. */
 private val TOOL_INSET = 11.dp
-private val TOOL_EDGE = 5.dp
 
 /** The time column beside the writing line: what you write now is saved at this time. */
 @Composable
@@ -211,9 +210,9 @@ private fun BarGutter(value: String, label: String) {
 }
 
 /**
- * The pages side by side in one heavy size; the one you are in is in ink and has the wordmark's full stop. Every page
- * gets its word's width plus an equal share of what is left, so a longer word is not cramped and one more page still
- * fits.
+ * The pages side by side in one heavy size; the one you are in is in ink, the others in grey. The first word starts on
+ * the left margin, the last ends on the right one, and the white between the words is the same everywhere, so one more
+ * page only narrows it. Touch areas meet halfway between two words.
  */
 @Composable
 private fun BarPages(current: BarPage, onSelect: (BarPage) -> Unit) {
@@ -221,32 +220,35 @@ private fun BarPages(current: BarPage, onSelect: (BarPage) -> Unit) {
     // The words stop growing where four of them would no longer fit on a narrow phone.
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
         Layout(
-            content = { BarPage.entries.forEach { page -> BarPageCell(page, on = page == current) { onSelect(page) } } },
+            content = {
+                BarPage.entries.forEach { page ->
+                    val alignment = when (page) {
+                        BarPage.entries.first() -> Alignment.CenterStart
+                        BarPage.entries.last() -> Alignment.CenterEnd
+                        else -> Alignment.Center
+                    }
+                    BarPageCell(page, on = page == current, alignment = alignment) { onSelect(page) }
+                }
+            },
             modifier = Modifier.fillMaxWidth().height(BAR_FOOT).padding(horizontal = 16.dp)
         ) { cells, constraints ->
-            val gap = 8.dp.roundToPx()
-            val room = constraints.maxWidth - gap * (cells.size - 1)
-            val wanted = cells.map { it.maxIntrinsicWidth(constraints.maxHeight) }
-            val spare = (room - wanted.sum()) / cells.size
+            val words = cells.map { it.maxIntrinsicWidth(constraints.maxHeight) }
+            val half = ((constraints.maxWidth - words.sum()) / (2f * (cells.size - 1))).coerceAtLeast(0f)
+            // Edges are rounded from exact positions, so the white never differs by more than a pixel.
+            var edge = 0f
             val placed = cells.mapIndexed { index, cell ->
-                cell.measure(Constraints.fixed((wanted[index] + spare).coerceAtLeast(0), constraints.maxHeight))
+                val start = edge
+                edge += words[index] + if (index == 0 || index == cells.lastIndex) half else 2 * half
+                start.roundToInt() to cell.measure(Constraints.fixed(edge.roundToInt() - start.roundToInt(), constraints.maxHeight))
             }
-            layout(constraints.maxWidth, constraints.maxHeight) {
-                var x = 0
-                placed.forEach {
-                    it.placeRelative(x, 0)
-                    x += it.width + gap
-                }
-            }
+            layout(constraints.maxWidth, constraints.maxHeight) { placed.forEach { (x, cell) -> cell.placeRelative(x, 0) } }
         }
     }
 }
 
 @Composable
-private fun BarPageCell(page: BarPage, on: Boolean, onClick: () -> Unit) {
+private fun BarPageCell(page: BarPage, on: Boolean, alignment: Alignment, onClick: () -> Unit) {
     val c = LocalIndexColors.current
-    // The full stop grows out of nothing beside the word that is on.
-    val stop by animateDpAsState(if (on) 5.dp else 0.dp, IxMotion.fast(), label = "full stop")
     Box(
         Modifier
             .fillMaxSize()
@@ -255,15 +257,9 @@ private fun BarPageCell(page: BarPage, on: Boolean, onClick: () -> Unit) {
                 contentDescription = page.label + " tab"
                 selected = on
             },
-        contentAlignment = Alignment.CenterStart
+        contentAlignment = alignment
     ) {
-        Row {
-            Text(page.label, style = Ix.heavy(18f, -0.033f), color = if (on) c.ink else c.ink3, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
-            // The stop's room is always kept, so no word shifts when the page changes. Its foot stands on the baseline.
-            Box(Modifier.padding(start = 2.dp).size(5.dp).alignBy { it.measuredHeight }) {
-                Box(Modifier.size(stop).align(Alignment.BottomStart).background(c.accent))
-            }
-        }
+        Text(page.label, style = Ix.heavy(18f, -0.033f), color = if (on) c.ink else c.ink3, maxLines = 1, softWrap = false)
     }
 }
 
