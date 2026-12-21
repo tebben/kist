@@ -245,7 +245,8 @@ internal fun MemoryPage(
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
                     color = c.ink3,
                     style = Ix.heavy(34f, -0.035f).copy(lineHeight = 37.sp),
-                    uppercase = false
+                    uppercase = false,
+                    thick = 4.dp
                 )
             } else if (headline != null) {
                 Text(

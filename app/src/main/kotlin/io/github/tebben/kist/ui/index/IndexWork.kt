@@ -5,18 +5,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import java.util.Locale
-import kotlinx.coroutines.delay
 import io.github.tebben.kist.core.model.EnrichmentStage
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.MemoryKind
@@ -59,9 +66,9 @@ internal fun workWords(work: MemoryWork, record: MemoryRecord): String = when (w
 }
 
 /**
- * The working word: [text] set in the mono label face while one letter at a time is set in reverse on an orange
- * block, left to right, then the whole word rests a beat. Every step is a cut, as in a departure board or a proof
- * being read along with a ruler; letters keep their width, so nothing around it moves.
+ * The working word: [text] stays still while an orange underline draws itself along it, left to right, holds,
+ * then is taken away from the left, and rests. One line moving along one axis at an even pace, as a ruler follows a
+ * proof being read; across several lines it runs under each in turn. Nothing blinks and nothing around it moves.
  */
 @Composable
 internal fun IxWorkingWord(
@@ -69,29 +76,56 @@ internal fun IxWorkingWord(
     modifier: Modifier = Modifier,
     color: Color = LocalIndexColors.current.ink,
     style: TextStyle = Ix.label,
-    uppercase: Boolean = true
+    uppercase: Boolean = true,
+    thick: Dp = 2.dp
 ) {
     val c = LocalIndexColors.current
     val word = if (uppercase) text.uppercase(Locale.ROOT) else text
-    // -1 is the rest between two passes.
-    var at by remember(word) { mutableIntStateOf(-1) }
+    var phase by remember(word) { mutableFloatStateOf(0f) }
     LaunchedEffect(word) {
-        while (true) {
-            for (i in word.indices) {
-                if (word[i] == ' ') continue
-                at = i
-                delay(WORD_STEP_MS)
+        val start = withFrameMillis { it }
+        while (true) withFrameMillis { now -> phase = ((now - start) % UNDERLINE_CYCLE_MS) / UNDERLINE_CYCLE_MS.toFloat() }
+    }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        word,
+        modifier.semantics { contentDescription = text }.drawBehind {
+            val lines = layout ?: return@drawBehind
+            val (from, to) = underlineSpan(phase)
+            if (to <= from) return@drawBehind
+            // Lengths along all lines laid end to end, so the line reads down the text as it is read.
+            val widths = (0 until lines.lineCount).map { lines.getLineRight(it) - lines.getLineLeft(it) }
+            val total = widths.sum()
+            var before = 0f
+            widths.forEachIndexed { i, w ->
+                val a = (from * total - before).coerceIn(0f, w)
+                val b = (to * total - before).coerceIn(0f, w)
+                if (b > a) {
+                    val y = lines.getLineBaseline(i) + (lines.getLineBottom(i) - lines.getLineBaseline(i)) * 0.6f + thick.toPx() / 2f
+                    val left = lines.getLineLeft(i)
+                    drawRect(c.accent, Offset(left + a, y - thick.toPx() / 2f), Size(b - a, thick.toPx()))
+                }
+                before += w
             }
-            at = -1
-            delay(WORD_REST_MS)
-        }
-    }
-    val shown = buildAnnotatedString {
-        append(word)
-        if (at in word.indices) addStyle(SpanStyle(background = c.accent, color = c.bg), at, at + 1)
-    }
-    Text(shown, modifier.semantics { contentDescription = text }, style = style, color = color, maxLines = if (uppercase) 1 else 3, softWrap = !uppercase)
+        }.padding(bottom = thick),
+        style = style,
+        color = color,
+        maxLines = if (uppercase) 1 else 3,
+        softWrap = !uppercase,
+        onTextLayout = { layout = it }
+    )
 }
 
-private const val WORD_STEP_MS = 70L
-private const val WORD_REST_MS = 560L
+/** Start and end of the underline as shares of the text's length at [phase] (0..1) of one cycle. */
+internal fun underlineSpan(phase: Float): Pair<Float, Float> {
+    val ease = { t: Float -> UNDERLINE_EASE.transform(t.coerceIn(0f, 1f)) }
+    return when {
+        phase < 0.40f -> 0f to ease(phase / 0.40f)
+        phase < 0.52f -> 0f to 1f
+        phase < 0.92f -> ease((phase - 0.52f) / 0.40f) to 1f
+        else -> 0f to 0f
+    }
+}
+
+private const val UNDERLINE_CYCLE_MS = 2600L
+private val UNDERLINE_EASE = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
