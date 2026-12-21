@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
@@ -112,6 +113,9 @@ open class IndexScreenshotTest {
         seedMemories()
         ActivityScenario.launch(MainActivity::class.java).use {
             shot("01_list")
+            composeRule.onNodeWithContentDescription("Map tab").performTouchInput { down(center) }
+            shot("01a_held_page")
+            composeRule.onNodeWithContentDescription("Map tab").performTouchInput { cancel() }
             composeRule.onNode(hasSetTextAction()).performTextInput("Call the plumber about the kitchen tap")
             shot("01b_writing")
             composeRule.onAllNodesWithText("Save").onLast().performClick()

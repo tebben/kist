@@ -6,6 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,12 +28,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -212,7 +216,7 @@ private fun BarGutter(value: String, label: String) {
 /**
  * The pages side by side in one heavy size; the one you are in is in ink, the others in grey. The first word starts on
  * the left margin, the last ends on the right one, and the white between the words is the same everywhere, so one more
- * page only narrows it. Touch areas meet halfway between two words.
+ * page only narrows it. Touch areas meet halfway between two words and run on to the screen's edges.
  */
 @Composable
 private fun BarPages(current: BarPage, onSelect: (BarPage) -> Unit) {
@@ -230,8 +234,9 @@ private fun BarPages(current: BarPage, onSelect: (BarPage) -> Unit) {
                     BarPageCell(page, on = page == current, alignment = alignment) { onSelect(page) }
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(BAR_FOOT).padding(horizontal = 16.dp)
+            modifier = Modifier.fillMaxWidth().height(BAR_FOOT)
         ) { cells, constraints ->
+            // The outer words bring their page margin with them.
             val words = cells.map { it.maxIntrinsicWidth(constraints.maxHeight) }
             val half = ((constraints.maxWidth - words.sum()) / (2f * (cells.size - 1))).coerceAtLeast(0f)
             // Edges are rounded from exact positions, so the white never differs by more than a pixel.
@@ -249,19 +254,35 @@ private fun BarPages(current: BarPage, onSelect: (BarPage) -> Unit) {
 @Composable
 private fun BarPageCell(page: BarPage, on: Boolean, alignment: Alignment, onClick: () -> Unit) {
     val c = LocalIndexColors.current
+    // A held word lights up in ink, as it will stand once you are there. No tint behind it: a block has no edge to
+    // stand on in a row without boxes. The indication is only there for its haptic tick.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         Modifier
             .fillMaxSize()
-            .clickable(role = Role.Tab, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = TickOnly, role = Role.Tab, onClick = onClick)
             .semantics {
                 contentDescription = page.label + " tab"
                 selected = on
             },
         contentAlignment = alignment
     ) {
-        Text(page.label, style = Ix.heavy(18f, -0.033f), color = if (on) c.ink else c.ink3, maxLines = 1, softWrap = false)
+        Text(
+            page.label,
+            style = Ix.heavy(18f, -0.033f),
+            color = if (on || pressed) c.ink else c.ink3,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(
+                start = if (alignment == Alignment.CenterStart) 16.dp else 0.dp,
+                end = if (alignment == Alignment.CenterEnd) 16.dp else 0.dp
+            )
+        )
     }
 }
+
+private val TickOnly = IxIndication(Color.Transparent)
 
 @Composable
 private fun CaptureTools(onCamera: () -> Unit, onPhotos: () -> Unit, onFile: () -> Unit) {
