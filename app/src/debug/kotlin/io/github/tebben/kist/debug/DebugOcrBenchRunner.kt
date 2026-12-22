@@ -13,6 +13,7 @@ import io.github.tebben.kist.core.engine.LlmEnrichmentInput
 import io.github.tebben.kist.core.engine.LlmEnrichmentOutcome
 import io.github.tebben.kist.core.engine.MediaTypeDetector
 import io.github.tebben.kist.core.engine.ModelCatalog
+import io.github.tebben.kist.core.engine.OcrFailedException
 import io.github.tebben.kist.core.engine.ReceiptFactExtractor
 import io.github.tebben.kist.core.engine.eval.EnrichmentTiming
 import io.github.tebben.kist.core.engine.eval.EvalVault
@@ -120,7 +121,10 @@ object DebugOcrBenchRunner {
             val firstMs = timed { container.ocrEngine.recognizeText(file(setDir, cases.first()).absolutePath) }
             val readings = cases.mapIndexed { i, c ->
                 var text = ""
-                val ms = timed { text = container.ocrEngine.recognizeText(file(setDir, c).absolutePath) }
+                val ms = timed {
+                    // A case the engine can't read scores as empty; the rest of the set still runs.
+                    text = try { container.ocrEngine.recognizeText(file(setDir, c).absolutePath) } catch (_: OcrFailedException) { "" }
+                }
                 progress("paddle ${i + 1}/${cases.size} ${c.id} ($ms ms)")
                 OcrReading("PaddleOCR", c.id, text, ms)
             }

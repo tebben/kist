@@ -38,7 +38,7 @@ class DeviceLocator(context: Context) {
         return lastKnown(maxAgeMs = 24 * 60 * 60_000L)?.toMemoryLocation()
     }
 
-    /** A fresh fix within [timeoutMs], else a recent last-known one, else `null`. */
+    /** A fresh fix within [timeoutMs], else one from the last few minutes, else `null`. */
     @SuppressLint("MissingPermission")
     suspend fun currentLocation(timeoutMs: Long = 10_000): MemoryLocation? {
         if (!hasPermission() || manager == null || !LocationManagerCompat.isLocationEnabled(manager)) return null
@@ -58,7 +58,7 @@ class DeviceLocator(context: Context) {
                 }.onFailure { if (cont.isActive) cont.resume(null) }
             }
         }
-        return (fresh ?: lastKnown(maxAgeMs = 30 * 60_000L))?.toMemoryLocation()
+        return (fresh ?: lastKnown(maxAgeMs = MAX_FALLBACK_AGE_MS))?.toMemoryLocation()
     }
 
     private fun bestProvider(): String? {
@@ -101,6 +101,8 @@ class DeviceLocator(context: Context) {
     )
 
     companion object {
+        /** A new memory gets no place rather than the one you were at half an hour ago. */
+        private const val MAX_FALLBACK_AGE_MS = 3 * 60_000L
         private const val SAME_MOMENT_NS = 2 * 60_000_000_000L
         val PERMISSIONS = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     }

@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import io.github.tebben.kist.reminders.ReminderScheduler
+import io.github.tebben.kist.ui.ASK_SESSION_FILE
 import io.github.tebben.kist.reminders.ReminderSettings
 import java.io.File
 import java.io.IOException
@@ -337,6 +338,8 @@ class KistContainer(context: Context) {
         onBeforeRestart = {
             thumbnailStore.clear()
             ThumbnailCache.clear()
+            // Its answers cite memories by number, and those numbers now belong to the restored archive.
+            File(appContext.filesDir, ASK_SESSION_FILE).delete()
         }
     )
 

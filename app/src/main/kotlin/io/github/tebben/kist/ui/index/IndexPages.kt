@@ -270,8 +270,13 @@ internal fun MemoryPage(
                 // Your own words, as you wrote them.
                 parts != null -> {
                     // When the date was lifted out of the title into the figure above, the rest of that line follows here.
-                    val lifted = if (parts.title != null && ((event != null && !shown.plain) || record.mediaType == MediaType.RECEIPT)) shown.sub.orEmpty() else ""
-                    val body = if (parts.title != null) parts.body.ifBlank { lifted } else userNote.orEmpty()
+                    val lifted = when {
+                        parts.title == null -> null
+                        event != null && !shown.plain -> shown.afterDate
+                        else -> null
+                    }
+                    val shop = shown.sub.takeIf { parts.title != null && record.mediaType == MediaType.RECEIPT }.orEmpty()
+                    val body = if (parts.title != null) listOfNotNull(lifted, parts.body.ifBlank { null }).joinToString("\n").ifBlank { shop } else userNote.orEmpty()
                     if (body.isNotBlank()) {
                         val reading = Ix.reading.copy(fontSize = 18.sp, lineHeight = 27.sp)
                         // Empty lines left under the title stay, like those further down.
@@ -570,6 +575,9 @@ internal fun shareMemory(context: Context, record: MemoryRecord, mediaFile: File
             "md" -> "text/markdown"
             "png" -> "image/png"
             "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "heic" -> "image/heic"
+            "avif" -> "image/avif"
             else -> "image/jpeg"
         }
         intent.putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
