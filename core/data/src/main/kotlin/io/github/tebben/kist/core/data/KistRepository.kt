@@ -10,6 +10,7 @@ import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.engine.DateSuggester
 import io.github.tebben.kist.core.engine.EventDateExtractor
 import io.github.tebben.kist.core.engine.PdfDates
+import io.github.tebben.kist.core.engine.MatchedFile
 import io.github.tebben.kist.core.engine.MediaTypeDetector
 import io.github.tebben.kist.core.engine.MemoryReceipts
 import io.github.tebben.kist.core.engine.InboxDefaultSpaceClassifier
@@ -1667,7 +1668,10 @@ class KistRepository(
             if (ranked.isEmpty()) return@withContext emptyList<MemoryRecord>() to emptyMap()
 
             val byId = getRecordsByIds(ranked.map { it.first }).associateBy { it.raw.id }
-            ranked.mapNotNull { byId[it.first] } to ranked.toMap()
+            val ranks = ranked.associate { (id, rank) ->
+                id to rank.copy(fileId = byId[id]?.let { MatchedFile.of(it, trimmed, rank.fileId) }?.id)
+            }
+            ranked.mapNotNull { byId[it.first] } to ranks
         }
 
     private fun mediaBytes(): Long {

@@ -4,6 +4,7 @@ import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.MediaType
+import io.github.tebben.kist.core.model.MemoryFile
 import io.github.tebben.kist.core.model.MemoryRecord
 import java.time.LocalDate
 import java.time.LocalTime
@@ -179,6 +180,10 @@ object GroundedPromptBuilder {
         now: LocalTime? = null,
         /** Code of the record whose image is attached to this multimodal request (e.g. `MEM·014`), or null. */
         attachedImageCode: String? = null,
+        /** The attached photo itself, named by its number when its record has several files. */
+        attachedPhoto: MemoryFile? = null,
+        /** The photo or file the question is about, by the id of a record with several ([MatchedFile]). */
+        matchedFiles: Map<Long, MemoryFile> = emptyMap(),
         /** Code of the record each linked memory belongs with, by the linked memory's id. */
         linkedTo: Map<Long, String> = emptyMap(),
         /** What long records are excerpted around: for a follow-up, its words plus those of the question it continues. */
@@ -188,7 +193,9 @@ object GroundedPromptBuilder {
         val head = buildString {
             appendLine(todayLine(today, now))
             if (attachedImageCode != null) {
-                appendLine("Attached image: shows record [$attachedImageCode]. Inspect it for visual details not in the text and cite [$attachedImageCode] when using it.")
+                val record = candidates.firstOrNull { it.raw.code == attachedImageCode }
+                val which = if (record != null && attachedPhoto != null && record.files.size > 1) "${photoName(record, attachedPhoto)} of " else ""
+                appendLine("Attached image: shows ${which}record [$attachedImageCode]. Inspect it for visual details not in the text and cite [$attachedImageCode] when using it.")
             }
             appendLine("Question: $question")
             val turns = AskConversation.promptTurns(history)
@@ -213,7 +220,7 @@ object GroundedPromptBuilder {
         var rawCap = MAX_RAW_CHARS_PER_RECORD
         var ocrCap = MAX_OCR_CHARS_PER_RECORD
         var kept = candidates
-        var archive = renderArchive(kept, today, passageQuery, linkedTo, rawCap, ocrCap)
+        var archive = renderArchive(kept, today, passageQuery, linkedTo, matchedFiles, rawCap, ocrCap)
         while (archive.length > recordBudget && kept.size > 1) {
             if (rawCap > MIN_EXCERPT_CHARS || ocrCap > MIN_EXCERPT_CHARS) {
                 rawCap = maxOf(MIN_EXCERPT_CHARS, rawCap * 3 / 4)
@@ -221,7 +228,7 @@ object GroundedPromptBuilder {
             } else {
                 kept = kept.dropLast(1)
             }
-            archive = renderArchive(kept, today, passageQuery, linkedTo, rawCap, ocrCap)
+            archive = renderArchive(kept, today, passageQuery, linkedTo, matchedFiles, rawCap, ocrCap)
         }
         return head + archive + tail
     }
@@ -231,15 +238,17 @@ object GroundedPromptBuilder {
         today: LocalDate,
         query: String,
         linkedTo: Map<Long, String>,
+        matchedFiles: Map<Long, MemoryFile>,
         rawCap: Int,
         ocrCap: Int
-    ): String = buildString { records.forEach { appendRecord(it, today, query, linkedTo[it.raw.id], rawCap, ocrCap) } }
+    ): String = buildString { records.forEach { appendRecord(it, today, query, linkedTo[it.raw.id], matchedFiles[it.raw.id], rawCap, ocrCap) } }
 
     private fun StringBuilder.appendRecord(
         rec: MemoryRecord,
         today: LocalDate,
         query: String,
         linkedTo: String?,
+        matched: MemoryFile?,
         rawCap: Int,
         ocrCap: Int
     ) {
@@ -275,7 +284,19 @@ object GroundedPromptBuilder {
         if (rec.derived.status == EnrichmentStatus.LLM_INDEXED && !summaryIsRedundant(rec, rawExcerpt, ocr)) {
             rec.derived.summary?.takeIf { it.isNotBlank() }?.let { appendLine("AI summary: $it") }
         }
+        // The summary covers all files in a few words; what the question is about may be in one photo only.
+        matched?.takeIf { it.isImage }?.reading?.caption?.takeIf { it.isNotBlank() }?.let { caption ->
+            appendLine("AI description of ${photoName(rec, matched)}: ${caption.trim().take(MAX_CAPTION_CHARS)}")
+        }
     }
+
+    /** `photo 3 of 5`, counted as the memory page does: photos only. */
+    private fun photoName(rec: MemoryRecord, photo: MemoryFile): String {
+        val photos = rec.files.filter { it.isImage }
+        return "photo ${photos.indexOfFirst { it.id == photo.id } + 1} of ${photos.size}"
+    }
+
+    private const val MAX_CAPTION_CHARS = 400
 
     /** Raw text at least this long, shown whole, already says more than its summary. */
     private const val SELF_EXPLANATORY_RAW_CHARS = 160

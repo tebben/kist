@@ -293,15 +293,17 @@ internal fun FindResults(
             }
         }
         itemsIndexed(records, key = { _, record -> record.raw.id }) { index, record ->
+            val matched = ranks[record.raw.id]?.fileId?.let { id -> record.files.firstOrNull { it.id == id } }
             EntryRow(
                 record = record,
-                mediaFile = resolveMediaFile(record.raw.mediaRelPath),
+                mediaFile = resolveMediaFile(matched?.takeIf { it.isImage }?.relPath ?: record.raw.mediaRelPath),
                 onClick = { onOpen(record) },
                 ranked = true,
                 terms = terms,
                 // Narrowed to one type, every row would say the same word.
                 showType = filter == null,
-                divider = index > 0
+                divider = index > 0,
+                matched = matched
             )
         }
         if (canLoadMore) {

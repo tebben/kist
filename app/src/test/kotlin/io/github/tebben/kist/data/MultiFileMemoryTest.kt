@@ -24,6 +24,7 @@ import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryFile
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.SearchMode
 import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.core.model.VectorKind
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
@@ -261,6 +262,12 @@ class MultiFileMemoryTest {
         val query = FloatArray(embedding.dimensions).also { it[1] = 0.9f; it[2] = 0.8f; it[3] = 0.5f }
         val hits = repo.scoreVectors(model, VectorKind.IMAGE, query, spaceId = null, limit = 2)
         assertEquals(listOf(group, single), hits.map { it.memoryId })
+        // The hit names the photo, also within a Space.
+        assertEquals(stored(group).files[1].id, hits.first().fileId)
+        val other = repo.createSpace("Reizen", "", 0xFF00FF00)
+        repo.assignMemorySpace(group, other.id, lockByUser = true)
+        val inSpace = repo.scoreVectors(model, VectorKind.IMAGE, query, spaceId = other.id, limit = 5).single()
+        assertEquals(group to stored(group).files[1].id, inSpace.memoryId to inSpace.fileId)
 
         // One photo's vector went missing: only that one is made again.
         app.container.dbHelper.writableDatabase.delete("memory_vectors", "file_id = ?", arrayOf(stored(group).files[1].id.toString()))
@@ -269,6 +276,15 @@ class MultiFileMemoryTest {
         assertEquals(1, repo.updateSearchVectors())
         assertEquals(made + 1, embedding.images)
         assertEquals(0, repo.getVaultStats().staleVectorCount)
+    }
+
+    @Test
+    fun `search says which photo holds the word`() = runBlocking {
+        ocr.texts += listOf("EERSTE", "TWEEDE", "DERDE")
+        val record = capture(List(3) { photo("w$it.png") }, text = "Naar zee")
+        repo.enrichMemory(record.raw.id)
+        assertEquals(record.files[2].id, repo.searchVault("derde").ranks.getValue(record.raw.id).fileId)
+        assertNull(repo.searchVault("zee", mode = SearchMode.WORDS).ranks.getValue(record.raw.id).fileId)
     }
 
     @Test

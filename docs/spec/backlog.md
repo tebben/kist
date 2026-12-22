@@ -71,8 +71,9 @@ Builds directly on `ReceiptFactExtractor` and `SpendingAnalyzer`:
 ## 3. Capture, Living Memories & Triage
 
 ### 8. Multi-Attachment Memories (`L`)
-Storage, reading, adding and showing are done (ADR 0030): several picks and camera shots in one draft, a swipe page, add / remove / reorder in Edit, **One memory** or **N separate** in the share sheet, and splitting a memory afterwards. Still to build:
-- **Search and Ask per photo:** say which photo matched and give Ask the best photo and its description. Run `just eval` before and after.
+Built (ADR 0030): several files per memory, sharing in, splitting, and search and Ask per photo. Still to do:
+- **Measure on the phone:** run `just eval` before and after; the eval vault has no memory with several photos yet.
+- **Open an Ask source on the photo it used**, as a search hit already does.
 
 ### 9. Interactive Living Memories: Tappable Checklists, Share-Out & Manual Location Pin (`M`)
 Three everyday friction points in the Inspector:

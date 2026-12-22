@@ -112,7 +112,8 @@ internal class VectorStore(
         if (limit <= 0 || queryVector.isEmpty()) return emptyList()
         val vectors = cachedVectors(modelId, kind)
         val bucket = vectors.forDimensions(queryVector.size) ?: return emptyList()
-        val inSpace = spaceId?.let(::memoryIdsInSpace)
+        val memoryOf = vectors.memoryOf
+        val inSpace = spaceId?.let(::memoryIdsInSpace)?.let { ids -> if (kind == VectorKind.IMAGE) memoryOf.filterValues { it in ids }.keys else ids }
         // Extra photos of one memory could otherwise fill the places of others.
         val extraPhotos = vectors.extraPhotos(queryVector.size)
         val hits = bucket.scoreTopK(
@@ -121,7 +122,10 @@ internal class VectorStore(
             limit = (limit.toLong() + extraPhotos).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             allowedIds = inSpace
         )
-        return if (extraPhotos == 0) hits else hits.distinctBy { it.memoryId }.take(limit)
+        if (kind != VectorKind.IMAGE) return hits
+        return hits.mapNotNull { hit -> memoryOf[hit.memoryId]?.let { RankedHit(it, hit.score, fileId = hit.memoryId) } }
+            .distinctBy { it.memoryId }
+            .take(limit)
     }
 
     /**
@@ -145,11 +149,16 @@ internal class VectorStore(
      * Every [kind] vector of [modelId], kept in flat contiguous int8 arrays (ADR 0020) until the next write
      * ([changeStamp] moved on). Grouped by dimension so stray widths never mix and drop out cleanly.
      */
-    private class VectorSet(val stamp: Long, private val buckets: List<FlatInt8VectorSet>) {
+    private class VectorSet(
+        val stamp: Long,
+        private val buckets: List<FlatInt8VectorSet>,
+        /** Image vectors go by the id of their photo; this is the memory each photo is in. Empty for text. */
+        val memoryOf: Map<Long, Long>
+    ) {
         fun forDimensions(dimensions: Int): FlatInt8VectorSet? =
             buckets.firstOrNull { it.dimensions == dimensions }
 
-        private val extras = buckets.associate { it.dimensions to it.count - it.ids.toHashSet().size }
+        private val extras = buckets.associate { it.dimensions to if (memoryOf.isEmpty()) 0 else it.count - it.ids.mapTo(HashSet()) { id -> memoryOf[id] }.size }
 
         /** How many vectors are second and later photos of a memory that already has one. */
         fun extraPhotos(dimensions: Int): Int = extras[dimensions] ?: 0
@@ -167,14 +176,15 @@ internal class VectorStore(
         val key = "$modelId|${kind.name}"
         val stamp = changeStamp()
         synchronized(vectorCache) { vectorCache[key] }?.let { if (it.stamp == stamp) return it }
+        val memoryOf = HashMap<Long, Long>()
         val builders = LinkedHashMap<Int, FlatInt8VectorSet.Builder>()
         dbHelper.readableDatabase.rawQuery(
-            "SELECT memory_id, dimensions, vector_blob FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE model_id = ? AND kind = ?",
+            "SELECT memory_id, dimensions, vector_blob, file_id FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE model_id = ? AND kind = ?",
             arrayOf(modelId, kind.name)
         ).use { c ->
             val expectedCount = c.count.coerceAtLeast(0)
             while (c.moveToNext()) {
-                val id = c.getLong(0)
+                val id = c.getLong(if (kind == VectorKind.IMAGE) 3 else 0)
                 val declaredDims = c.getInt(1).takeIf { it > 0 } ?: -1
                 val blob = c.getBlob(2)
                 val dims = VectorCodec.dimensionsOf(blob, declaredDims)
@@ -183,12 +193,13 @@ internal class VectorStore(
                     val initialCapacity = if (builders.isEmpty()) expectedCount.coerceAtLeast(16) else 16
                     FlatInt8VectorSet.Builder(dims, initialCapacity = initialCapacity)
                 }
+                if (kind == VectorKind.IMAGE) memoryOf[id] = c.getLong(0)
                 builder.add(id) { dest, offset ->
                     VectorCodec.readQuantizedInto(blob, dims, dest, offset)
                 }
             }
         }
-        val set = VectorSet(stamp, builders.values.map { it.build() })
+        val set = VectorSet(stamp, builders.values.map { it.build() }, memoryOf)
         synchronized(vectorCache) { vectorCache[key] = set }
         return set
     }

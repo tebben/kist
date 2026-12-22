@@ -150,12 +150,16 @@ class HybridRecallPipeline(
         // "Volker" in the question, "Völker" in the records: search folds accents, a small model does not link them.
         val promptQuestion = NameSpellingGuard.alignAccents(trimmed, nameSources(trimmed, candidates).drop(1))
         val promptHints = dateHints + nearbyHints(retrieval.nearby, candidates)
+        val matched = candidates.mapNotNull { rec ->
+            MatchedFile.of(rec, fullQuestion, retrieval.photoHits[rec.raw.id])?.let { rec.raw.id to it }
+        }.toMap()
         val visualAttachment = VisualAskSelector.select(
             question = trimmed,
             candidates = candidates,
-            imageHitIds = retrieval.imageHitIds,
+            imageHitIds = retrieval.photoHits.keys,
             hasSpendingSummary = spending != null,
-            resolveMediaPath = resolveMediaPath
+            resolveMediaPath = resolveMediaPath,
+            matched = matched
         )
         val prompt = GroundedPromptBuilder.buildPrompt(
             question = promptQuestion,
@@ -165,6 +169,8 @@ class HybridRecallPipeline(
             history = history,
             now = now,
             attachedImageCode = visualAttachment?.record?.raw?.code,
+            attachedPhoto = visualAttachment?.photo,
+            matchedFiles = matched,
             linkedTo = linked?.let { mapOf(it.record.raw.id to it.partner.raw.code) }.orEmpty(),
             passageQuery = NameSpellingGuard.alignAccents(fullQuestion, nameSources(fullQuestion, candidates).drop(1))
         )
@@ -221,7 +227,8 @@ class HybridRecallPipeline(
     private class Retrieval(
         val records: List<MemoryRecord>,
         val nearby: NearbyMatch?,
-        val imageHitIds: Set<Long>,
+        /** The photo that matched best, by the id of its memory. */
+        val photoHits: Map<Long, Long?>,
         val periods: List<DateWindow>,
         val queryVector: FloatArray,
         /** Every hit, best first, including those that did not get a place. */
@@ -267,7 +274,7 @@ class HybridRecallPipeline(
             .sortedByDescending { it.score }
         val vectorHits = scored.take(topK * 3)
         val imageHits = searchSource.scoreImageVectors(queryVec, spaceId)
-        val imageHitIds = imageHits.map { it.memoryId }.toSet()
+        val photoHits = imageHits.associate { it.memoryId to it.fileId }
         val nearby = searchSource.nearbyMatch(query, spaceId)
         val periodIds = if (today == null || periods.isEmpty()) emptyList() else {
             val relevance = HybridRanker.fuseReciprocalRank(ftsIds, scored, imageHits = imageHits).map { it.memoryId }
@@ -283,7 +290,7 @@ class HybridRecallPipeline(
             periodIds = periodIds,
             periodWeight = PERIOD_FUSION_WEIGHT
         ).map { it.memoryId }
-        if (ranked.isEmpty()) return Retrieval(emptyList(), nearby, imageHitIds, periods, queryVec, ranked)
+        if (ranked.isEmpty()) return Retrieval(emptyList(), nearby, photoHits, periods, queryVec, ranked)
         val found = AskConversation.withoutSavedAnswers(searchSource.getRecordsByIds(ranked), searchSource).associateBy { it.raw.id }
         val usable = ranked.filter { it in found }
         // The best memories of the period always get in; the other places go by rank, so a memory that matches the
@@ -291,7 +298,7 @@ class HybridRecallPipeline(
         val ofPeriod = periodIds.filter { it in found }.take(unreserved(topK)).toSet()
         val others = usable.filter { it !in ofPeriod }.take(topK - ofPeriod.size)
         val records = usable.filter { it in ofPeriod || it in others }.mapNotNull { found[it] }
-        return Retrieval(records, nearby, imageHitIds, periods, queryVec, ranked)
+        return Retrieval(records, nearby, photoHits, periods, queryVec, ranked)
     }
 
     /**

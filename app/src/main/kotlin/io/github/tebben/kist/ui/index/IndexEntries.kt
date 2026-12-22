@@ -42,6 +42,7 @@ import io.github.tebben.kist.core.model.DefaultSpaces
 import io.github.tebben.kist.core.model.MemoryEvent
 import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.MediaType
+import io.github.tebben.kist.core.model.MemoryFile
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.PlaceLabels
@@ -235,12 +236,12 @@ internal fun entryStamp(record: MemoryRecord, ranked: Boolean, today: LocalDate 
 }
 
 /** Why a search hit matched when the word is not in its title: where it was found and the words around it. */
-internal data class MatchReason(val where: String, val snippet: String)
+internal data class MatchReason(val where: String, val snippet: String?)
 
 internal fun queryTerms(query: String): List<String> =
     query.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 3 }
 
-internal fun matchReason(record: MemoryRecord, shown: EntryText, terms: List<String>): MatchReason? {
+internal fun matchReason(record: MemoryRecord, shown: EntryText, terms: List<String>, matched: MemoryFile? = null): MatchReason? {
     if (terms.isEmpty()) return null
     val visible = shown.title + " " + shown.sub.orEmpty()
     if (terms.any { visible.contains(it, ignoreCase = true) }) return null
@@ -251,6 +252,11 @@ internal fun matchReason(record: MemoryRecord, shown: EntryText, terms: List<Str
         val from = (at - 28).coerceAtLeast(0)
         val to = (at + 52).coerceAtMost(flat.length)
         return (if (from > 0) "…" else "") + flat.substring(from, to).trim() + (if (to < flat.length) "…" else "")
+    }
+    if (matched != null) {
+        val name = matchedName(record, matched)
+        snippetIn(matched.reading?.ocrText)?.let { return MatchReason("In $name", it) }
+        snippetIn(matched.reading?.caption)?.let { return MatchReason("Kist on $name", it) }
     }
     snippetIn(record.derived.ocrText)?.let { found ->
         val where = when {
@@ -263,8 +269,16 @@ internal fun matchReason(record: MemoryRecord, shown: EntryText, terms: List<Str
     snippetIn(record.derived.summary)?.let { return MatchReason("In Kist's summary", it) }
     val tag = record.derived.tags.firstOrNull { tag -> terms.any { tag.lowercase(Locale.ROOT).contains(it) } }
     if (tag != null) return MatchReason("Tag", tag)
-    // Found by meaning only: there are no words to show, so the row says nothing rather than filler.
-    return null
+    // Found by meaning only: there are no words to show, so the row says nothing rather than filler. Which of several
+    // photos looks like the question is worth a line.
+    return matched?.let { MatchReason("In ${matchedName(record, it)}", null) }
+}
+
+/** `photo 3`, counted as on the memory page, or `file 2`. */
+private fun matchedName(record: MemoryRecord, matched: MemoryFile): String {
+    val alike = record.files.filter { it.isImage == matched.isImage }
+    val noun = if (matched.isImage) "photo" else "file"
+    return if (alike.size == 1) "the $noun" else "$noun ${alike.indexOf(matched) + 1}"
 }
 
 /** [text] with every query term inverted (ink on page becomes page on ink), the catalogue's highlighter. */
@@ -333,14 +347,16 @@ internal fun EntryRow(
     ranked: Boolean = false,
     terms: List<String> = emptyList(),
     showType: Boolean = false,
-    divider: Boolean = true
+    divider: Boolean = true,
+    /** The photo or file of several that a search is about; [mediaFile] is then that photo. */
+    matched: MemoryFile? = null
 ) {
     val c = LocalIndexColors.current
     val event = remember(record) { entryEvent(record) }
     val amount = remember(record) { receiptTotal(record) ?: noteAmount(record) }
     val shown = remember(record) { rowText(record, event, amount) }
     val stamp = remember(record, ranked) { entryStamp(record, ranked) }
-    val reason = remember(record, terms) { if (ranked) matchReason(record, shown, terms) else null }
+    val reason = remember(record, terms, matched) { if (ranked) matchReason(record, shown, terms, matched) else null }
     val meta = remember(record, showType, event) { entryMeta(record, showType, event) }
     val work = memoryWork(record, LocalMemoryWork.current)
     Column(modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp)) {
@@ -367,7 +383,7 @@ internal fun EntryRow(
                         Box(Modifier.width(3.dp).fillMaxHeight().background(c.rule))
                         Column(Modifier.padding(start = 9.dp)) {
                             IxLabel(reason.where)
-                            Text(highlighted(reason.snippet, terms), style = Ix.body.copy(fontSize = 14.sp, lineHeight = 19.sp), color = c.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (reason.snippet != null) Text(highlighted(reason.snippet, terms), style = Ix.body.copy(fontSize = 14.sp, lineHeight = 19.sp), color = c.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -383,7 +399,7 @@ internal fun EntryRow(
             }
             // The day and its time are read in one place: the time sits under the date it belongs to.
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                EntryTile(record, mediaFile, event = event, amount = amount)
+                EntryTile(record, mediaFile, event = event, amount = amount, matched = matched)
                 val time = event?.start?.time
                 if (time != null && amount == null && showsEventTile(record, event)) {
                     Text(time.toString(), style = Ix.mono.copy(fontSize = 12.5.sp), color = c.ink, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
@@ -439,13 +455,21 @@ internal fun moneyParts(total: String): Triple<String, String, String?> {
     return if (comma > 0 && number.length - comma == 3) Triple(label, number.substring(0, comma), number.substring(comma)) else Triple(label, number, null)
 }
 
+/** How many files there are, or on a search hit which photo is shown: `3/5`, as on the memory page. */
+private fun cornerText(record: MemoryRecord, matched: MemoryFile?): String {
+    if (matched?.isImage != true) return record.files.size.toString()
+    val photos = record.files.filter { it.isImage }
+    return "${photos.indexOf(matched) + 1}/${photos.size}"
+}
+
 @Composable
 internal fun EntryTile(
     record: MemoryRecord,
     mediaFile: File?,
     size: androidx.compose.ui.unit.Dp = 56.dp,
     event: MemoryEvent? = entryEvent(record),
-    amount: String? = receiptTotal(record) ?: noteAmount(record)
+    amount: String? = receiptTotal(record) ?: noteAmount(record),
+    matched: MemoryFile? = null
 ) {
     val c = LocalIndexColors.current
     val isImage = record.raw.mediaRelPath != null && record.raw.kind != MemoryKind.FILE
@@ -488,7 +512,7 @@ internal fun EntryTile(
         isImage && mediaFile != null -> Box(Modifier.size(size).background(c.sunk).border(TILE_FRAME, c.line).padding(TILE_FRAME)) {
             LocalMemoryThumbnail(file = mediaFile, modifier = Modifier.fillMaxSize())
             if (reading) ReadingVeil()
-            if (record.files.size > 1) CountCorner(record.files.size.toString(), Modifier.align(Alignment.BottomEnd))
+            if (record.files.size > 1) CountCorner(cornerText(record, matched), Modifier.align(Alignment.BottomEnd))
         }
         record.raw.kind == MemoryKind.FILE -> TileBox(size, reading) {
             GlyphTile(IxGlyph.FILE, record.raw.mediaExtension?.uppercase(Locale.ROOT) ?: "FILE")

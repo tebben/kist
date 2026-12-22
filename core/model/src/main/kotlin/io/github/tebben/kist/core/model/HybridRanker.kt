@@ -5,7 +5,9 @@ import kotlin.math.sqrt
 /** Ranked retrieval candidate with fused or similarity score. */
 data class RankedHit(
     val memoryId: Long,
-    val score: Double
+    val score: Double,
+    /** The photo that scored, for a hit on a photo's own vector. */
+    val fileId: Long? = null
 )
 
 /**
