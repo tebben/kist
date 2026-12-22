@@ -27,7 +27,7 @@ import java.time.LocalDate
 import java.util.Locale
 
 /** MOCKUP ONLY: which colour scheme the render uses. */
-internal enum class MockScheme { CURRENT, COLOURS, POSTER }
+internal enum class MockScheme { CURRENT, COLOURS, POSTER, BLOCKS, INK, SPACES, SPINES, TYPE }
 
 internal object Mock { var scheme = MockScheme.CURRENT }
 
@@ -75,9 +75,20 @@ internal val BauhausLight = IndexColors(
 private val BlocksDark = IndexBlocks(red = Color(0xFFA8412B), ochre = Color(0xFFBC8B37), blue = Color(0xFF365672), cream = Color(0xFFF3E8D3), black = Color(0xFF1A1612))
 private val BlocksLight = IndexBlocks(red = Color(0xFFA83E29), ochre = Color(0xFFCB9B3E), blue = Color(0xFF34566F), cream = Color(0xFFF5EBD8), black = Color(0xFF1D1814))
 
+private val NowDark = IndexBlocks(red = Color(0xFFFF6A33), ochre = Color(0xFFC4933A), blue = Color(0xFF355777), cream = Color(0xFFECEAE3), black = Color(0xFF0D0D0C))
+private val NowLight = IndexBlocks(red = Color(0xFFFF5B1F), ochre = Color(0xFFDBA63F), blue = Color(0xFF2F5475), cream = Color(0xFFF7F7F4), black = Color(0xFF0D0D0C))
+private val InkDark = NowDark.copy(ochre = Color(0xFFCBC9BF), blue = Color(0xFFCBC9BF))
+private val InkLight = NowLight.copy(ochre = Color(0xFF0D0D0C), blue = Color(0xFF0D0D0C))
+
+/** The block colours, also for a look that has no block surfaces of its own. */
+internal val IndexColors.tones: IndexBlocks get() = blocks ?: if (isDark) NowDark else NowLight
+
 internal fun mockColors(dark: Boolean): IndexColors = when (Mock.scheme) {
     MockScheme.CURRENT -> if (dark) IndexDark else IndexLight
     MockScheme.COLOURS -> if (dark) BauhausDark else BauhausLight
+    MockScheme.BLOCKS -> (if (dark) IndexDark else IndexLight).let { it.copy(blocks = if (dark) NowDark else NowLight) }
+    MockScheme.INK -> (if (dark) IndexDark else IndexLight).let { it.copy(blocks = if (dark) InkDark else InkLight) }
+    MockScheme.SPACES, MockScheme.SPINES, MockScheme.TYPE -> if (dark) IndexDark else IndexLight
     MockScheme.POSTER -> if (dark) BauhausDark.copy(accent = BlocksDark.red, blocks = BlocksDark) else BauhausLight.copy(blocks = BlocksLight)
 }
 
@@ -85,7 +96,7 @@ internal fun mockColors(dark: Boolean): IndexColors = when (Mock.scheme) {
 @Composable
 internal fun OnBlock(block: Color, modifier: Modifier = Modifier, hairlines: Boolean = true, content: @Composable () -> Unit) {
     val c = LocalIndexColors.current
-    val on = c.blocks!!.on(block)
+    val on = c.tones.on(block)
     val colors = c.copy(
         bg = block, ink = on, ink2 = on.copy(alpha = 0.9f), ink3 = on.copy(alpha = 0.86f), hair = if (hairlines) on.copy(alpha = 0.3f) else Color.Transparent,
         accentInk = on, line = on, rule = on, strip = block, onStrip = on
@@ -94,7 +105,7 @@ internal fun OnBlock(block: Color, modifier: Modifier = Modifier, hairlines: Boo
 }
 
 /** Text turned a quarter, reading upwards, taking the room it needs that way round. */
-private fun Modifier.quarterTurn() = layout { measurable, _ ->
+internal fun Modifier.quarterTurn() = layout { measurable, _ ->
     val p = measurable.measure(Constraints())
     layout(p.height, p.width) {
         p.placeWithLayer((p.height - p.width) / 2, (p.width - p.height) / 2) { rotationZ = -90f }

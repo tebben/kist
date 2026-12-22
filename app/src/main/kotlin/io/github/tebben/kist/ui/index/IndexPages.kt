@@ -230,9 +230,9 @@ internal fun MemoryPage(
             val head: @Composable () -> Unit = {
                 val c = LocalIndexColors.current
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(Modifier.size(10.dp).background(if (c.blocks != null) c.ink else Color(record.space.colorHex)))
-                IxLabel("${record.space.name} · ${typeWord(record)}", color = c.ink, modifier = Modifier.weight(1f))
-                IxLabel(if (isImage) "${record.raw.code} · tap photo to enlarge" else record.raw.code)
+                Box(Modifier.size(10.dp).background(if (c.blocks != null || Mock.scheme == MockScheme.SPACES) c.ink else Color(record.space.colorHex)))
+                IxLabel(if (Mock.scheme == MockScheme.SPINES) typeWord(record) else "${record.space.name} · ${typeWord(record)}", color = c.ink, modifier = Modifier.weight(1f))
+                IxLabel(if (isImage && Mock.scheme != MockScheme.SPINES) "${record.raw.code} · tap photo to enlarge" else record.raw.code)
             }
             // Work under way is said once, under the heading, in the working word; the page fills in after.
             if (work != null) {
@@ -271,7 +271,12 @@ internal fun MemoryPage(
             }
             }
             val blocks = c.blocks
-            if (blocks != null) OnBlock(blocks.space(record.space.colorHex), Modifier.padding(top = if (mediaFile != null && !isImage) 14.dp else 0.dp), hairlines = false) { head(); Box(Modifier.height(if (headline != null) 18.dp else 6.dp)) } else head()
+            if (Mock.scheme == MockScheme.SPINES) {
+                Spine(c.tones.space(record.space.colorHex), { SpineWord(record.space.name, it, 34f) }, Modifier.padding(top = if (mediaFile != null && !isImage) 14.dp else 0.dp)) {
+                    CompositionLocalProvider(LocalIndexColors provides c.copy(hair = Color.Transparent)) { head() }
+                    Box(Modifier.height(14.dp))
+                }
+            } else if (blocks != null || Mock.scheme == MockScheme.SPACES) OnBlock(if (Mock.scheme == MockScheme.INK) blocks!!.blue else c.tones.space(record.space.colorHex), Modifier.padding(top = if (mediaFile != null && !isImage) 14.dp else 0.dp), hairlines = false) { head(); Box(Modifier.height(if (headline != null) 18.dp else 6.dp)) } else head()
             when {
                 // Your own words, as you wrote them.
                 parts != null -> {
@@ -420,6 +425,15 @@ private fun EventHero(event: MemoryEvent, today: java.time.LocalDate) {
     val c = LocalIndexColors.current
     val date = event.start.date
     val upcoming = event.isUpcoming(today)
+    if (Mock.scheme == MockScheme.TYPE) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 6.dp)) {
+            FitText(date.dayOfMonth.toString(), 230f)
+            Text("${IxDates.weekday(date)} ${IxDates.month(date)} ${date.year}", style = Ix.heavy(38f, -0.045f), color = c.ink)
+            Text(listOfNotNull(event.start.time?.toString(), countdownWords(date, today)).joinToString(" · "), style = Ix.heavy(26f, -0.03f), color = if (upcoming) c.accentInk else c.ink3, modifier = Modifier.padding(bottom = 8.dp))
+            IxRule(thick = 8.dp, color = c.ink)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(date.dayOfMonth.toString(), style = Ix.heavy(88f, -0.06f).copy(lineHeight = 88.sp), color = c.ink)
         Column(Modifier.padding(bottom = 12.dp)) {
@@ -437,6 +451,14 @@ private fun EventHero(event: MemoryEvent, today: java.time.LocalDate) {
 private fun TotalHero(total: String) {
     val c = LocalIndexColors.current
     val (label, whole, cents) = moneyParts(total)
+    if (Mock.scheme == MockScheme.TYPE) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 6.dp)) {
+            FitText(whole + cents.orEmpty(), 230f)
+            IxLabel(label, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
+            IxRule(thick = 8.dp, color = c.ink)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.Top) {
         Text(whole, style = Ix.heavy(88f, -0.06f).copy(lineHeight = 88.sp), color = c.ink, maxLines = 1)
         Column(Modifier.padding(start = 3.dp, top = 12.dp)) {

@@ -370,7 +370,7 @@ internal fun EntryRow(
                 if (meta.isNotEmpty() || workLabel) {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (workLabel && work != null) IxWorkingWord(workWords(work, record))
-                        if (record.space.id != DefaultSpaces.Inbox.id) Box(Modifier.size(8.dp).background(c.blocks?.space(record.space.colorHex) ?: Color(record.space.colorHex)))
+                        if (record.space.id != DefaultSpaces.Inbox.id) Box(Modifier.size(8.dp).background(if (Mock.scheme in setOf(MockScheme.CURRENT, MockScheme.COLOURS, MockScheme.INK, MockScheme.TYPE)) Color(record.space.colorHex) else c.tones.space(record.space.colorHex)))
                         if (meta.isNotEmpty()) IxLabel(meta)
                     }
                 }

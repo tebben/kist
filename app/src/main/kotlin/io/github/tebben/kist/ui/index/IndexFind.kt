@@ -67,6 +67,24 @@ import java.util.Locale
 @Composable
 internal fun CountHeadline(count: String, line: String, sub: String, modifier: Modifier = Modifier) {
     val c = LocalIndexColors.current
+    if (Mock.scheme == MockScheme.TYPE) {
+        Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)) {
+            FitText(count, 230f)
+            Text(line, style = Ix.heavy(26f, -0.03f), color = c.ink)
+            IxLabel(sub)
+        }
+        return
+    }
+    if (Mock.scheme == MockScheme.SPINES) {
+        Spine(c.tones.blue, { SpineWord("Find", it, 34f) }, Modifier.padding(bottom = 8.dp)) {
+            Column(Modifier.padding(start = 12.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
+                Text(count, style = Ix.heavy(72f, -0.05f).copy(lineHeight = 70.sp), color = c.ink, maxLines = 1)
+                Text(line, style = Ix.title, color = c.ink, maxLines = 2)
+                IxLabel(sub, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+        return
+    }
     val blocks = c.blocks
     if (blocks != null && c.bg != blocks.blue) {
         OnBlock(blocks.blue, Modifier.padding(bottom = 10.dp)) { CountHeadline(count, line, sub, modifier) }
@@ -141,7 +159,9 @@ internal fun FindHome(
             SectionLabel(if (canEdit) "Spaces · hold to edit" else "Spaces", action = "New space", onAction = onNewSpace)
         }
         item {
-            if (c.blocks != null) SpaceBlocks(spaces, counts, onBrowseSpace, onEditSpace)
+            if (Mock.scheme == MockScheme.SPACES) SpaceMosaic(spaces, counts, onBrowseSpace)
+            else if (Mock.scheme == MockScheme.TYPE) SpaceWords(spaces, counts, onBrowseSpace)
+            else if (c.blocks != null && Mock.scheme != MockScheme.INK) SpaceBlocks(spaces, counts, onBrowseSpace, onEditSpace)
             else LeaderGrid(spaces) { space, cell ->
                 LeaderRow(
                     space.name,
@@ -413,6 +433,20 @@ internal fun AnswerThread(
 @Composable
 private fun QuestionHeading(question: String, working: Boolean = false) {
     val c = LocalIndexColors.current
+    if (Mock.scheme == MockScheme.TYPE) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Text(question, style = Ix.heavy(48f, -0.05f).copy(lineHeight = 46.sp), color = c.ink, modifier = Modifier.padding(top = 18.dp, bottom = 14.dp))
+            if (working) IxSteadyWorkingRule() else IxRule(thick = 8.dp, color = c.ink)
+        }
+        return
+    }
+    if (Mock.scheme == MockScheme.SPINES) {
+        Spine(c.tones.blue, { SpineWord("Ask", it, 34f) }) {
+            Text(question, style = Ix.heavy(30f, -0.035f).copy(lineHeight = 33.sp), color = c.ink, modifier = Modifier.padding(start = 12.dp, end = 16.dp, top = 14.dp, bottom = 14.dp))
+        }
+        if (working) IxSteadyWorkingRule()
+        return
+    }
     c.blocks?.let { b ->
         OnBlock(b.blue) {
             Text(question, style = Ix.heavy(30f, -0.035f).copy(lineHeight = 33.sp), color = b.on(b.blue), modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 16.dp))
@@ -474,7 +508,10 @@ private fun AnswerBlock(answered: AnsweredAsk, onOpenSource: (Long) -> Unit, onS
                     if (index > 0) IxRule(thick = 1.dp, color = c.hair)
                     // Set like footnotes: the number hangs in its own column, the source reads beside it.
                     Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text((index + 1).toString().padStart(2, '0'), style = Ix.heavy(22f, -0.02f), color = c.accentInk, modifier = Modifier.width(32.dp))
+                        if (Mock.scheme == MockScheme.SPACES) {
+                            val fill = c.tones.space(cite.space.colorHex)
+                            Box(Modifier.size(40.dp).background(fill), contentAlignment = Alignment.Center) { Text((index + 1).toString().padStart(2, '0'), style = Ix.heavy(20f, -0.02f), color = c.tones.on(fill)) }
+                        } else Text((index + 1).toString().padStart(2, '0'), style = Ix.heavy(22f, -0.02f), color = c.accentInk, modifier = Modifier.width(32.dp))
                         Column(Modifier.weight(1f).padding(top = 2.dp)) {
                             Text(cite.title, style = Ix.title.copy(fontSize = 15.5.sp), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             IxLabel("${IxDates.fullOf(cite.capturedDate)} · ${cite.space.name}")

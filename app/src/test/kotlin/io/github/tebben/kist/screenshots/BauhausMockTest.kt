@@ -53,7 +53,7 @@ open class BauhausMockTest {
             Espresso.pressBack(); settle()
             val list = rule.onAllNodes(hasScrollToNodeAction()).onFirst()
             list.performScrollToNode(hasText("NOV"))
-            list.performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.42f, durationMillis = 1200) }
+            list.performTouchInput { swipeUp(startY = height * 0.8f, endY = height * (if (scheme == MockScheme.TYPE) 0.62f else 0.42f), durationMillis = 1200) }
             shot("2_months")
             rule.onNodeWithContentDescription("Find tab").performClick()
             shot("3_find")
@@ -65,8 +65,11 @@ open class BauhausMockTest {
     }
 
     @Test fun current() = run(MockScheme.CURRENT)
-    @Test fun colours() = run(MockScheme.COLOURS)
-    @Test fun poster() = run(MockScheme.POSTER)
+    @Test fun blocks() = run(MockScheme.BLOCKS)
+    @Test fun ink() = run(MockScheme.INK)
+    @Test fun spaces() = run(MockScheme.SPACES)
+    @Test fun spines() = run(MockScheme.SPINES)
+    @Test fun type() = run(MockScheme.TYPE)
 }
 
 @Config(qualifiers = "+night")

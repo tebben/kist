@@ -928,10 +928,11 @@ private fun EntryList(
                 if (next != null && narrowedTo == null) {
                     item(key = "next") {
                         Row(
-                            Modifier.fillMaxWidth().background(c.blocks?.red ?: c.strip).clickable(onClickLabel = "Open calendar", onClick = onOpenCalendar).padding(horizontal = 16.dp, vertical = 13.dp),
+                            Modifier.fillMaxWidth().background(c.blocks?.red ?: c.strip).clickable(onClickLabel = "Open calendar", onClick = onOpenCalendar).padding(start = if (Mock.scheme == MockScheme.SPINES) 0.dp else 16.dp, end = 16.dp).padding(vertical = if (Mock.scheme == MockScheme.SPINES) 0.dp else 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            if (Mock.scheme == MockScheme.SPINES) { Box(Modifier.background(c.accent).padding(horizontal = 13.dp, vertical = 13.dp)) { Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = c.onAccent) } } else
                             Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = if (c.blocks != null) c.onAccent else if (Mock.scheme == MockScheme.COLOURS) BauhausDark.accentInk else c.accent)
                             Text(next.title, style = Ix.title.copy(fontSize = 15.5.sp), color = (if (c.blocks != null) c.onAccent else c.onStrip), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(next.whenLabel, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = (if (c.blocks != null) c.onAccent else c.onStrip).copy(alpha = 0.8f), maxLines = 1)
@@ -943,11 +944,23 @@ private fun EntryList(
                         val monthOf = if (key.startsWith("ym-")) IxDates.parse(sectionRecords.first().raw.capturedDate) else null
                         if (monthOf != null) {
                             val strip = remember(sectionRecords) { dayCounts(sectionRecords) }
+                            when (Mock.scheme) {
+                                MockScheme.SPACES -> { MonthShares(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords); return@item }
+                                MockScheme.SPINES -> { MonthSpine(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, strip, monthOf); return@item }
+                                MockScheme.TYPE -> { MonthType(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, strip); return@item }
+                                else -> {}
+                            }
                             if (c.blocks != null) MonthPoster(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, strip, monthOf)
                             else MonthHeading(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, strip)
                             } else {
                             val (heading, trailing) = headingOf(key, title, sectionRecords.first())
-                            if (c.blocks != null && key == "today") OnBlock(c.blocks.ochre) { DayHeading(heading, trailing, rule = false) } else DayHeading(heading, trailing)
+                            when (Mock.scheme) {
+                                MockScheme.SPACES -> { DayHeading(heading, trailing, rule = false); SpaceShareBar(sectionRecords, tall = false); return@item }
+                                MockScheme.SPINES -> { DaySpine(heading, trailing, if (trailing != null) IxDates.parse(sectionRecords.first().raw.capturedDate) else null, key == "today"); return@item }
+                                MockScheme.TYPE -> { DayType(heading, trailing); return@item }
+                                else -> {}
+                            }
+                            if (c.blocks != null && key == "today") OnBlock(if (Mock.scheme == MockScheme.POSTER) c.blocks.ochre else c.blocks.blue) { DayHeading(heading, trailing, rule = false) } else DayHeading(heading, trailing)
                         }
                     }
                     sectionRecords.forEachIndexed { index, record ->
