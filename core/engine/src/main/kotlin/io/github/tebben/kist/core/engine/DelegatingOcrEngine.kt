@@ -24,20 +24,25 @@ class DelegatingOcrEngine(
     override val isReady: Boolean
         get() = primary.isReady || fallback.isReady
 
-    override suspend fun recognizeText(imagePath: String): String {
-        val active = resolveActiveEngine()
-        return if (active === primary) {
+    override suspend fun recognizeText(imagePath: String): String = read(imagePath).text
+
+    /**
+     * Reads with the primary. When it was unloaded between resolving and running, it is loaded once more before the
+     * stub answers. A primary that is loaded but fails is an [OcrFailedException]: the stub's text is not a reading.
+     */
+    override suspend fun read(imagePath: String): OcrText {
+        repeat(MAX_ATTEMPTS) {
+            if (resolveActiveEngine() !== primary) return OcrText(fallback.recognizeText(imagePath), fallback.modelId)
             try {
                 onPrimaryUsed()
                 val text = useTracker.inUse(primary.modelId) { primary.recognizeText(imagePath) }
                 onPrimaryUsed()
-                text
-            } catch (_: IllegalStateException) {
-                fallback.recognizeText(imagePath)
+                return OcrText(text, primary.modelId)
+            } catch (e: IllegalStateException) {
+                if (primary.isReady) throw OcrFailedException(e.message ?: "OCR failed", e)
             }
-        } else {
-            fallback.recognizeText(imagePath)
         }
+        return OcrText(fallback.recognizeText(imagePath), fallback.modelId)
     }
 
     override suspend fun unload() {
@@ -51,5 +56,9 @@ class DelegatingOcrEngine(
             if (primary.isReady) return@withLock primary
             if (ensurePrimaryLoaded() && primary.isReady) primary else fallback
         }
+    }
+
+    private companion object {
+        const val MAX_ATTEMPTS = 2
     }
 }

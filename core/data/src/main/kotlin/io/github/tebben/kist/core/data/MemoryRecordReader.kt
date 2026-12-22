@@ -27,6 +27,8 @@ import org.json.JSONArray
 internal class MemoryRecordReader(private val dbHelper: KistDatabaseHelper) {
 
     fun byIds(ids: List<Long>): List<MemoryRecord> {
+        // Android 10 and 11 allow at most 999 arguments in one query.
+        if (ids.size > MAX_SQL_ARGS) return ids.chunked(MAX_SQL_ARGS).flatMap(::byIds)
         if (ids.isEmpty()) return emptyList()
         val placeholders = ids.joinToString(",") { "?" }
         val sql = "$BASE_RECORD_SELECT WHERE r.id IN ($placeholders)"
@@ -294,6 +296,7 @@ internal class MemoryRecordReader(private val dbHelper: KistDatabaseHelper) {
         /** `memory_user_events.status` values (ADR 0023). */
         const val USER_EVENT_NONE = "NONE"
         const val USER_EVENT_SET = "EVENT"
+        private const val MAX_SQL_ARGS = 900
 
         /** The day a memory shows: the user's pick (ADR 0022), otherwise the day it was saved. */
         private const val EFFECTIVE_DATE = "COALESCE(ud.captured_date, r.captured_date)"

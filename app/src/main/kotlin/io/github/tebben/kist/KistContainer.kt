@@ -231,7 +231,7 @@ class KistContainer(context: Context) {
         // Only EmbeddingGemma 2 vectors carry meaning across languages; the hash fallback would misjudge echoes.
         semanticEcho = SemanticEchoGuard(
             embed = { text ->
-                embeddingEngine.embedDocument(text).takeIf { embeddingGemma2Engine.isReady }
+                embeddingEngine.embedDocumentTagged(text).takeIf { it.modelId == embeddingGemma2Engine.modelId }?.values
             }
         )
     )
