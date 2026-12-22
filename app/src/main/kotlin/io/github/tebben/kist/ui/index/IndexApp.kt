@@ -900,6 +900,29 @@ private fun NarrowStrip(label: String, onClear: () -> Unit) {
     }
 }
 
+/** The next dated thing, one tap from Calendar. It stays when nothing is coming up, in grey, so the page keeps its shape. */
+@Composable
+private fun NextStrip(next: NextUp?, onOpenCalendar: () -> Unit) {
+    val c = LocalIndexColors.current
+    val soon = next?.soon == true
+    val ink = if (soon) c.onAccent else c.onStrip
+    val quiet = c.onStrip.copy(alpha = 0.6f)
+    Row(
+        Modifier.fillMaxWidth().background(if (soon) c.accent else c.strip).clickable(onClickLabel = "Open calendar", onClick = onOpenCalendar).padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        val labelColor = when {
+            next == null -> quiet
+            soon -> c.onAccent
+            else -> c.accent
+        }
+        Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = labelColor)
+        Text(next?.title ?: "Nothing planned", style = Ix.title.copy(fontSize = 15.5.sp), color = if (next == null) quiet else ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (next != null) Text(next.whenLabel, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = ink.copy(alpha = 0.8f), maxLines = 1)
+    }
+}
+
 /** The one list: entries under heavy day headings, newest first, with the next dated thing pinned on top. */
 @Composable
 private fun EntryList(
@@ -972,7 +995,7 @@ private fun EntryList(
             return title.lowercase(Locale.ENGLISH).replaceFirstChar { it.titlecase(Locale.ENGLISH) } to trailing
         }
         // Where each day's heading sits in the list, to know which day is under the top edge while scrolling.
-        val lead = 1 + if (next != null && narrowedTo == null) 1 else 0
+        val lead = if (narrowedTo == null) 2 else 1
         val headingIndexes = remember(sections, lead) {
             var index = lead
             sections.map { section -> index.also { index += 1 + section.third.size } }
@@ -988,18 +1011,8 @@ private fun EntryList(
         Box(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 20.dp)) {
                 item(key = "wordmark") { Wordmark(memoryCount) }
-                if (next != null && narrowedTo == null) {
-                    item(key = "next") {
-                        Row(
-                            Modifier.fillMaxWidth().background(if (next.soon) c.accent else c.strip).clickable(onClickLabel = "Open calendar", onClick = onOpenCalendar).padding(horizontal = 16.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = if (next.soon) c.onAccent else c.accent)
-                            Text(next.title, style = Ix.title.copy(fontSize = 15.5.sp), color = if (next.soon) c.onAccent else c.onStrip, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(next.whenLabel, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = (if (next.soon) c.onAccent else c.onStrip).copy(alpha = 0.8f), maxLines = 1)
-                        }
-                    }
+                if (narrowedTo == null) {
+                    item(key = "next") { NextStrip(next, onOpenCalendar) }
                 }
                 sections.forEach { (key, title, sectionRecords) ->
                     item(key = "day-$key") {

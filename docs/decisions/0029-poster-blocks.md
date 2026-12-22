@@ -15,7 +15,7 @@ A separate colour scheme was tried first and rejected: it changed the colours, n
 
 **Colour means a Space.** The band is grey, except when the page is about one Space. Spaces are solid tiles on Find, as wide as their share of the row. Solid areas use a toned version of the stored colour (`spaceTone`); the stored colour does not change, and the palette stays distinct after toning (tested).
 
-**Orange stays rare.** The Next strip is neutral and turns orange when the event is today or tomorrow. A strip that is always orange was rejected because it shouts about things weeks away; so were orange event tiles.
+**Orange stays rare.** The Next strip is neutral and turns orange when the event is today or tomorrow. A strip that is always orange was rejected because it shouts about things weeks away; so were orange event tiles. The strip stays when no event is ahead and says `Nothing planned` in grey, so Save keeps its shape as events come and go.
 
 **A memory opens with its heading.** The heading comes above the photo or file, so every memory starts the same way. A short note, a receipt's shop or Kist's description stands in it. Kist's summary and the text it read follow the photo or file they are about; when and where it was saved comes after. The Type and Space cells are gone, because the heading says both, and tapping them there opens the edit page.
 
