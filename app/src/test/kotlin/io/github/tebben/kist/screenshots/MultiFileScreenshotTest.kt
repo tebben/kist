@@ -2,11 +2,6 @@ package io.github.tebben.kist.screenshots
 
 import android.animation.ValueAnimator
 import android.content.ComponentName
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Shader
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -52,7 +47,6 @@ import io.github.tebben.kist.ui.index.IndexDark
 import io.github.tebben.kist.ui.index.IndexLight
 import io.github.tebben.kist.ui.index.LocalIndexColors
 import io.github.tebben.kist.ui.theme.KistTheme
-import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -83,21 +77,9 @@ open class MultiFileScreenshotTest {
         Robolectric.setupContentProvider(TestAttachmentProvider::class.java, TestAttachmentProvider.AUTHORITY)
     }
 
-    private val tones = listOf(0xFF3D6B8C, 0xFFD9A25F, 0xFF6E7F4E, 0xFF8C3D4F, 0xFF4A4F6B)
+    private fun photo(n: Int): Uri = TestPhotos.photo(app, n)
 
-    private fun photo(n: Int): Uri {
-        val file = File(app.cacheDir, "IMG_$n.png")
-        val bmp = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
-        val from = tones[(n - 1) % tones.size].toInt()
-        Canvas(bmp).drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 640f, 480f, from, 0xFFE8E2D4.toInt(), Shader.TileMode.CLAMP) })
-        file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        bmp.recycle()
-        return uri(file.name)
-    }
-
-    private fun uri(name: String) = Uri.parse("content://${TestAttachmentProvider.AUTHORITY}/$name")
-
-    private fun pdf(name: String): Uri = File(app.cacheDir, name).writeText("%PDF-1.4").let { uri(name) }
+    private fun pdf(name: String): Uri = TestPhotos.pdf(app, name)
 
     private fun seed(uris: List<Uri>): MemoryRecord = runBlocking {
         val repo = app.container.repository
@@ -129,6 +111,26 @@ open class MultiFileScreenshotTest {
             settle()
             block(record)
         }
+    }
+
+    @Test
+    fun splittingFromTheMenu() = opened((1..3).map(::photo)) { record ->
+        openPage()
+        composeRule.onNodeWithContentDescription("More").performClick()
+        settle()
+        composeRule.onNodeWithText("Split into separate memories").performClick()
+        settle()
+        shot("10_split", dialog = true)
+        composeRule.onNodeWithText("Split").performClick()
+        settle()
+        assertEquals(listOf("IMG_1"), namesOf(record.raw.id))
+        // The page stays on the first photo, which kept the words.
+        composeRule.onAllNodesWithText("Weekend in Gent").onLast().assertExists()
+        composeRule.onNodeWithText("3 PHOTOS").assertDoesNotExist()
+        composeRule.onNodeWithText("1/3").assertDoesNotExist()
+        val all = runBlocking { app.container.repository.listAllMemories() }
+        assertEquals(listOf("IMG_1.png", "IMG_2.png", "IMG_3.png"), all.flatMap { it.files }.mapNotNull { it.name }.sorted())
+        assertEquals(5, all.size)
     }
 
     private fun openPage() {

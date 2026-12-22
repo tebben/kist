@@ -35,6 +35,13 @@ the memory instead of to the file.
    not. Duplicates between memories compare every file.
 9. **Backup, export, share and delete handle every file.** In the Markdown export the files are numbered (`_1`, `_2`)
    and all shown in the note.
+10. **Sharing 2 to 20 files saves one memory at once.** The share sheet then offers **One memory** and **N separate**, and
+    carries the choice out right away; it can be changed until the sheet closes. More than 20 files are saved
+    separately. Text shared along with the files goes with each separate memory.
+11. **A memory can be split afterwards.** The first file stays with the memory, its words, corrections and links. Every
+    other file becomes a new memory in the same Space, with its own EXIF time and coordinates; without them it gets
+    the day of the memory and no place. Readings and image vectors move along, so nothing is read or embedded twice.
+    Putting memories together exists only as the undo in the share sheet, and never when it would lose words.
 
 ## Consequences
 
@@ -46,4 +53,4 @@ the memory instead of to the file.
   whose last file is removed becomes a note, provided it has words. `raw_memories` keeps what was captured. A type the
   user picked is kept, except that only a picture can count as a photo or screenshot, and only a note as a plain note.
 - Removing a file deletes its vault copy, its reading and its vectors at once.
-- Sharing several files in from other apps follows in its own change.
+- Splitting from the memory page cannot be undone. The page asks first and says what stays where.
