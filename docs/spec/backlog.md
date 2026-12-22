@@ -71,8 +71,7 @@ Builds directly on `ReceiptFactExtractor` and `SpendingAnalyzer`:
 ## 3. Capture, Living Memories & Triage
 
 ### 8. Multi-Attachment Memories (`L`)
-Storage, reading, adding and showing are done (ADR 0030): several picks and camera shots in one draft, a swipe page, and add / remove / reorder in Edit. Still to build:
-- **Sharing in:** **One memory** (default) or **N separate** on `ACTION_SEND_MULTIPLE`, and splitting a memory afterwards.
+Storage, reading, adding and showing are done (ADR 0030): several picks and camera shots in one draft, a swipe page, add / remove / reorder in Edit, **One memory** or **N separate** in the share sheet, and splitting a memory afterwards. Still to build:
 - **Search and Ask per photo:** say which photo matched and give Ask the best photo and its description. Run `just eval` before and after.
 
 ### 9. Interactive Living Memories: Tappable Checklists, Share-Out & Manual Location Pin (`M`)

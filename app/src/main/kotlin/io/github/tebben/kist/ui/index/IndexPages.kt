@@ -169,6 +169,7 @@ internal fun MemoryPage(
     onShowOnMap: () -> Unit,
     onReindex: () -> Unit,
     onDelete: () -> Unit,
+    onSplit: () -> Unit,
     reindexing: Boolean,
     mapBase: MapBase?,
     knownPlaces: List<KnownPlace>,
@@ -191,6 +192,7 @@ internal fun MemoryPage(
     var linking by remember(record.raw.id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmSplit by remember { mutableStateOf(false) }
     var showText by remember(record.raw.id) { mutableStateOf(false) }
     val present = remember(record.files) { record.files.mapNotNull { file -> resolveMediaFile(file.relPath)?.let { file to it } } }
     val (photos, documents) = remember(present) { present.partition { it.first.isImage } }
@@ -403,6 +405,7 @@ internal fun MemoryPage(
             if (event != null) add("Add to calendar")
             if (record.location != null) add("Show on map")
             add(if (reindexing) "Reading again…" else "Read again")
+            if (record.files.size > 1) add(SPLIT)
             add("Delete")
         }
         ChoiceDialog(record.raw.code, options, selected = -1, onDismiss = { menu = false }) { index ->
@@ -412,7 +415,19 @@ internal fun MemoryPage(
                 "Add to calendar" -> event?.let { onAddToCalendar(it.start) }
                 "Show on map" -> onShowOnMap()
                 "Read again" -> onReindex()
+                SPLIT -> confirmSplit = true
                 "Delete" -> confirmDelete = true
+            }
+        }
+    }
+    if (confirmSplit) {
+        val count = record.files.size
+        IxDialog(onDismiss = { confirmSplit = false }) {
+            Text("Split into $count memories?", style = Ix.heavy(26f, -0.03f), color = c.ink)
+            Text("Each photo or file becomes its own memory, with its own time and place. Your words and links stay with the first one.", style = Ix.body, color = c.ink2, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IxKey("Keep together", { confirmSplit = false }, Modifier.weight(1f))
+                IxKey("Split", { confirmSplit = false; onSplit() }, Modifier.weight(1f), style = IxKeyStyle.FILLED)
             }
         }
     }
@@ -427,6 +442,8 @@ internal fun MemoryPage(
         }
     }
 }
+
+private const val SPLIT = "Split into separate memories"
 
 /** The longest note without a title that is set in the heading; a longer one is reading text under it. */
 private const val HEADING_WORDS_MAX = 160

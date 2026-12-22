@@ -690,6 +690,7 @@ private fun IndexAppContent(
                         },
                         onReindex = { inspector.reindex(record.raw.id) },
                         onDelete = { inspector.delete(record) },
+                        onSplit = { inspector.split(record) },
                         reindexing = record.raw.id in inspector.aiInFlight || record.raw.id in inProgress,
                         aiWaitsForCharger = heavyQueueState == HeavyQueueState.WAITING_FOR_CHARGING_IDLE &&
                             record.raw.id !in inProgress &&
