@@ -230,7 +230,7 @@ internal fun MemoryPage(
             val head: @Composable () -> Unit = {
                 val c = LocalIndexColors.current
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(Modifier.size(10.dp).background(if (c.blocks != null || Mock.scheme == MockScheme.SPACES) c.ink else Color(record.space.colorHex)))
+                if (!Mock.mix) Box(Modifier.size(10.dp).background(if (c.blocks != null || Mock.scheme == MockScheme.SPACES) c.ink else Color(record.space.colorHex)))
                 IxLabel(if (Mock.spines) typeWord(record) else "${record.space.name} · ${typeWord(record)}", color = c.ink, modifier = Modifier.weight(1f))
                 IxLabel(if (isImage && !Mock.spines) "${record.raw.code} · tap photo to enlarge" else record.raw.code)
             }
@@ -273,7 +273,7 @@ internal fun MemoryPage(
             val blocks = c.blocks
             if (Mock.spines) {
                 Spine(c.tones.space(record.space.colorHex), { SpineWord(record.space.name, it, 34f) }, Modifier.padding(top = if (mediaFile != null && !isImage) 14.dp else 0.dp)) {
-                    CompositionLocalProvider(LocalIndexColors provides c.copy(hair = Color.Transparent)) { head() }
+                    if (Mock.mix) head() else CompositionLocalProvider(LocalIndexColors provides c.copy(hair = Color.Transparent)) { head() }
                     Box(Modifier.height(14.dp))
                 }
             } else if (blocks != null || Mock.scheme == MockScheme.SPACES) OnBlock(if (Mock.scheme == MockScheme.INK) blocks!!.blue else c.tones.space(record.space.colorHex), Modifier.padding(top = if (mediaFile != null && !isImage) 14.dp else 0.dp), hairlines = false) { head(); Box(Modifier.height(if (headline != null) 18.dp else 6.dp)) } else head()

@@ -77,17 +77,18 @@ internal fun MonthShares(month: String, year: String, records: List<MemoryRecord
 /** The Spaces as one mosaic: every row is divided by how much each Space holds. */
 @Composable
 internal fun SpaceMosaic(spaces: List<Space>, counts: IndexCounts?, onBrowse: (Long) -> Unit) {
+    val gap = if (Mock.scheme == MockScheme.MIX_A) 4.dp else 0.dp
     val t = LocalIndexColors.current.tones
     fun n(s: Space) = counts?.bySpace?.get(s.id) ?: 0
-    Column(Modifier.padding(top = 0.dp)) {
+    Column(Modifier.padding(horizontal = gap * 4).padding(top = gap), verticalArrangement = Arrangement.spacedBy(gap)) {
         spaces.sortedByDescending { n(it) }.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 val total = pair.sumOf { n(it) }.coerceAtLeast(1)
                 pair.forEach { space ->
                     val fill = t.space(space.colorHex)
                     Box(
                         Modifier.weight(if (pair.size == 1) 1f else (n(space).toFloat() / total).coerceIn(0.36f, 0.64f)).height(66.dp)
-                            .background(fill).clickable { onBrowse(space.id) }.padding(start = 16.dp, end = 14.dp, top = 8.dp, bottom = 7.dp)
+                            .background(fill).clickable { onBrowse(space.id) }.padding(start = 16.dp - gap, end = 14.dp - gap, top = 8.dp, bottom = 7.dp)
                     ) {
                         Text(space.name, style = Ix.heavy(20f, -0.03f), color = t.on(fill), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomStart))
                         Text(groupedCount(n(space)), style = Ix.heavy(30f, -0.04f), color = t.on(fill), modifier = Modifier.align(Alignment.TopEnd))
@@ -104,7 +105,7 @@ internal fun Spine(fill: Color, band: @Composable (Color) -> Unit, modifier: Mod
     val c = LocalIndexColors.current
     Layout(
         content = {
-            Column { content() }
+            if (Mock.mix) OnBlock(c.paper, hairlines = false) { content() } else Column { content() }
             Box(Modifier.background(fill), contentAlignment = Alignment.Center) { band(c.tones.on(fill)) }
         },
         modifier = modifier.fillMaxWidth()

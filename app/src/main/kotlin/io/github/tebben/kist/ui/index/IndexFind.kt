@@ -78,8 +78,8 @@ internal fun CountHeadline(count: String, line: String, sub: String, modifier: M
     if (Mock.spines) {
         Spine(c.tones.blue, { SpineWord("Find", it, 34f) }, Modifier.padding(bottom = 8.dp)) {
             Column(Modifier.padding(start = 12.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
-                Text(count, style = Ix.heavy(72f, -0.05f).copy(lineHeight = 70.sp), color = c.ink, maxLines = 1)
-                Text(line, style = Ix.title, color = c.ink, maxLines = 2)
+                Text(count, style = Ix.heavy(72f, -0.05f).copy(lineHeight = 70.sp), color = LocalIndexColors.current.ink, maxLines = 1)
+                Text(line, style = Ix.title, color = LocalIndexColors.current.ink, maxLines = 2)
                 IxLabel(sub, modifier = Modifier.padding(top = 2.dp))
             }
         }
@@ -442,7 +442,7 @@ private fun QuestionHeading(question: String, working: Boolean = false) {
     }
     if (Mock.spines) {
         Spine(c.tones.blue, { SpineWord("Ask", it, 34f) }) {
-            Text(question, style = Ix.heavy(30f, -0.035f).copy(lineHeight = 33.sp), color = c.ink, modifier = Modifier.padding(start = 12.dp, end = 16.dp, top = 14.dp, bottom = 14.dp))
+            Text(question, style = Ix.heavy(30f, -0.035f).copy(lineHeight = 33.sp), color = LocalIndexColors.current.ink, modifier = Modifier.padding(start = 12.dp, end = 16.dp, top = 14.dp, bottom = 14.dp))
         }
         if (working) IxSteadyWorkingRule()
         return

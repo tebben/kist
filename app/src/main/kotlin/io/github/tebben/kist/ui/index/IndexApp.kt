@@ -927,20 +927,16 @@ private fun EntryList(
                 item(key = "wordmark") { Wordmark(memoryCount) }
                 if (next != null && narrowedTo == null) {
                     item(key = "next") {
-                        if (Mock.scheme == MockScheme.MIX_B) return@item
-                        if (Mock.mix) {
-                            NextLine(next.title, next.whenLabel, onOpenCalendar, band = Mock.scheme == MockScheme.MIX_A)
-                            return@item
-                        }
+                        val solid = Mock.scheme == MockScheme.MIX_A
                         Row(
-                            Modifier.fillMaxWidth().background(c.blocks?.red ?: c.strip).clickable(onClickLabel = "Open calendar", onClick = onOpenCalendar).padding(start = if (Mock.scheme == MockScheme.SPINES) 0.dp else 16.dp, end = 16.dp).padding(vertical = if (Mock.scheme == MockScheme.SPINES) 0.dp else 13.dp),
+                            Modifier.fillMaxWidth().background(if (solid) c.accent else c.blocks?.red ?: c.strip).clickable(onClickLabel = "Open calendar", onClick = onOpenCalendar).padding(start = if (Mock.scheme == MockScheme.SPINES) 0.dp else 16.dp, end = 16.dp).padding(vertical = if (Mock.scheme == MockScheme.SPINES) 0.dp else 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             if (Mock.scheme == MockScheme.SPINES) { Box(Modifier.background(c.accent).padding(horizontal = 13.dp, vertical = 13.dp)) { Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = c.onAccent) } } else
-                            Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = if (c.blocks != null) c.onAccent else if (Mock.scheme == MockScheme.COLOURS) BauhausDark.accentInk else c.accent)
-                            Text(next.title, style = Ix.title.copy(fontSize = 15.5.sp), color = (if (c.blocks != null) c.onAccent else c.onStrip), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(next.whenLabel, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = (if (c.blocks != null) c.onAccent else c.onStrip).copy(alpha = 0.8f), maxLines = 1)
+                            Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = if (solid || c.blocks != null) c.onAccent else if (Mock.scheme == MockScheme.COLOURS) BauhausDark.accentInk else c.accent)
+                            Text(next.title, style = Ix.title.copy(fontSize = 15.5.sp), color = (if (solid || c.blocks != null) c.onAccent else c.onStrip), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(next.whenLabel, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = (if (solid || c.blocks != null) c.onAccent else c.onStrip).copy(alpha = 0.8f), maxLines = 1)
                         }
                     }
                 }
@@ -963,14 +959,6 @@ private fun EntryList(
                                 MockScheme.SPACES -> { DayHeading(heading, trailing, rule = false); SpaceShareBar(sectionRecords, tall = false); return@item }
                                 MockScheme.SPINES -> { DaySpine(heading, trailing, if (trailing != null) IxDates.parse(sectionRecords.first().raw.capturedDate) else null, key == "today"); return@item }
                                 MockScheme.TYPE -> { DayType(heading, trailing); return@item }
-                                MockScheme.MIX_B -> if (key == "today") {
-                                    OnBlock(c.paper) {
-                                        DayHeading(heading, trailing, rule = false)
-                                        if (next != null) NextOnBlock(next.title, next.whenLabel, c.accent, c.onAccent, onOpenCalendar)
-                                    }
-                                    return@item
-                                }
-                                MockScheme.MIX_C -> { DaySpine(heading, trailing, if (trailing != null) IxDates.parse(sectionRecords.first().raw.capturedDate) else null, key == "today"); return@item }
                                 else -> {}
                             }
                             if (c.blocks != null && key == "today") OnBlock(if (Mock.scheme == MockScheme.POSTER) c.blocks.ochre else c.blocks.blue) { DayHeading(heading, trailing, rule = false) } else DayHeading(heading, trailing)
