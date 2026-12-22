@@ -101,11 +101,15 @@ internal fun OnBlock(fill: Color, modifier: Modifier = Modifier, content: @Compo
 internal val BAND_WIDTH = 60.dp
 
 /** A block is never lower than this, so a short word fits up its band at full size. */
-private val BLOCK_MIN_HEIGHT = 92.dp
+private val BLOCK_MIN_HEIGHT = 100.dp
+
+/** The block shows above its band, so the band does not look cut off by the status bar and the clock has room. */
+private val BAND_DROP = 12.dp
 
 /**
- * A heading block with [word] turned up a band of [fill] on its left. The band is as tall as [content]; a word too
- * long for it is set smaller, and cut short only when it would become too small to read.
+ * A heading block with [word] turned up a band of [fill] on its left. The band starts just below the top of the
+ * block and ends with it; a word too long for it is set smaller, and cut short only when it would become too small
+ * to read.
  */
 @Composable
 internal fun BandHeading(word: String, fill: Color, modifier: Modifier = Modifier, onBandClick: (() -> Unit)? = null, bandClickLabel: String? = null, content: @Composable () -> Unit) {
@@ -123,9 +127,10 @@ internal fun BandHeading(word: String, fill: Color, modifier: Modifier = Modifie
         val width = BAND_WIDTH.roundToPx()
         val text = body.measure(Constraints.fixedWidth(constraints.maxWidth - width))
         val height = maxOf(text.height, BLOCK_MIN_HEIGHT.roundToPx())
-        val side = band.measure(Constraints.fixed(width, height))
+        val drop = BAND_DROP.roundToPx()
+        val side = band.measure(Constraints.fixed(width, height - drop))
         layout(constraints.maxWidth, height) {
-            side.place(0, 0)
+            side.place(0, drop)
             text.place(width, (height - text.height) / 2)
         }
     }
