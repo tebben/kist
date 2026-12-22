@@ -8,6 +8,7 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.tebben.kist.KistApplication
+import io.github.tebben.kist.core.data.FileSlot
 import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.engine.EmbeddingEngine
@@ -18,8 +19,11 @@ import io.github.tebben.kist.core.engine.OcrEngine
 import io.github.tebben.kist.core.engine.OcrFailedException
 import io.github.tebben.kist.core.model.EnrichmentStage
 import io.github.tebben.kist.core.model.EnrichmentStatus
+import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryFile
+import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.core.model.VectorKind
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
 import io.github.tebben.kist.screenshots.TestAttachmentProvider
@@ -276,6 +280,85 @@ class MultiFileMemoryTest {
         assertEquals(listOf(single), repo.findDuplicates(group).map { it.record.raw.id })
         assertEquals(listOf(group), repo.findDuplicates(single).map { it.record.raw.id })
         assertTrue(repo.findDuplicates(other).isEmpty())
+    }
+
+    /** Without the worker, which would read the new files with the app's own engines at the same time. */
+    private suspend fun editFiles(id: Long, slots: List<FileSlot>) = repo.editMemoryFiles(id, slots, scheduleAsyncEnrichment = false)
+
+    private fun kept(record: MemoryRecord, vararg indexes: Int): List<FileSlot> = indexes.map { FileSlot.Kept(record.files[it].id) }
+
+    @Test
+    fun `only new files are read after an edit, and a removed one leaves no trace`() = runBlocking {
+        val before = mediaFiles()
+        ocr.texts += listOf("EERSTE", "GEHEIM", "DERDE")
+        val id = capture(List(3) { photo("e$it.png") }, text = "Verbouwing").raw.id
+        repo.enrichMemory(id)
+        repo.enrichMemoryWithLlm(id)
+        val old = stored(id)
+        assertEquals(3, llm.described.size)
+
+        ocr.texts += "VIERDE"
+        val result = editFiles(id, kept(old, 2, 0) + FileSlot.Added(photo("e3.png")) + FileSlot.Added(uri("missing.png")))
+        assertEquals(1, result.missedFiles)
+        // Its words are gone before anything is read again.
+        assertEquals("DERDE\n\nEERSTE", result.record!!.derived.ocrText)
+        repo.reindexEdited(id)
+        repo.enrichMemoryWithLlm(id)
+        val record = stored(id)
+        assertEquals(listOf("e2.png", "e0.png", "e3.png"), record.files.map { it.name })
+        assertEquals("DERDE\n\nEERSTE\n\nVIERDE", record.derived.ocrText)
+        assertEquals(4, ocr.reads)
+        assertEquals(4, llm.described.size)
+        assertEquals(3, record.photoCaptions.size)
+        assertTrue(repo.searchFtsIds("geheim", null, 5).isEmpty())
+        assertTrue(repo.searchFtsIds("e1.png", null, 5).none { it != id })
+        assertEquals(3, (mediaFiles() - before).size)
+        app.container.dbHelper.readableDatabase.let { db ->
+            assertEquals(listOf("3"), rows(db, "SELECT COUNT(*) FROM memory_vectors WHERE kind = 'IMAGE'"))
+            assertEquals(emptyList<String>(), rows(db, "SELECT 1 FROM memory_vectors WHERE file_id = ${old.files[1].id}"))
+            // What was captured stays as it was captured.
+            assertEquals(listOf(old.files[0].relPath), rows(db, "SELECT media_rel_path FROM raw_memories WHERE id = $id"))
+        }
+        assertEquals(0, repo.getVaultStats().staleVectorCount)
+    }
+
+    @Test
+    fun `a note with photos counts as photos, and as a note again without them`() = runBlocking {
+        val id = capture(emptyList(), text = "Nieuwe fiets").raw.id
+        repo.enrichMemory(id)
+        repo.setUserMediaType(id, null, keepAsNote = true)
+        editFiles(id, listOf(FileSlot.Added(photo("n1.png", latLong = 52.11 to 4.28)), FileSlot.Added(photo("n2.png"))))
+        repo.reindexEdited(id)
+        val withPhotos = stored(id)
+        assertEquals(MemoryKind.IMAGE, withPhotos.raw.kind)
+        assertEquals("Nieuwe fiets", withPhotos.raw.text)
+        assertEquals(52.11, withPhotos.location!!.latitude, 1e-4)
+        suspend fun idsOf(filter: VaultFilter) = repo.listMemories(filter = filter).map { it.raw.id }
+        val shown = listOf(VaultFilter.PHOTOS, VaultFilter.SCREENSHOTS, VaultFilter.DOCUMENTS).flatMap { idsOf(it) }
+        assertEquals(listOf(id), shown)
+        assertTrue(idsOf(VaultFilter.NOTES).isEmpty())
+
+        editFiles(id, emptyList())
+        repo.reindexEdited(id)
+        val bare = stored(id)
+        assertEquals(MemoryKind.FACT, bare.raw.kind)
+        assertNull(bare.raw.mediaRelPath)
+        assertNull(bare.derived.ocrText)
+        assertEquals(listOf(id), idsOf(VaultFilter.NOTES))
+    }
+
+    @Test
+    fun `a photo that loses its last file needs words, and becomes a note`() = runBlocking {
+        val silent = capture(listOf(photo("w1.png"))).raw.id
+        assertNull(editFiles(silent, emptyList()).record)
+        assertEquals(1, stored(silent).files.size)
+
+        val worded = capture(listOf(photo("w2.png")), text = "Kast van oma").raw.id
+        repo.enrichMemory(worded)
+        repo.setUserMediaType(worded, MediaType.PHOTO)
+        assertEquals(MemoryKind.FACT, editFiles(worded, emptyList()).record?.raw?.kind)
+        assertEquals(listOf(worded), repo.listMemories(filter = VaultFilter.NOTES).map { it.raw.id })
+        assertTrue(repo.listEventCandidates(null).any { it.raw.id == worded })
     }
 
     @Test

@@ -1,10 +1,7 @@
 package io.github.tebben.kist.ui.index
 
 import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -27,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,12 +32,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -57,8 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.ui.components.registerComposerTouchZone
 import io.github.tebben.kist.ui.components.rememberKistHaptics
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** What the writing line does: write something down, or search and ask. */
@@ -97,8 +87,8 @@ internal fun IndexBar(
     status: String?,
     draftText: String,
     onDraftTextChange: (String) -> Unit,
-    draftMediaUri: Uri?,
-    onRemoveMedia: () -> Unit,
+    draftMedia: List<Uri>,
+    onRemoveMedia: (Uri) -> Unit,
     onCamera: () -> Unit,
     onPhotos: () -> Unit,
     onFile: () -> Unit,
@@ -113,7 +103,7 @@ internal fun IndexBar(
     val onFind = page == BarPage.FIND
     val writes = page == BarPage.SAVE || onFind
     val haptics = rememberKistHaptics()
-    val canSave = page == BarPage.SAVE && (draftText.isNotBlank() || draftMediaUri != null)
+    val canSave = page == BarPage.SAVE && (draftText.isNotBlank() || draftMedia.isNotEmpty())
     Column(modifier.fillMaxWidth().background(c.bg).registerComposerTouchZone()) {
         if (status != null) IxWorkingRule(thick = c.ruleThick) else IxRule()
         if (writes) Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -151,13 +141,17 @@ internal fun IndexBar(
                         }
                     }
                 } else {
-                    if (draftMediaUri != null) DraftAttachment(draftMediaUri, onRemoveMedia)
+                    if (draftMedia.isNotEmpty()) DraftAttachments(draftMedia, onRemoveMedia)
                     // The writing line keeps its place in this row whatever is beside it, so it never drops its focus.
                     Row(Modifier.padding(end = if (canSave) 16.dp else 0.dp)) {
                         BarField(
                             value = draftText,
                             onValueChange = onDraftTextChange,
-                            placeholder = if (draftMediaUri != null) "Add a note to it…" else "Write a note…",
+                            placeholder = when (draftMedia.size) {
+                                0 -> "Write a note…"
+                                1 -> "Add a note to it…"
+                                else -> "Add a note to them…"
+                            },
                             focusRequester = focusRequester,
                             onFocusChange = onFocusChange,
                             singleLine = false,
@@ -362,43 +356,4 @@ internal fun BarField(
             }
         }
     )
-}
-
-/** The picked photo or file above the note box, with its own remove key. */
-@Composable
-private fun DraftAttachment(uri: Uri, onRemove: () -> Unit) {
-    val c = LocalIndexColors.current
-    val context = LocalContext.current
-    val thumb by produceState<ImageBitmap?>(initialValue = null, key1 = uri) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { context.contentResolver.loadThumbnail(uri, android.util.Size(192, 192), null).asImageBitmap() }.getOrNull()
-        }
-    }
-    val name by produceState<String?>(initialValue = null, key1 = uri) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) cursor.getString(0) else null
-                }
-            }.getOrNull()
-        }
-    }
-    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(56.dp).background(c.sunk).border(1.5.dp, c.line)) {
-            val bitmap = thumb
-            if (bitmap != null) {
-                Image(bitmap = bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { IxIcon(IxGlyph.FILE, c.ink, 24.dp) }
-            }
-            Box(
-                Modifier.align(Alignment.TopEnd).size(24.dp).background(c.ink).clickable(role = Role.Button, onClickLabel = "Remove attachment", onClick = onRemove),
-                contentAlignment = Alignment.Center
-            ) { IxIcon(IxGlyph.CLOSE, c.bg, 14.dp) }
-        }
-        Column(Modifier.weight(1f)) {
-            IxLabel("Attached")
-            Text(name ?: "Photo", style = Ix.body, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
 }

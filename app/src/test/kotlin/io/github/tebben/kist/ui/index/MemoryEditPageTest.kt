@@ -53,7 +53,7 @@ class MemoryEditPageTest {
             scenario.onActivity { activity ->
                 back = activity.onBackPressedDispatcher::onBackPressed
                 activity.setContent {
-                    KistTheme { MemoryEditPage(shown!!, emptyList(), MemoryEdits({ saved += it }, emptyList()), onClose = { closed = true }) }
+                    KistTheme { MemoryEditPage(shown!!, emptyList(), MemoryEdits({ saved += it }, emptyList()), resolveMediaFile = { null }, onClose = { closed = true }) }
                 }
             }
             block()

@@ -141,6 +141,7 @@ class KistRepository(
     private val recordReader = MemoryRecordReader(dbHelper, fileStore)
     private val fileReader = MemoryFileReader(mediaManager, mediaTextReader, fileStore)
     private val importer = AttachmentImporter(mediaManager)
+    private val fileEditor = MemoryFileEditor(dbHelper, fileStore, placeStore, importer)
     private val vectors = VectorStore(dbHelper, embeddingEngine) { _changes.value }
     private val failures = EnrichmentFailureStore(dbHelper)
     private val links = MemoryLinkStore(dbHelper)
@@ -729,7 +730,7 @@ class KistRepository(
             SELECT f.memory_id, f.id, f.media_name, f.media_rel_path FROM memory_files f
             JOIN raw_memories r ON r.id = f.memory_id
             LEFT JOIN memory_locations l ON l.memory_id = r.id
-            WHERE r.kind = ?1 AND f.kind = ?1 AND l.memory_id IS NULL AND f.media_name IS NOT NULL AND f.media_name != ''
+            WHERE f.kind = ?1 AND l.memory_id IS NULL AND f.media_name IS NOT NULL AND f.media_name != ''
             ORDER BY f.memory_id DESC, f.position
             """.trimIndent(),
             arrayOf(MemoryKind.IMAGE.name)
@@ -1038,7 +1039,37 @@ class KistRepository(
     }
 
     /**
-     * Rebuilds [memoryId]'s derived rows after the user changed its text or type. OCR depends only on the image, so
+     * Gives [memoryId] the photos and files of [slots], in that order: new ones are added, ones not named are removed
+     * for good. A memory needs words or a file, so taking the last file off one without words does nothing. Follow up
+     * with [reindexEdited], which reads only the new files.
+     */
+    suspend fun editMemoryFiles(
+        memoryId: Long,
+        slots: List<FileSlot>,
+        scheduleAsyncEnrichment: Boolean = true
+    ): FilesEditResult = withContext(ioDispatcher) {
+        // Copying takes as long as the files are large, so it stays out of the lock.
+        val prepared = fileEditor.prepare(slots)
+        val stored = try {
+            writeLock.withLock {
+                val current = getRecordsByIds(listOf(memoryId)).firstOrNull()
+                (current != null && fileEditor.apply(current, prepared)).also { if (it) notifyChanged() }
+            }
+        } catch (e: Exception) {
+            fileEditor.discard(prepared)
+            throw e
+        }
+        if (!stored) {
+            fileEditor.discard(prepared)
+            return@withContext FilesEditResult(null, prepared.missed)
+        }
+        // Should the app be closed before it is read again, the worker does it.
+        if (scheduleAsyncEnrichment) EnrichmentWorker.enqueue(context)
+        FilesEditResult(getRecordsByIds(listOf(memoryId)).firstOrNull(), prepared.missed)
+    }
+
+    /**
+     * Rebuilds [memoryId]'s derived rows after the user changed its text, type or files. OCR depends only on the image, so
      * the stored OCR is reused unless the first pass never ran. Waits for a running pass. Returns the record as now
      * stored.
      */
@@ -1636,7 +1667,7 @@ class KistRepository(
             """
             SELECT COUNT(*) FROM raw_memories r
             JOIN derived_enrichments d ON d.memory_id = r.id
-            WHERE r.kind IN ('IMAGE', 'PHOTO', 'RECEIPT') AND EXISTS (SELECT 1 FROM memory_files f WHERE f.memory_id = r.id)
+            WHERE EXISTS (SELECT 1 FROM memory_files f WHERE f.memory_id = r.id AND f.kind = 'IMAGE')
               AND d.model_id NOT LIKE ?
             """.trimIndent(),
             arrayOf("%${ModelCatalog.PADDLE_OCR_ID}%")
@@ -1645,7 +1676,7 @@ class KistRepository(
             """
             SELECT COUNT(*) FROM raw_memories r
             JOIN derived_enrichments d ON d.memory_id = r.id
-            WHERE r.kind != 'FACT' AND EXISTS (SELECT 1 FROM memory_files f WHERE f.memory_id = r.id)
+            WHERE EXISTS (SELECT 1 FROM memory_files f WHERE f.memory_id = r.id)
               AND d.media_type IS NULL AND d.status != 'PENDING'
             """.trimIndent(),
             null

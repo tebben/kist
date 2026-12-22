@@ -58,8 +58,7 @@ internal fun memoryWork(record: MemoryRecord, inProgress: Map<Long, EnrichmentSt
 /** The few words a row or the memory page shows beside the working rule. */
 internal fun workWords(work: MemoryWork, record: MemoryRecord): String = when (work) {
     MemoryWork.READING -> when {
-        record.raw.kind == MemoryKind.FILE -> "Reading the file"
-        record.raw.mediaRelPath != null -> "Reading the photo"
+        record.raw.mediaRelPath != null -> "Reading the ${mediaNoun(record)}"
         else -> "Indexing"
     }
     MemoryWork.SUMMARISING -> if (record.raw.mediaRelPath != null && record.raw.kind != MemoryKind.FILE) "Describing" else "Summarising"

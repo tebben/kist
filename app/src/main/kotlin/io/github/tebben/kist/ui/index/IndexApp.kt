@@ -7,7 +7,6 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
@@ -41,6 +40,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -57,7 +57,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -69,20 +68,20 @@ import io.github.tebben.kist.core.engine.HeavyQueueState
 import io.github.tebben.kist.core.model.EnrichmentStage
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.KistClock
-import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.MemoryFile
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.ModelStatus
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.StreamPaging
 import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.location.DeviceLocator
-import io.github.tebben.kist.location.PickPhotoWithLocation
 import io.github.tebben.kist.ui.CalendarHandoff
 import io.github.tebben.kist.UI_PREFS
 import io.github.tebben.kist.ui.VaultFileOpener
 import io.github.tebben.kist.ui.components.ComposerTouchZone
 import io.github.tebben.kist.ui.components.FullScreenMediaViewer
 import io.github.tebben.kist.ui.components.ViewerCaption
+import io.github.tebben.kist.ui.components.ViewerPhoto
 import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.ui.components.LocalComposerTouchZone
 import io.github.tebben.kist.ui.components.dismissFocusOnTapOutside
@@ -111,10 +110,6 @@ import java.util.Locale
 private const val CHANGE_REFRESH_GAP_MS = 300L
 private const val KEY_RECENT_SEARCHES = "index_recent_searches"
 private const val MAX_RECENT = 5
-private const val CAMERA_FILE_PREFIX = "capture_"
-
-/** `true` for the temp file handed to the camera app, i.e. a photo taken just now. */
-private fun isInAppCameraUri(uri: Uri): Boolean = uri.lastPathSegment?.startsWith(CAMERA_FILE_PREFIX) == true
 
 private enum class IxPage { LIST, CALENDAR, MAP }
 
@@ -159,11 +154,12 @@ private fun IndexAppContent(
     var page by rememberSaveable { mutableStateOf(IxPage.LIST) }
     var mode by rememberSaveable { mutableStateOf(BarMode.SAVE) }
     var draftText by rememberSaveable { mutableStateOf("") }
-    var draftMediaUri by rememberSaveable { mutableStateOf<Uri?>(null) }
-    var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var draftMedia by rememberSaveable(stateSaver = UriListSaver) { mutableStateOf(emptyList<Uri>()) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showUnplaced by remember { mutableStateOf(false) }
     var viewerMemory by remember { mutableStateOf<MemoryRecord?>(null) }
+    // The photo open in the viewer, and the one the memory page shows after it closes.
+    var viewerPhoto by remember { mutableIntStateOf(0) }
     var spaceEditor by remember { mutableStateOf<SpaceEdit?>(null) }
     var locationAskMemoryId by remember { mutableStateOf<Long?>(null) }
     var locationPermissionMemoryId by remember { mutableStateOf<Long?>(null) }
@@ -202,11 +198,12 @@ private fun IndexAppContent(
         uiPrefs.edit().putString(KEY_RECENT_SEARCHES, recent.joinToString("\n")).apply()
     }
 
-    fun openMedia(record: MemoryRecord) {
-        if (record.raw.kind == MemoryKind.FILE) {
-            container.resolveMediaFile(record.raw.mediaRelPath)?.let { VaultFileOpener.open(context, it) }
-        } else {
+    fun openMedia(record: MemoryRecord, file: MemoryFile) {
+        if (file.isImage) {
+            viewerPhoto = photosOf(record, container::resolveMediaFile).indexOfFirst { it.first.id == file.id }.coerceAtLeast(0)
             viewerMemory = record
+        } else {
+            container.resolveMediaFile(file.relPath)?.let { VaultFileOpener.open(context, it) }
         }
     }
 
@@ -257,6 +254,7 @@ private fun IndexAppContent(
     }
     val inspected = inspector.inspected
     LaunchedEffect(inspected?.raw?.id) { inspector.loadLinks() }
+    LaunchedEffect(inspected?.raw?.id) { if (inspected != null) viewerPhoto = 0 }
     LaunchedEffect(inspected?.raw?.id) { inspector.loadSuggestions() }
     LaunchedEffect(inspected?.raw?.id, inspected?.derived?.status) { inspector.loadDuplicates() }
     LaunchedEffect(inspected?.raw?.id, inspected?.derived?.status, inspected?.raw?.capturedDate) { inspector.loadDateSuggestions() }
@@ -275,20 +273,11 @@ private fun IndexAppContent(
     }
 
     // ---- capture ----
-    val galleryPicker = rememberLauncherForActivityResult(PickPhotoWithLocation()) { uri -> if (uri != null) draftMediaUri = uri }
-    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
-        val uri = pendingCameraUri
-        if (captured && uri != null) draftMediaUri = uri
+    val picker = rememberAttachmentPicker { picked ->
+        val (kept, left) = withinLimit(draftMedia, picked)
+        draftMedia = kept
+        overLimitWords(left)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
     }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) draftMediaUri = uri }
-    fun launchCamera() {
-        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(dir, "$CAMERA_FILE_PREFIX${System.currentTimeMillis()}.jpg"))
-        pendingCameraUri = uri
-        cameraLauncher.launch(uri)
-    }
-    fun launchGallery() = galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-    fun launchFiles() = filePicker.launch(arrayOf("application/pdf", "text/plain", "text/markdown", "image/*"))
 
     LaunchedEffect(quickCapture?.id) {
         val request = quickCapture ?: return@LaunchedEffect
@@ -300,33 +289,39 @@ private fun IndexAppContent(
         viewerMemory = null
         when (request.mode) {
             QuickCaptureMode.NOTE -> runCatching { barFocus.requestFocus() }
-            QuickCaptureMode.CAMERA -> launchCamera()
-            QuickCaptureMode.GALLERY -> launchGallery()
+            QuickCaptureMode.CAMERA -> picker.camera()
+            QuickCaptureMode.GALLERY -> picker.photos()
         }
     }
 
     fun submitCapture() {
         val textSnapshot = draftText
-        val uriSnapshot = draftMediaUri
-        if (textSnapshot.isBlank() && uriSnapshot == null) return
+        val mediaSnapshot = draftMedia
+        if (textSnapshot.isBlank() && mediaSnapshot.isEmpty()) return
         draftText = ""
-        draftMediaUri = null
+        draftMedia = emptyList()
         dismissKeyboard()
         scope.launch {
-            val inserted = try {
-                container.repository.captureQuickMemory(rawText = textSnapshot, mediaUri = uriSnapshot, scheduleAsyncEnrichment = true)
+            val result = try {
+                container.repository.captureMemory(rawText = textSnapshot, mediaUris = mediaSnapshot, scheduleAsyncEnrichment = true)
             } catch (e: SQLiteException) {
                 Log.w("IndexApp", "Capture failed", e)
                 null
             }
+            val inserted = result?.record
             if (inserted == null) {
                 // Back in the bar as it was, in front of anything typed since.
                 draftText = listOf(textSnapshot, draftText).filter { it.isNotBlank() }.joinToString("\n")
-                if (draftMediaUri == null) draftMediaUri = uriSnapshot
-                val reason = if (uriSnapshot != null) "Kist could not read this attachment. Nothing was saved." else "Could not save. Is the phone's storage full?"
+                draftMedia = withinLimit(mediaSnapshot, draftMedia).first
+                val reason = when {
+                    result == null || mediaSnapshot.isEmpty() -> "Could not save. Is the phone's storage full?"
+                    mediaSnapshot.size == 1 -> "Kist could not read this attachment. Nothing was saved."
+                    else -> "Kist could not read these attachments. Nothing was saved."
+                }
                 Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
                 return@launch
             }
+            missedWords(result.missedFiles)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
             container.repository.streamPositionOf(inserted.raw.id)?.let { position ->
                 state.streamLimit = StreamPaging.limitToInclude(position, state.streamLimit)
             }
@@ -334,7 +329,7 @@ private fun IndexAppContent(
             vault.spaceId = null
             vault.filter = null
             listState.scrollToItem(0)
-            if (uriSnapshot == null || isInAppCameraUri(uriSnapshot)) {
+            if (mediaSnapshot.isEmpty() || (inserted.location == null && mediaSnapshot.any(::isInAppCameraUri))) {
                 if (!container.locationSettings.current.askedAboutCaptureLocation) {
                     locationAskMemoryId = inserted.raw.id
                 } else {
@@ -615,11 +610,11 @@ private fun IndexAppContent(
                 status = status.takeUnless { ask.isQuerying && finding && page == IxPage.LIST },
                 draftText = draftText,
                 onDraftTextChange = { draftText = it },
-                draftMediaUri = draftMediaUri,
-                onRemoveMedia = { draftMediaUri = null },
-                onCamera = ::launchCamera,
-                onPhotos = ::launchGallery,
-                onFile = ::launchFiles,
+                draftMedia = draftMedia,
+                onRemoveMedia = { draftMedia = draftMedia - it },
+                onCamera = picker.camera,
+                onPhotos = picker.photos,
+                onFile = picker.files,
                 onSave = ::submitCapture,
                 find = FindBarState(
                     text = if (conversation) ask.queryText else vault.query,
@@ -662,7 +657,7 @@ private fun IndexAppContent(
                     MemoryPage(
                         record = record,
                         spaces = state.spaces,
-                        mediaFile = container.resolveMediaFile(record.raw.mediaRelPath),
+                        resolveMediaFile = container::resolveMediaFile,
                         remind = reminderSettings.takeIf { it.enabled }?.let { record.raw.id !in it.muted },
                         onBack = { inspector.back() },
                         page = barPage,
@@ -672,9 +667,15 @@ private fun IndexAppContent(
                             inspector.inspected = null
                             if (next != from) selectPage(next)
                         },
-                        onOpenMedia = { openMedia(record) },
+                        onOpenMedia = { openMedia(record, it) },
+                        shownPhoto = viewerPhoto,
                         edits = MemoryEdits(
-                            onSave = { inspector.save(record, it) },
+                            onSave = { changes ->
+                                inspector.save(record, changes) { result ->
+                                    missedWords(result.missedFiles)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+                                    if (record.location == null && result.record?.location != null) container.afterLocated(listOf(record.raw.id))
+                                }
+                            },
                             dateSuggestions = inspector.dateSuggestions
                         ),
                         onSetRemind = { on ->
@@ -812,22 +813,30 @@ private fun IndexAppContent(
     )
 
     viewerMemory?.let { record ->
-        val file = container.resolveMediaFile(record.raw.mediaRelPath)
-        if (file == null) {
+        val photos = remember(record) { photosOf(record, container::resolveMediaFile) }
+        if (photos.isEmpty()) {
             viewerMemory = null
         } else {
             FullScreenMediaViewer(
-                file = file,
+                photos = photos.map { (photo, file) -> ViewerPhoto(file, photo.reading?.caption?.takeIf { photos.size > 1 }) },
+                start = viewerPhoto,
                 stamp = "${record.raw.code} · ${IxDates.fullOf(record.raw.capturedDate)} ${record.raw.capturedTime}",
                 caption = ViewerCaption(
                     headline = IxDates.parse(record.raw.capturedDate)?.let(IxDates::long) ?: record.raw.capturedDate,
                     line = listOfNotNull(record.raw.capturedTime, PlaceLabels.display(record), record.raw.code).joinToString(" · ")
                 ),
-                onDismiss = { viewerMemory = null }
+                onDismiss = { at ->
+                    viewerPhoto = at
+                    viewerMemory = null
+                }
             )
         }
     }
 }
+
+/** The photos of [record] that are still on this phone, in their order. */
+private fun photosOf(record: MemoryRecord, resolve: (String?) -> File?): List<Pair<MemoryFile, File>> =
+    record.files.filter { it.isImage }.mapNotNull { photo -> resolve(photo.relPath)?.let { photo to it } }
 
 private class SpaceEdit(val space: io.github.tebben.kist.core.model.Space?)
 
