@@ -10,6 +10,7 @@ import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.LocationSource
 import io.github.tebben.kist.core.model.MediaType
+import io.github.tebben.kist.core.model.MemoryFile
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryLocation
 import io.github.tebben.kist.core.model.MemoryPlace
@@ -24,7 +25,10 @@ import org.json.JSONArray
  * Read-side SQL for [MemoryRecord]s: the wide record select with every overlay (user text, type, day, event),
  * place and failure joined in, and the Stream / Vault order. Callers handle threading.
  */
-internal class MemoryRecordReader(private val dbHelper: KistDatabaseHelper) {
+internal class MemoryRecordReader(
+    private val dbHelper: KistDatabaseHelper,
+    private val files: MemoryFileStore = MemoryFileStore(dbHelper)
+) {
 
     fun byIds(ids: List<Long>): List<MemoryRecord> {
         // Android 10 and 11 allow at most 999 arguments in one query.
@@ -33,11 +37,29 @@ internal class MemoryRecordReader(private val dbHelper: KistDatabaseHelper) {
         val placeholders = ids.joinToString(",") { "?" }
         val sql = "$BASE_RECORD_SELECT WHERE r.id IN ($placeholders)"
         val args = ids.map { it.toString() }.toTypedArray()
+        return query(sql, args)
+    }
+
+    /** Runs [sql] (a [BASE_RECORD_SELECT]) and gives every record its files. */
+    private fun query(sql: String, args: Array<String>?): List<MemoryRecord> {
         val records = mutableListOf<MemoryRecord>()
         dbHelper.readableDatabase.rawQuery(sql, args).use { c ->
             while (c.moveToNext()) records += readRecord(c)
         }
-        return records
+        // A list of the whole vault reads the file table once instead of naming every id.
+        val byMemory = files.byMemory(records.map { it.raw.id }.takeIf { it.size <= MAX_SQL_ARGS })
+        return records.map { record -> withFiles(record, byMemory[record.raw.id].orEmpty()) }
+    }
+
+    /** `memory_files` says which files there are; the media columns of `raw_memories` only what came first at capture. */
+    private fun withFiles(record: MemoryRecord, files: List<MemoryFile>): MemoryRecord {
+        val first = files.firstOrNull()
+        val raw = record.raw.copy(
+            mediaRelPath = first?.relPath,
+            mediaName = if (first != null) first.name else record.raw.mediaName,
+            mediaModifiedIso = if (first != null) first.modifiedIso else record.raw.mediaModifiedIso
+        )
+        return record.copy(raw = raw, files = files)
     }
 
     fun spaces(): List<Space> {
@@ -115,11 +137,7 @@ internal class MemoryRecordReader(private val dbHelper: KistDatabaseHelper) {
             }
             append(" $STREAM_ORDER")
         }
-        val list = mutableListOf<MemoryRecord>()
-        dbHelper.readableDatabase.rawQuery(sql, args.toTypedArray().ifEmpty { null }).use { c ->
-            while (c.moveToNext()) list += readRecord(c)
-        }
-        return list
+        return query(sql, args.toTypedArray().ifEmpty { null })
     }
 
     /**
@@ -143,11 +161,7 @@ internal class MemoryRecordReader(private val dbHelper: KistDatabaseHelper) {
         val sql = "$BASE_RECORD_SELECT WHERE r.id IN (" +
             "SELECT r.id FROM raw_memories r $ORDER_JOINS $whereSql $STREAM_ORDER LIMIT $safeLimit" +
             ") $STREAM_ORDER"
-        val list = mutableListOf<MemoryRecord>()
-        dbHelper.readableDatabase.rawQuery(sql, args.toTypedArray()).use { c ->
-            while (c.moveToNext()) list += readRecord(c)
-        }
-        return list
+        return query(sql, args.toTypedArray())
     }
 
     /**
@@ -170,11 +184,7 @@ internal class MemoryRecordReader(private val dbHelper: KistDatabaseHelper) {
             args += spaceId.toString()
         }
         val sql = "$BASE_RECORD_SELECT WHERE ${where.joinToString(" AND ")} $STREAM_ORDER"
-        val list = mutableListOf<MemoryRecord>()
-        dbHelper.readableDatabase.rawQuery(sql, args.toTypedArray().ifEmpty { null }).use { c ->
-            while (c.moveToNext()) list += readRecord(c)
-        }
-        return list
+        return query(sql, args.toTypedArray().ifEmpty { null })
     }
 
     /**

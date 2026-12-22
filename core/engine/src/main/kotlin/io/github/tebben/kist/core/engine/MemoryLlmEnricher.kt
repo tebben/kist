@@ -19,7 +19,9 @@ data class LlmEnrichmentInput(
     /** Detected media type; `null` lets [kind] decide (see [MediaType.resolve]). */
     val mediaType: MediaType? = null,
     /** Original name of an attached file, e.g. `factuur-2026-1234.pdf`. */
-    val fileName: String? = null
+    val fileName: String? = null,
+    /** A memory with several files (ADR 0030): what each photo shows, described one by one before this pass. */
+    val photoCaptions: List<String> = emptyList()
 ) {
     /** Effective image type, or `null` for notes. */
     val effectiveMediaType: MediaType? get() = MediaType.resolve(kind, mediaType)
@@ -33,6 +35,9 @@ object LlmEnrichmentPrompts {
 
     /** OCR excerpt handed to the vision prompt; the VLM sees a downscaled image and misreads small text. */
     const val MAX_CAPTION_OCR_CHARS = 800
+
+    /** Room for one photo's description among up to twenty in the group prompt. */
+    const val MAX_GROUP_CAPTION_CHARS = 240
 
     const val PHOTO_CAPTION_PROMPT =
         "Describe this photo in one factual sentence (max 25 words). Mention visible objects, " +
@@ -73,6 +78,14 @@ object LlmEnrichmentPrompts {
         "SUMMARY: one factual sentence, max 25 words: the dish, its main ingredients, and the servings or " +
             "cooking time when given"
 
+    /** Several photos and files: what they show together, since each is already described on its own. */
+    const val GROUP_SUMMARY_RULE =
+        "SUMMARY: one factual sentence, max 25 words, about what the photos and files show together, keep names, " +
+            "numbers, dates and codes verbatim. The user's note is already saved, so do not repeat it"
+
+    /** True when a photo of [type] gets a caption; a receipt's own text says it all. */
+    fun describes(type: MediaType): Boolean = captionRule(type) != null
+
     /** Text-only SUMMARY / TAGS / SPACE prompt for notes, files and receipts (captioned images use one vision pass). */
     fun buildEnrichmentPrompt(
         input: LlmEnrichmentInput,
@@ -84,6 +97,7 @@ object LlmEnrichmentPrompts {
         appendLine(SummaryLanguagePrompts.summaryHeader(language))
         appendLine(
             when {
+                input.photoCaptions.isNotEmpty() -> GROUP_SUMMARY_RULE
                 hasAttachment && note != null -> ATTACHMENT_SUMMARY_RULE
                 input.effectiveMediaType == MediaType.RECIPE -> RECIPE_SUMMARY_RULE
                 else -> PLAIN_SUMMARY_RULE
@@ -109,6 +123,7 @@ object LlmEnrichmentPrompts {
         }
         input.fileName?.takeIf { it.isNotBlank() }?.let { appendLine("File: $it") }
         input.exifLocation?.takeIf { it.isNotBlank() }?.let { appendLine("Location: $it") }
+        input.photoCaptions.forEachIndexed { i, caption -> appendLine("Photo ${i + 1}: ${caption.take(MAX_GROUP_CAPTION_CHARS)}") }
         // File text is the document itself, not an OCR reading of a picture.
         val textLabel = if (input.kind == MemoryKind.FILE) "Text" else "OCR"
         input.ocrText?.takeIf { it.isNotBlank() }?.let { appendLine("$textLabel: ${it.take(MAX_OCR_CHARS)}") }
@@ -208,7 +223,7 @@ class MemoryLlmEnricher(
     private fun restoreNames(summary: String, input: LlmEnrichmentInput): String =
         NameSpellingGuard.restore(
             summary,
-            listOf(input.rawText, input.ocrText, input.structuredFacts, input.fileName, input.exifLocation)
+            listOf(input.rawText, input.ocrText, input.structuredFacts, input.fileName, input.exifLocation) + input.photoCaptions
         )
 
     /** True only when [summary] is clearly in a language other than [target]; unclear text counts as fine. */

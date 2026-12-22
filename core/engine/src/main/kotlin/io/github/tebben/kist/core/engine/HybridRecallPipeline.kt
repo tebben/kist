@@ -98,7 +98,7 @@ class HybridRecallPipeline(
         // The memories of the previous answer never take every place: the follow-up may need others.
         val retrieved = (carried.take(unreserved(topK)) + retrieval.records + carried).distinctBy { it.raw.id }
         val spending = SpendingAnalyzer.parse(routingQuestion, today)?.let { q ->
-            SpendingAnalyzer.summarize(q, searchSource.listReceipts(spaceId).mapNotNull(SpendingAnalyzer::fromRecord))
+            SpendingAnalyzer.summarize(q, searchSource.listReceipts(spaceId).flatMap(SpendingAnalyzer::fromRecord))
         }
         val temporal = if (spending == null) {
             TemporalQueryRouter.resolve(

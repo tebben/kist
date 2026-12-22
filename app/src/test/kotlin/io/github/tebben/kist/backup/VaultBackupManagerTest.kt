@@ -78,7 +78,7 @@ class VaultBackupManagerTest {
 
     private fun addMemory(text: String, media: String? = null, bytes: ByteArray? = null): Long {
         if (media != null) File(mediaDir.apply { mkdirs() }, media).writeBytes(bytes ?: text.toByteArray())
-        return dbHelper.writableDatabase.insert("raw_memories", null, ContentValues().apply {
+        val id = dbHelper.writableDatabase.insert("raw_memories", null, ContentValues().apply {
             put("kind", if (media == null) "NOTE" else "IMAGE")
             put("raw_text", text)
             put("media_rel_path", media?.let { "media/$it" })
@@ -86,6 +86,15 @@ class VaultBackupManagerTest {
             put("captured_date", "2026-12-16")
             put("captured_time", "21:00")
         })
+        media?.let { addFile(id, it) }
+        return id
+    }
+
+    private fun addFile(memoryId: Long, name: String, position: Int = 0) {
+        dbHelper.writableDatabase.execSQL(
+            "INSERT INTO memory_files (memory_id, position, kind, media_rel_path, added_at_iso) VALUES (?, ?, 'IMAGE', ?, 'x')",
+            arrayOf<Any>(memoryId, position, "media/$name")
+        )
     }
 
     private fun texts(): List<String> = dbHelper.readableDatabase
@@ -276,6 +285,10 @@ class VaultBackupManagerTest {
         assertEquals("2", scalar("SELECT docid FROM memory_fts WHERE memory_fts MATCH 'tandarts'"))
         // v8: the vector survived the per-model table rebuild.
         assertEquals("1", scalar("SELECT COUNT(*) FROM memory_vectors WHERE memory_id = 1 AND model_id = 'kist-local-hash-256d'"))
+        // v17: the photo is the memory's first file, with its place and what was read from it.
+        assertEquals("media/KIST_20261210_101500_aaaaaa.jpg", scalar("SELECT media_rel_path FROM memory_files WHERE memory_id = 1 AND position = 0"))
+        assertEquals("52.1601", scalar("SELECT printf('%.4f', latitude) FROM memory_files WHERE memory_id = 1"))
+        assertEquals("JANSEN TWEEWIELERS 12,50", scalar("SELECT ocr_text FROM memory_file_readings WHERE file_id = (SELECT id FROM memory_files)"))
         // Media and settings.
         assertArrayEquals(ByteArray(5_000) { (it % 7).toByte() }, File(mediaDir, "KIST_20261210_101500_aaaaaa.jpg").readBytes())
         assertEquals("PANEL", context.getSharedPreferences("kist_ui", Context.MODE_PRIVATE).getString("header_style", null))
@@ -326,8 +339,10 @@ class VaultBackupManagerTest {
 
     @Test
     fun `missing media is counted, not fatal`() = runBlocking {
-        addMemory("photo gone")
-        dbHelper.writableDatabase.execSQL("UPDATE raw_memories SET media_rel_path = 'media/KIST_missing.jpg'")
+        val id = addMemory("one of three photos gone", media = "KIST_first.jpg")
+        addFile(id, "KIST_missing.jpg", position = 1)
+        File(mediaDir, "KIST_third.jpg").writeText("third")
+        addFile(id, "KIST_third.jpg", position = 2)
         val backup = export()
         val preview = manager.prepareRestore(ByteArrayInputStream(backup), passphrase, null)
         assertEquals(1, preview.missingMediaCount)

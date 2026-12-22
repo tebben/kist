@@ -5,7 +5,6 @@ import android.database.sqlite.SQLiteDatabase
 import io.github.tebben.kist.core.engine.EmbeddingEngine
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.FlatInt8VectorSet
-import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.RankedHit
 import io.github.tebben.kist.core.model.VectorCoverage
 import io.github.tebben.kist.core.model.VectorKind
@@ -30,11 +29,13 @@ internal class VectorStore(
             size > QUERY_VECTOR_CACHE_SIZE
     }
 
-    fun write(db: SQLiteDatabase, memoryId: Long, modelId: String, kind: VectorKind, vector: FloatArray) {
+    /** [fileId] is the photo an [VectorKind.IMAGE] vector is of; a memory has one text vector, under [NO_FILE]. */
+    fun write(db: SQLiteDatabase, memoryId: Long, modelId: String, kind: VectorKind, vector: FloatArray, fileId: Long = NO_FILE) {
         db.replaceOrThrow(KistDatabaseHelper.VECTOR_TABLE, null, ContentValues().apply {
             put("memory_id", memoryId)
             put("model_id", modelId)
             put("kind", kind.name)
+            put("file_id", fileId)
             put("dimensions", vector.size)
             put("vector_blob", VectorCodec.toBytes(vector))
         })
@@ -51,10 +52,10 @@ internal class VectorStore(
      * earlier versions could store the stand-in's vector under the real model's name. An empty one does: it marks an
      * image nothing can be made of.
      */
-    fun has(memoryId: Long, modelId: String, dimensions: Int, kind: VectorKind): Boolean =
+    fun has(memoryId: Long, modelId: String, dimensions: Int, kind: VectorKind, fileId: Long = NO_FILE): Boolean =
         dbHelper.readableDatabase.rawQuery(
-            "SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE memory_id = ? AND model_id = ? AND kind = ? AND dimensions IN (0, $dimensions)",
-            arrayOf(memoryId.toString(), modelId, kind.name)
+            "SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE memory_id = ? AND model_id = ? AND kind = ? AND file_id = ? AND dimensions IN (0, $dimensions)",
+            arrayOf(memoryId.toString(), modelId, kind.name, fileId.toString())
         ).use { it.moveToFirst() }
 
     /** The stored vector, or `null` when [memoryId] has none from [modelId]. */
@@ -71,9 +72,9 @@ internal class VectorStore(
             append("WHERE d.status != ? AND (NOT EXISTS (SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} v ")
             append("WHERE v.memory_id = r.id AND v.model_id = ? AND v.kind = 'TEXT' AND v.dimensions IN (0, $dimensions))")
             if (withImages) {
-                append(" OR (r.kind IN ($IMAGE_KINDS_SQL) AND r.media_rel_path IS NOT NULL AND NOT EXISTS (")
-                append("SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} v ")
-                append("WHERE v.memory_id = r.id AND v.model_id = ? AND v.kind = 'IMAGE' AND v.dimensions IN (0, $dimensions)))")
+                append(" OR EXISTS (SELECT 1 FROM memory_files f WHERE f.memory_id = r.id AND f.kind = 'IMAGE' AND NOT EXISTS (")
+                append("SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} v WHERE v.memory_id = r.id AND v.model_id = ? ")
+                append("AND v.kind = 'IMAGE' AND v.file_id = f.id AND v.dimensions IN (0, $dimensions)))")
             }
             append(") ORDER BY r.id DESC")
         }
@@ -91,14 +92,15 @@ internal class VectorStore(
     fun coverage(modelId: String): VectorCoverage =
         dbHelper.readableDatabase.rawQuery(
             """
-            SELECT SUM(kind = 'TEXT'), SUM(kind = 'IMAGE') FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE model_id = ? AND dimensions > 0
+            SELECT SUM(kind = 'TEXT'), COUNT(DISTINCT CASE WHEN kind = 'IMAGE' THEN memory_id END) FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE model_id = ? AND dimensions > 0
             """.trimIndent(),
             arrayOf(modelId)
         ).use { c -> if (c.moveToFirst()) VectorCoverage(c.getInt(0), c.getInt(1)) else VectorCoverage(0, 0) }
 
     /**
      * Cosine of [queryVector] against every [kind] vector of [modelId], best first. The caller makes sure
-     * [queryVector] comes from the same model; vectors of another width score 0 and drop out.
+     * [queryVector] comes from the same model; vectors of another width score 0 and drop out. A memory with several
+     * photos counts once, with its best one.
      */
     fun score(
         modelId: String,
@@ -108,14 +110,18 @@ internal class VectorStore(
         limit: Int
     ): List<RankedHit> {
         if (limit <= 0 || queryVector.isEmpty()) return emptyList()
-        val bucket = cachedVectors(modelId, kind).forDimensions(queryVector.size) ?: return emptyList()
+        val vectors = cachedVectors(modelId, kind)
+        val bucket = vectors.forDimensions(queryVector.size) ?: return emptyList()
         val inSpace = spaceId?.let(::memoryIdsInSpace)
-        return bucket.scoreTopK(
+        // Extra photos of one memory could otherwise fill the places of others.
+        val extraPhotos = vectors.extraPhotos(queryVector.size)
+        val hits = bucket.scoreTopK(
             queryVector = queryVector,
             minSimilarity = MIN_VECTOR_SIMILARITY,
-            limit = limit,
+            limit = (limit.toLong() + extraPhotos).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             allowedIds = inSpace
         )
+        return if (extraPhotos == 0) hits else hits.distinctBy { it.memoryId }.take(limit)
     }
 
     /**
@@ -142,6 +148,11 @@ internal class VectorStore(
     private class VectorSet(val stamp: Long, private val buckets: List<FlatInt8VectorSet>) {
         fun forDimensions(dimensions: Int): FlatInt8VectorSet? =
             buckets.firstOrNull { it.dimensions == dimensions }
+
+        private val extras = buckets.associate { it.dimensions to it.count - it.ids.toHashSet().size }
+
+        /** How many vectors are second and later photos of a memory that already has one. */
+        fun extraPhotos(dimensions: Int): Int = extras[dimensions] ?: 0
     }
 
     private val vectorCache = HashMap<String, VectorSet>()
@@ -188,9 +199,9 @@ internal class VectorStore(
     ).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
 
     companion object {
-        /** Kinds that hold a photo or picture, so they get OCR and (with a model that reads images) an image vector. */
-        val IMAGE_KINDS = setOf(MemoryKind.IMAGE, MemoryKind.PHOTO, MemoryKind.RECEIPT)
-        private val IMAGE_KINDS_SQL = IMAGE_KINDS.joinToString(",") { "'${it.name}'" }
+        /** `file_id` of a vector that is about the whole memory. */
+        const val NO_FILE = 0L
+
         private const val MIN_VECTOR_SIMILARITY = 0.05f
         private const val QUERY_VECTOR_CACHE_SIZE = 16
     }

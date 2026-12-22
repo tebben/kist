@@ -265,8 +265,8 @@ class KistRepositoryPerfTest {
         }
         seedHelper.writableDatabase.use { db ->
             db.execSQL(
-                "INSERT INTO raw_memories (id, kind, raw_text, captured_at_iso, captured_date, captured_time) " +
-                    "VALUES (1, 'FACT', 'keep raw text intact', '2026-12-18T10:00:00', '2026-12-18', '10:00')"
+                "INSERT INTO raw_memories (id, kind, raw_text, media_rel_path, captured_at_iso, captured_date, captured_time) " +
+                    "VALUES (1, 'IMAGE', 'keep raw text intact', 'media/a.jpg', '2026-12-18T10:00:00', '2026-12-18', '10:00')"
             )
             db.execSQL(
                 "INSERT INTO memory_vectors (memory_id, model_id, kind, dimensions, vector_blob) VALUES (1, 'eg2', 'TEXT', 768, ?)",

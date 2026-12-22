@@ -152,7 +152,9 @@ class KistDatabaseHelper(
             """.trimIndent()
         )
 
+        createMemoryFileTables(db)
         createVectorTable(db, VECTOR_TABLE)
+        createVectorIndex(db)
 
         // Android AOSP SQLite includes FTS4 natively across API 29-36 without external SQLite AARs.
         createFtsTable(db, FTS_TABLE)
@@ -243,6 +245,12 @@ class KistDatabaseHelper(
             if (oldVersion < 16) {
                 // v16 (ADR 0028): memories the user linked to each other; starts empty.
                 createLinksTable(db)
+            }
+            if (oldVersion < 17) {
+                // v17 (ADR 0030): a memory can hold several files; the one it had becomes its first.
+                createMemoryFileTables(db)
+                copySingleMediaToFiles(db)
+                rebuildVectorsPerFile(db)
             }
             db.setTransactionSuccessful()
         } finally {
@@ -443,14 +451,104 @@ class KistDatabaseHelper(
                 memory_id INTEGER NOT NULL REFERENCES raw_memories(id) ON DELETE CASCADE,
                 model_id TEXT NOT NULL,
                 kind TEXT NOT NULL DEFAULT 'TEXT',
+                file_id INTEGER NOT NULL DEFAULT 0,
                 dimensions INTEGER NOT NULL,
                 vector_blob BLOB NOT NULL,
-                PRIMARY KEY (memory_id, model_id, kind)
+                PRIMARY KEY (memory_id, model_id, kind, file_id)
             )
             """.trimIndent()
         )
-        // Search scans every vector of one model and kind.
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_vectors_model_kind ON $name(model_id, kind)")
+    }
+
+    /** Search scans every vector of one model and kind. */
+    private fun createVectorIndex(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_vectors_model_kind ON $VECTOR_TABLE(model_id, kind)")
+    }
+
+    /**
+     * v17 (ADR 0030): one row per photo or file, the first one included, and what was read from each. `memory_files` is
+     * capture data; `memory_file_readings` is derived and rebuilt by the next read.
+     */
+    private fun createMemoryFileTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS memory_files (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                memory_id INTEGER NOT NULL REFERENCES raw_memories(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                media_rel_path TEXT NOT NULL,
+                media_name TEXT,
+                media_modified_iso TEXT,
+                taken_at_iso TEXT,
+                latitude REAL,
+                longitude REAL,
+                added_at_iso TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_files_memory ON memory_files(memory_id, position)")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS memory_file_readings (
+                file_id INTEGER PRIMARY KEY REFERENCES memory_files(id) ON DELETE CASCADE,
+                ocr_text TEXT,
+                caption TEXT,
+                media_type TEXT,
+                media_sha256 TEXT,
+                ocr_model_id TEXT,
+                is_complete INTEGER NOT NULL DEFAULT 0,
+                pipeline_version INTEGER NOT NULL,
+                updated_at_iso TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_readings_sha ON memory_file_readings(media_sha256)")
+    }
+
+    /** v17: the media columns of `raw_memories` stay as captured; from now on the file rows are what is read. */
+    private fun copySingleMediaToFiles(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            INSERT INTO memory_files
+                (memory_id, position, kind, media_rel_path, media_name, media_modified_iso, latitude, longitude, added_at_iso)
+            SELECT r.id, 0, CASE r.kind WHEN 'FILE' THEN 'FILE' ELSE 'IMAGE' END, r.media_rel_path, r.media_name,
+                r.media_modified_iso, l.latitude, l.longitude, r.captured_at_iso
+            FROM raw_memories r LEFT JOIN memory_locations l ON l.memory_id = r.id AND l.source = 'EXIF'
+            WHERE r.media_rel_path IS NOT NULL AND r.media_rel_path != ''
+            ORDER BY r.id
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO memory_file_readings
+                (file_id, ocr_text, media_type, media_sha256, ocr_model_id, is_complete, pipeline_version, updated_at_iso)
+            SELECT f.id, d.ocr_text, d.media_type, d.media_sha256,
+                CASE WHEN d.model_id LIKE '%$OCR_MODEL_ID%' THEN '$OCR_MODEL_ID' END,
+                d.model_id LIKE '%$OCR_MODEL_ID%' OR (f.kind = 'FILE' AND d.ocr_text IS NOT NULL),
+                d.pipeline_version, d.updated_at_iso
+            FROM memory_files f JOIN derived_enrichments d ON d.memory_id = f.memory_id
+            WHERE d.status NOT IN ('PENDING', 'FAILED')
+            """.trimIndent()
+        )
+    }
+
+    /** v17: a photo's vector belongs to its file, so a memory can have one per photo. Text vectors stay as they are. */
+    private fun rebuildVectorsPerFile(db: SQLiteDatabase) {
+        val staging = "${VECTOR_TABLE}_v17"
+        db.execSQL("DROP TABLE IF EXISTS $staging")
+        createVectorTable(db, staging)
+        db.execSQL(
+            """
+            INSERT INTO $staging (memory_id, model_id, kind, file_id, dimensions, vector_blob)
+            SELECT v.memory_id, v.model_id, v.kind, CASE v.kind WHEN 'IMAGE' THEN f.id ELSE 0 END, v.dimensions, v.vector_blob
+            FROM $VECTOR_TABLE v LEFT JOIN memory_files f ON f.memory_id = v.memory_id
+            WHERE v.kind != 'IMAGE' OR f.id IS NOT NULL
+            """.trimIndent()
+        )
+        db.execSQL("DROP TABLE $VECTOR_TABLE")
+        db.execSQL("ALTER TABLE $staging RENAME TO $VECTOR_TABLE")
+        createVectorIndex(db)
     }
 
     /**
@@ -550,7 +648,6 @@ class KistDatabaseHelper(
             )
             db.execSQL("DROP TABLE $VECTOR_TABLE")
         }
-        // The index moves with the table.
         db.execSQL("ALTER TABLE $staging RENAME TO $VECTOR_TABLE")
     }
 
@@ -632,7 +729,9 @@ class KistDatabaseHelper(
         /** A restore swap is renames plus one open; anything waiting longer gives up with an exception. */
         private const val SWAP_WAIT_SECONDS = 60L
         private const val VECTOR_COMPACT_BATCH = 256
-        const val DATABASE_VERSION = 16
+        const val DATABASE_VERSION = 17
+        /** Written out, not taken from the catalog: the v17 upgrade must keep meaning the model of its day. */
+        private const val OCR_MODEL_ID = "paddleocr-v5-mobile"
         const val FTS_TABLE = "memory_fts"
         const val VECTOR_TABLE = "memory_vectors"
         const val PIPELINE_VERSION = 6

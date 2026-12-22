@@ -31,7 +31,7 @@ class DistinctPurchasesTest {
     @Test
     fun `the spending answer counts it once and says so`() {
         val question = SpendingAnalyzer.parse("how much did I spend at Albert Heijn in December", LocalDate.of(2026, 12, 16))!!
-        val spends = listOf(receipt(1), receipt(2), receipt(3, total = "5,00")).mapNotNull(SpendingAnalyzer::fromRecord)
+        val spends = listOf(receipt(1), receipt(2), receipt(3, total = "5,00")).flatMap(SpendingAnalyzer::fromRecord)
         val summary = SpendingAnalyzer.summarize(question, spends)!!
         assertEquals(1667L, summary.totals.values.single())
         assertEquals(1, summary.duplicates.size)
