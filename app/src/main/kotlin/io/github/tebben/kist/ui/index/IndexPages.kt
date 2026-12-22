@@ -6,7 +6,6 @@ import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.CompositionLocalProvider
@@ -292,22 +291,20 @@ internal fun MemoryPage(
                 if (index > 0 || photos.isNotEmpty()) Box(Modifier.height(4.dp))
                 FileStrip(document.name ?: "File", document.extension ?: "file", file, showsPage = present.size == 1) { onOpenMedia(document) }
             }
-            // Your own words, as you wrote them.
-            if (parts != null && !wordsInHead) {
-                // When the date was lifted out of the title into the figure above, the rest of that line follows here.
-                val lifted = shown.afterDate.takeIf { parts.title != null && event != null && !shown.plain }
-                val body = if (parts.title != null) listOfNotNull(lifted, parts.body.ifBlank { null }).joinToString("\n") else userNote.orEmpty()
-                if (body.isNotBlank()) {
-                    val reading = Ix.reading.copy(fontSize = 18.sp, lineHeight = 27.sp)
-                    // Empty lines left under the title stay, like those further down.
-                    val left = with(LocalDensity.current) { reading.lineHeight.toDp() } * parts.blankLines
-                    MemoryText(
-                        text = body,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (headline != null) 10.dp + left else 14.dp),
-                        style = reading,
-                        color = c.ink,
-                        onMemoryClick = links?.onOpenCode
-                    )
+            // Your own words, as you wrote them. When the date was lifted out of the title into the figure above, the
+            // rest of that line follows here.
+            val lifted = shown.afterDate.takeIf { parts?.title != null && event != null && !shown.plain }
+            val body = when {
+                parts == null || wordsInHead -> ""
+                parts.title != null -> listOfNotNull(lifted, parts.body.ifBlank { null }).joinToString("\n")
+                else -> userNote.orEmpty()
+            }
+            if (body.isNotBlank()) {
+                val reading = Ix.reading.copy(fontSize = 18.sp, lineHeight = 27.sp)
+                // Empty lines left under the title stay, like those further down.
+                val left = with(LocalDensity.current) { reading.lineHeight.toDp() } * (if (headline != null) parts?.blankLines ?: 0 else 0)
+                DatedNote(record, top = 16.dp + left, onDate = { editing = true }) {
+                    MemoryText(text = body, style = reading, color = c.ink, onMemoryClick = links?.onOpenCode)
                 }
             }
             if (parts == null && !shown.reading) {
@@ -315,11 +312,11 @@ internal fun MemoryPage(
                     "Give it your own title",
                     style = Ix.key.copy(textDecoration = TextDecoration.Underline),
                     color = c.ink2,
-                    modifier = Modifier.padding(start = 6.dp, top = 2.dp).clickable(role = Role.Button) { editing = true }.padding(10.dp)
+                    modifier = Modifier.padding(start = MEMORY_TEXT - 10.dp, top = 4.dp, bottom = 4.dp).clickable(role = Role.Button) { editing = true }.padding(10.dp)
                 )
             }
             record.derived.failure?.takeIf { it.stage == EnrichmentStage.INDEX }?.let { failure ->
-                Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().border(1.5.dp, c.accent).padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.padding(start = 16.dp, end = 16.dp, top = if (body.isBlank()) 12.dp else 0.dp, bottom = 14.dp).fillMaxWidth().border(1.5.dp, c.accent).padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f)) {
                         IxLabel("Could not be read", color = c.accentInk)
                         Text(failure.reason, style = Ix.body.copy(fontSize = 14.sp), color = c.ink2)
@@ -328,57 +325,46 @@ internal fun MemoryPage(
                 }
             }
 
-            // What Kist read in it comes first: it is about the photo or file right above.
+            // The rest stands in rows with a label under the band. What Kist made of it comes first: it is about the
+            // photo or file right above.
             val summary = record.derived.summary?.takeIf { it.isNotBlank() && it.trim() != shown.title.trim() && it.trim() != userNote?.trim() }
-            if (summary != null) {
-                Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp).height(IntrinsicSize.Min)) {
-                    Box(Modifier.width(3.dp).fillMaxHeight().background(c.rule))
-                    Column(Modifier.padding(start = 11.dp)) {
-                        IxLabel("Summary by Kist", modifier = Modifier.padding(bottom = 3.dp))
-                        Text(summary, style = Ix.body, color = c.ink2)
-                    }
-                }
-            }
             val readText = record.derived.ocrText?.takeIf { it.isNotBlank() }
-            if (readText != null) {
-                Column(Modifier.padding(horizontal = 16.dp).padding(top = 10.dp)) {
-                    NavRow("Text in the ${mediaNoun(record)}", if (showText) "Tap to hide" else null, { showText = !showText }, divider = false)
-                    if (showText) {
-                        Text(readText.take(6_000), style = Ix.mono.copy(fontWeight = FontWeight(400), fontSize = 12.5.sp, lineHeight = 18.sp), color = c.ink2, modifier = Modifier.padding(bottom = 10.dp))
-                    }
-                }
-            }
-            // The facts as a two-column table: a small label over each value.
             val place = PlaceLabels.display(record)
-            val saved = (IxDates.parse(record.raw.capturedDate)?.let(IxDates::full) ?: record.raw.capturedDate) + " · ${record.raw.capturedTime}" + if (record.raw.isRedated) " (moved)" else ""
-            val facts = buildList {
-                event?.venue?.let { add(Fact("Venue", it)) }
-                add(Fact("Saved", saved) { editing = true })
-                if (place != null) add(Fact("Saved at", place, if (record.location != null) onShowOnMap else null))
-            }
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp)) {
-                IxRule(thick = 1.5.dp, color = c.line)
-                facts.chunked(2).forEach { pair ->
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                        pair.forEachIndexed { index, fact ->
-                            if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(c.hair))
-                            FactCell(fact, Modifier.weight(1f).padding(start = if (index > 0) 12.dp else 0.dp))
+            val map = mapBase.takeIf { record.location != null }
+            // Straight under the heading block, a photo or a file the first row needs no rule of its own.
+            var divider = body.isNotBlank() || parts == null || record.derived.failure != null
+            fun ruled() = divider.also { divider = true }
+            if (summary != null || readText != null) {
+                SideRow("Kist", divider = ruled()) {
+                    if (summary != null) Text(summary, style = Ix.body, color = c.ink2)
+                    if (readText != null) {
+                        SideValue(
+                            "Text in the ${mediaNoun(record)}",
+                            IxGlyph.DOWN,
+                            Modifier.clickable(onClickLabel = if (showText) "Hide" else "Show") { showText = !showText }.padding(top = if (summary != null) 10.dp else 0.dp, bottom = 2.dp),
+                            turned = showText
+                        )
+                        if (showText) {
+                            Text(readText.take(6_000), style = Ix.mono.copy(fontWeight = FontWeight(400), fontSize = 12.5.sp, lineHeight = 18.sp), color = c.ink2, modifier = Modifier.padding(top = 8.dp))
                         }
-                        if (pair.size == 1 && facts.size > 1) Box(Modifier.weight(1f))
                     }
-                    IxRule(thick = 1.dp, color = c.hair)
-                }
-                if (record.derived.tags.isNotEmpty()) {
-                    Text(
-                        record.derived.tags.joinToString("  "),
-                        style = Ix.mono.copy(fontWeight = FontWeight(500), fontSize = 12.5.sp, lineHeight = 19.sp),
-                        color = c.ink2,
-                        modifier = Modifier.padding(top = 10.dp)
-                    )
                 }
             }
-            if (record.location != null && mapBase != null) {
-                IndexMiniMap(record, mapBase, knownPlaces, onShowOnMap, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+            event?.venue?.let { SideLine("Venue", it, ruled()) }
+            // With a note, the date already stands beside it.
+            if (body.isBlank()) SideLine("Saved", savedLine(record), ruled()) { editing = true }
+            if (place != null || map != null) {
+                SideRow("Place", divider = ruled()) {
+                    if (place != null) {
+                        SideValue(place, IxGlyph.FORWARD.takeIf { record.location != null }, if (record.location != null) Modifier.clickable(onClick = onShowOnMap) else Modifier)
+                    }
+                    if (map != null) IndexMiniMap(record, map, knownPlaces, onShowOnMap, Modifier.padding(top = if (place != null) 12.dp else 0.dp))
+                }
+            }
+            if (record.derived.tags.isNotEmpty()) {
+                SideRow("Tags", divider = ruled()) {
+                    Text(record.derived.tags.joinToString("  "), style = Ix.mono.copy(fontWeight = FontWeight(500), fontSize = 12.5.sp, lineHeight = 19.sp), color = c.ink2)
+                }
             }
             if (links != null) LinkedSection(links, onAdd = { linking = true })
         }
@@ -567,23 +553,6 @@ private fun TotalHero(total: String) {
             if (cents != null) Text(cents, style = Ix.heavy(34f, -0.03f), color = c.ink)
             IxLabel(label)
         }
-    }
-}
-
-private class Fact(val label: String, val value: String, val onClick: (() -> Unit)? = null)
-
-@Composable
-private fun FactCell(fact: Fact, modifier: Modifier = Modifier) {
-    val c = LocalIndexColors.current
-    Row(
-        (if (fact.onClick != null) Modifier.clickable(onClick = fact.onClick) else Modifier).then(modifier).heightIn(min = 58.dp).padding(top = 9.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            IxLabel(fact.label)
-            Text(fact.value, style = Ix.title.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-        }
-        if (fact.onClick != null) IxIcon(IxGlyph.FORWARD, c.ink3, 12.dp, Modifier.padding(end = 8.dp))
     }
 }
 

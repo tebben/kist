@@ -29,6 +29,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.core.model.EuropeanFormat
@@ -349,7 +350,9 @@ internal fun EntryRow(
     showType: Boolean = false,
     divider: Boolean = true,
     /** The photo or file of several that a search is about; [mediaFile] is then that photo. */
-    matched: MemoryFile? = null
+    matched: MemoryFile? = null,
+    /** Between the time column and the text; a memory's page sets its rows on its own text column. */
+    columnGap: Dp = 12.dp
 ) {
     val c = LocalIndexColors.current
     val event = remember(record) { entryEvent(record) }
@@ -361,12 +364,12 @@ internal fun EntryRow(
     val work = memoryWork(record, LocalMemoryWork.current)
     Column(modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp)) {
         if (divider) IxRule(thick = 1.dp, color = c.hair)
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 11.dp)) {
             Column(Modifier.width(44.dp).padding(top = 2.dp)) {
                 Text(stamp.first, style = Ix.mono.copy(fontSize = 12.5.sp), color = c.ink2, maxLines = 1, softWrap = false)
                 stamp.second?.let { Text(it, style = Ix.label.copy(letterSpacing = 0.sp), color = c.ink3, maxLines = 1) }
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(start = columnGap, end = 12.dp)) {
                 Text(
                     text = highlighted(shown.title, terms),
                     // A name is set heavy; a sentence is set as the sentence it is.
