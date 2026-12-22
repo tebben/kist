@@ -37,7 +37,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -62,18 +61,22 @@ import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Locale
 
-/** Big number beside two lines of text: `1 248  entries to search / ALL ON THIS PHONE`. */
+/** The heading of Find: a big number over two lines of text, `1 248 / entries to search / ALL ON THIS PHONE`, or the [space] it looks in. */
 @Composable
-internal fun CountHeadline(count: String, line: String, sub: String, modifier: Modifier = Modifier) {
-    val c = LocalIndexColors.current
-    Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(count, style = Ix.heavy(if (count.length > 5) 54f else 72f, -0.05f).copy(lineHeight = 62.sp), color = c.ink, maxLines = 1)
-        Column(Modifier.padding(bottom = 6.dp)) {
+internal fun CountHeadline(count: String, line: String, sub: String, modifier: Modifier = Modifier, space: Space? = null) {
+    FindBand(space, modifier) {
+        val c = LocalIndexColors.current
+        Column(Modifier.padding(start = 12.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
+            Text(count, style = Ix.heavy(if (count.length > 5) 54f else 72f, -0.05f).copy(lineHeight = 70.sp), color = c.ink, maxLines = 1)
             Text(line, style = Ix.title, color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             IxLabel(sub, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
+
+@Composable
+private fun FindBand(space: Space?, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    BandHeading(space?.name ?: "Find", space?.let { spaceTone(it.colorHex) } ?: LocalIndexColors.current.plainBand, modifier, content = content)
 
 internal fun groupedCount(count: Int): String = "%,d".format(Locale.ROOT, count).replace(',', ' ')
 
@@ -119,7 +122,7 @@ internal fun FindHome(
         item {
             CountHeadline(groupedCount(memoryCount), if (memoryCount == 1) "entry to search" else "entries to search", "All on this phone")
         }
-        item { SectionLabel("Try asking", topPadding = 4) }
+        item { SectionLabel("Try asking", topPadding = 12) }
         itemsIndexed(TRY_ASKING) { index, question ->
             Column(Modifier.fillMaxWidth().clickable { onAsk(question) }.padding(horizontal = 16.dp)) {
                 if (index > 0) IxRule(thick = 1.dp, color = c.hair)
@@ -135,16 +138,7 @@ internal fun FindHome(
             SectionLabel(if (canEdit) "Spaces · hold to edit" else "Spaces", action = "New space", onAction = onNewSpace)
         }
         item {
-            LeaderGrid(spaces) { space, cell ->
-                LeaderRow(
-                    space.name,
-                    counts?.let { groupedCount(it.bySpace[space.id] ?: 0) },
-                    { onBrowseSpace(space.id) },
-                    cell,
-                    swatch = Color(space.colorHex),
-                    onLongClick = if (space.id != DefaultSpaces.Inbox.id) ({ onEditSpace(space) }) else null
-                )
-            }
+            SpaceTiles(spaces, counts, onBrowseSpace, onEditSpace)
         }
         item { SectionLabel("Types", topPadding = 14) }
         item {
@@ -176,7 +170,7 @@ internal fun FindHome(
     }
 }
 
-/** Two columns of [LeaderRow]s, read left to right, so every Space and type fits on the page together. */
+/** Two columns of [LeaderRow]s, read left to right, so every type fits on the page together with the Spaces. */
 @Composable
 private fun <T> LeaderGrid(entries: List<T>, row: @Composable (T, Modifier) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp).padding(top = 2.dp)) {
@@ -211,6 +205,8 @@ internal fun FindResults(
     onAsk: () -> Unit = {},
     /** What the list is narrowed to (`Work · Notes`), or null for a plain search. */
     browsing: String? = null,
+    /** The Space the list is narrowed to, whose name and colour the heading then takes. */
+    space: Space? = null,
     onClearBrowse: () -> Unit = {},
     canLoadMore: Boolean = false,
     onLoadMore: () -> Unit = {}
@@ -230,24 +226,30 @@ internal fun FindResults(
             if (sums.isNotEmpty()) {
                 val (label, cents) = sums.first()
                 val (_, whole, part) = moneyParts(EuropeanFormat.formatEuro(cents))
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.Top) {
-                    Text(whole, style = Ix.heavy(if (whole.length > 5) 68f else 92f, -0.06f).copy(lineHeight = 88.sp), color = c.ink, maxLines = 1, softWrap = false)
-                    Column(Modifier.padding(start = 4.dp, top = 12.dp)) {
-                        Text(part.orEmpty(), style = Ix.heavy(30f, -0.03f), color = c.ink)
-                        IxLabel(label)
-                    }
-                }
                 val others = sums.drop(1).joinToString(" · ") { (other, value) -> "$other ${EuropeanFormat.formatEuro(value).filter { it.isDigit() || it == ',' || it == '.' }}" }
                 val scope = (if (records.size == 1) "1 receipt" else "${records.size} receipts") + (if (canLoadMore) " shown" else "") + (if (asked) " for “${query.trim()}”" else "") + (browsing?.let { " · $it" } ?: "")
-                IxLabel(if (others.isEmpty()) scope else "$scope · plus $others", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp), maxLines = 2)
+                FindBand(space) {
+                    val c = LocalIndexColors.current
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.Top) {
+                        Text(whole, style = Ix.heavy(if (whole.length > 5) 68f else 92f, -0.06f).copy(lineHeight = 88.sp), color = c.ink, maxLines = 1, softWrap = false)
+                        Column(Modifier.padding(start = 4.dp, top = 12.dp)) {
+                            Text(part.orEmpty(), style = Ix.heavy(30f, -0.03f), color = c.ink)
+                            IxLabel(label)
+                        }
+                    }
+                    IxLabel(if (others.isEmpty()) scope else "$scope · plus $others", modifier = Modifier.padding(start = 12.dp, end = 16.dp, bottom = 10.dp), maxLines = 2)
+                }
             } else CountHeadline(
                 count = records.size.toString() + if (canLoadMore) "+" else "",
                 line = when {
                     asked && browsing != null -> "for “${query.trim()}” in $browsing"
                     asked -> (if (records.size == 1) "result for " else "results for ") + "“${query.trim()}”"
+                    // The band already says which Space it is.
+                    space != null && browsing == space.name -> if (records.size == 1) "entry" else "entries"
                     else -> browsing.orEmpty()
                 },
-                sub = if (searching) "Searching…" else if (asked) "Best match first" else "Newest first"
+                sub = if (searching) "Searching…" else if (asked) "Best match first" else "Newest first",
+                space = space
             )
             if (browsing != null) {
                 Text(
@@ -256,7 +258,7 @@ internal fun FindResults(
                     color = c.ink,
                     modifier = Modifier.padding(start = 6.dp, bottom = 6.dp).clickable(role = Role.Button, onClick = onClearBrowse).padding(10.dp)
                 )
-            }
+            } else Box(Modifier.height(12.dp))
         }
         item(key = "chips") {
             Row(
@@ -369,32 +371,34 @@ internal fun AnswerThread(
     }
     LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 28.dp)) {
         itemsIndexed(answers) { index, answered ->
-            AnswerBlock(answered, onOpenSource, onSave = { onSave(index) })
+            AnswerBlock(answered, first = index == 0, onOpenSource, onSave = { onSave(index) })
         }
         if (pending != null) {
-            item(key = "pending") { PendingBlock(pending) }
+            item(key = "pending") { PendingBlock(pending, first = answers.isEmpty()) }
         }
     }
 }
 
 @Composable
-private fun QuestionHeading(question: String, working: Boolean = false) {
+private fun QuestionHeading(question: String, first: Boolean, working: Boolean = false) {
     val c = LocalIndexColors.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Text(question, style = Ix.heavy(19f, -0.02f).copy(fontWeight = FontWeight(700), lineHeight = 24.sp), color = c.ink2, modifier = Modifier.padding(top = 18.dp, bottom = 9.dp))
-        if (working) IxSteadyWorkingRule() else IxRule()
+    // A long question is set smaller, so its answer stays in sight.
+    val size = if (question.length > 80) 22f else 30f
+    BandHeading("Ask", c.plainBand, Modifier.padding(top = if (first) 0.dp else 28.dp)) {
+        Text(question, style = Ix.heavy(size, -0.035f).copy(lineHeight = (size * 1.1f).sp), color = LocalIndexColors.current.ink, modifier = Modifier.padding(start = 12.dp, end = 16.dp, top = 14.dp, bottom = 14.dp))
     }
+    if (working) IxSteadyWorkingRule()
 }
 
 @Composable
-private fun AnswerBlock(answered: AnsweredAsk, onOpenSource: (Long) -> Unit, onSave: () -> Unit) {
+private fun AnswerBlock(answered: AnsweredAsk, first: Boolean, onOpenSource: (Long) -> Unit, onSave: () -> Unit) {
     val c = LocalIndexColors.current
     val clipboard = LocalClipboardManager.current
     val result = answered.result
     val text = remember(result.answer) { answerText(result.answer) }
     val seconds = answered.steps.sumOf { it.durationMs ?: 0L }.takeIf { it > 0 }?.let { EuropeanFormat.formatSeconds(it) }
     Column(Modifier.fillMaxWidth()) {
-        QuestionHeading(result.question)
+        QuestionHeading(result.question, first)
         Column(Modifier.padding(horizontal = 16.dp)) {
             val by = listOfNotNull(
                 "Kist",
@@ -452,10 +456,10 @@ private fun AnswerBlock(answered: AnsweredAsk, onOpenSource: (Long) -> Unit, onS
  * in large type with its seconds counting, and once the answer starts it is written out with a cursor at its end.
  */
 @Composable
-private fun PendingBlock(pending: PendingAsk) {
+private fun PendingBlock(pending: PendingAsk, first: Boolean) {
     val c = LocalIndexColors.current
     Column(Modifier.fillMaxWidth()) {
-        QuestionHeading(pending.question, working = true)
+        QuestionHeading(pending.question, first, working = true)
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             val writing = pending.partialAnswer.isNotBlank()
             val current = pending.steps.lastOrNull { it.finishedAtMs == null } ?: pending.steps.lastOrNull()

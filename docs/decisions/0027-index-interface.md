@@ -1,7 +1,7 @@
 # ADR 0027 — Index Interface
 
 - **Date:** 2026-12-21
-- **Status:** Accepted *(supersedes the UI of ADR 0011, ADR 0012, ADR 0018, ADR 0019 and ADR 0021)*
+- **Status:** Accepted *(supersedes the UI of ADR 0011, ADR 0012, ADR 0018, ADR 0019 and ADR 0021; headings, Space colours and the order of the memory page amended by [ADR 0029](0029-poster-blocks.md))*
 
 ## Context
 

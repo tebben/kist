@@ -428,6 +428,12 @@ private fun IndexAppContent(
         else -> null
     }
 
+    val barPage = when (page) {
+        IxPage.CALENDAR -> BarPage.CALENDAR
+        IxPage.MAP -> BarPage.MAP
+        IxPage.LIST -> if (finding) BarPage.FIND else BarPage.SAVE
+    }
+
     BackHandler(enabled = inspected != null || page != IxPage.LIST || finding || narrowed) {
         when {
             inspected != null -> inspector.back()
@@ -534,6 +540,7 @@ private fun IndexAppContent(
                             finding && (searching || narrowed) -> FindResults(
                                 query = vault.query,
                                 browsing = if (narrowed) narrowedLabel() else null,
+                                space = state.spaces.firstOrNull { it.id == vault.spaceId },
                                 onClearBrowse = {
                                     vault.spaceId = null
                                     vault.filter = null
@@ -602,11 +609,7 @@ private fun IndexAppContent(
                 if (finding && searching) closeMatches(vault.result.records, vault.result.ranks).size else null
             }
             IndexBar(
-                page = when (page) {
-                    IxPage.CALENDAR -> BarPage.CALENDAR
-                    IxPage.MAP -> BarPage.MAP
-                    IxPage.LIST -> if (finding) BarPage.FIND else BarPage.SAVE
-                },
+                page = barPage,
                 onSelectPage = ::selectPage,
                 // While an answer is being written the page above shows it; the bar does not repeat it.
                 status = status.takeUnless { ask.isQuerying && finding && page == IxPage.LIST },
@@ -662,6 +665,13 @@ private fun IndexAppContent(
                         mediaFile = container.resolveMediaFile(record.raw.mediaRelPath),
                         remind = reminderSettings.takeIf { it.enabled }?.let { record.raw.id !in it.muted },
                         onBack = { inspector.back() },
+                        page = barPage,
+                        onSelectPage = { next ->
+                            // The page you came from is right under the memory, so its own word only closes it.
+                            val from = barPage
+                            inspector.inspected = null
+                            if (next != from) selectPage(next)
+                        },
                         onOpenMedia = { openMedia(record) },
                         edits = MemoryEdits(
                             onSave = { inspector.save(record, it) },
@@ -835,7 +845,7 @@ private fun Wordmark(memoryCount: Int) {
 }
 
 /** The next dated thing in the archive: `NEXT  Tandarts, controle   Tue 12-22 · 09:40`. */
-private data class NextUp(val title: String, val whenLabel: String)
+private data class NextUp(val title: String, val whenLabel: String, val soon: Boolean)
 
 /** The memory of [memories] whose event comes first from [today] on. */
 internal fun nextEventIn(memories: List<MemoryRecord>, today: LocalDate): MemoryRecord? =
@@ -845,8 +855,11 @@ internal fun nextEventIn(memories: List<MemoryRecord>, today: LocalDate): Memory
 private fun nextUp(record: MemoryRecord): NextUp? {
     val today = KistClock.today()
     val event = entryEvent(record, today)?.takeIf { it.isUpcoming(today) } ?: return null
-    val label = IxDates.day(event.start.date, today) + (event.start.time?.let { " · $it" } ?: "")
-    return NextUp(rowText(record, event, null).title, label)
+    val day = event.start.date
+    // Within a day it is said in words, and the strip turns orange.
+    val soon = !day.isAfter(today.plusDays(1))
+    val label = (if (soon) countdownWords(day, today) else IxDates.day(day, today)) + (event.start.time?.let { " · $it" } ?: "")
+    return NextUp(rowText(record, event, null).title, label, soon)
 }
 
 private fun narrowLabel(space: String?, filter: VaultFilter?, place: String?): String =
@@ -959,13 +972,13 @@ private fun EntryList(
                 if (next != null && narrowedTo == null) {
                     item(key = "next") {
                         Row(
-                            Modifier.fillMaxWidth().background(c.strip).clickable(onClickLabel = "Open calendar", onClick = onOpenCalendar).padding(horizontal = 16.dp, vertical = 13.dp),
+                            Modifier.fillMaxWidth().background(if (next.soon) c.accent else c.strip).clickable(onClickLabel = "Open calendar", onClick = onOpenCalendar).padding(horizontal = 16.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = c.accent)
-                            Text(next.title, style = Ix.title.copy(fontSize = 15.5.sp), color = c.onStrip, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(next.whenLabel, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = c.onStrip.copy(alpha = 0.8f), maxLines = 1)
+                            Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = if (next.soon) c.onAccent else c.accent)
+                            Text(next.title, style = Ix.title.copy(fontSize = 15.5.sp), color = if (next.soon) c.onAccent else c.onStrip, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(next.whenLabel, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = (if (next.soon) c.onAccent else c.onStrip).copy(alpha = 0.8f), maxLines = 1)
                         }
                     }
                 }

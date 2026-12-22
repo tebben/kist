@@ -25,6 +25,9 @@ import io.github.tebben.kist.ui.map.MapBase
 import io.github.tebben.kist.ui.map.MapContent
 import io.github.tebben.kist.ui.map.MapPin
 import androidx.compose.foundation.background
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,7 +51,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -156,6 +158,9 @@ internal fun MemoryPage(
     mediaFile: File?,
     remind: Boolean?,
     onBack: () -> Unit,
+    /** The page of the bar this memory was opened from, and where a tap on a page goes. */
+    page: BarPage,
+    onSelectPage: (BarPage) -> Unit,
     onOpenMedia: () -> Unit,
     edits: MemoryEdits,
     onSetRemind: (Boolean) -> Unit,
@@ -201,99 +206,104 @@ internal fun MemoryPage(
     // The page swallows touches on its empty parts, so nothing under it (the bar's writing line) can be hit.
     Column(modifier.fillMaxSize().background(c.bg).clickable(interactionSource = null, indication = null) {}) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            if (isImage) {
-                // The photo runs edge to edge, like a plate in a book; the line under it is its caption.
-                Box(Modifier.fillMaxWidth().height(300.dp).background(c.sunk).clickable(onClickLabel = "View photo", onClick = onOpenMedia)) {
-                    LocalMemoryThumbnail(file = mediaFile!!, modifier = Modifier.fillMaxSize(), maxSidePx = ThumbnailCache.INSPECTOR_MAX_SIDE_PX, contentScale = ContentScale.Crop)
-                }
-            } else if (mediaFile != null) {
-                Row(
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp).fillMaxWidth().border(1.5.dp, c.line).clickable(onClickLabel = "Open file", onClick = onOpenMedia).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    IxIcon(IxGlyph.FILE, c.ink, 26.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(record.raw.mediaName ?: "File", style = Ix.title, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        IxLabel((record.raw.mediaExtension ?: "file") + " · tap to open")
-                    }
-                    IxIcon(IxGlyph.FORWARD, c.ink, 16.dp)
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(Modifier.size(10.dp).background(Color(record.space.colorHex)))
-                IxLabel("${record.space.name} · ${typeWord(record)}", color = c.ink, modifier = Modifier.weight(1f))
-                IxLabel(if (isImage) "${record.raw.code} · tap photo to enlarge" else record.raw.code)
-            }
-            // Work under way is said once, under the heading, in the working word; the page fills in after.
-            if (work != null) {
-                IxRule(Modifier.padding(horizontal = 16.dp))
-                if (!shown.reading) IxWorkingWord(workWords(work, record), Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
-            } else {
-                IxRule(Modifier.padding(horizontal = 16.dp))
-                if (aiWaitsForCharger) {
-                    IxLabel("Kist summarises it on the charger", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
-                }
-            }
-
-            // The one figure that matters, set as large as the page allows.
-            when {
-                event != null -> EventHero(event, today)
-                total != null -> TotalHero(total)
-            }
-
             val headline = when {
                 parts?.title != null -> if (event != null && !shown.plain) shown.title else parts.title
                 parts != null -> null
                 shown.plain -> null
                 else -> shown.title
             }
-            if (headline != null && shown.reading) {
-                // Nothing read yet: the headline is the working word, set large.
-                IxWorkingWord(
-                    headline.removeSuffix("…"),
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
-                    color = c.ink3,
-                    style = Ix.heavy(34f, -0.035f).copy(lineHeight = 37.sp),
-                    uppercase = false,
-                    thick = 4.dp
-                )
-            } else if (headline != null) {
-                Text(
-                    if (links != null) rememberTitleWithLinks(headline, links.onOpenCode) else AnnotatedString(headline),
-                    style = Ix.heavy(if (headline.length > 34) 28f else 34f, -0.035f).copy(lineHeight = if (headline.length > 34) 31.sp else 37.sp),
-                    color = c.ink,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)
-                )
-            }
-            when {
-                // Your own words, as you wrote them.
-                parts != null -> {
-                    // When the date was lifted out of the title into the figure above, the rest of that line follows here.
-                    val lifted = when {
-                        parts.title == null -> null
-                        event != null && !shown.plain -> shown.afterDate
-                        else -> null
-                    }
-                    val shop = shown.sub.takeIf { parts.title != null && record.mediaType == MediaType.RECEIPT }.orEmpty()
-                    val body = if (parts.title != null) listOfNotNull(lifted, parts.body.ifBlank { null }).joinToString("\n").ifBlank { shop } else userNote.orEmpty()
-                    if (body.isNotBlank()) {
-                        val reading = Ix.reading.copy(fontSize = 18.sp, lineHeight = 27.sp)
-                        // Empty lines left under the title stay, like those further down.
-                        val left = with(LocalDensity.current) { reading.lineHeight.toDp() } * parts.blankLines
-                        MemoryText(
-                            text = body,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (headline != null) 10.dp + left else 14.dp),
-                            style = reading,
-                            color = c.ink,
-                            onMemoryClick = links?.onOpenCode
-                        )
+            // Short words of your own that make no title, and a receipt's shop, say what this is: they belong in the heading.
+            val wordsInHead = parts != null && parts.title == null && userNote.orEmpty().length <= HEADING_WORDS_MAX
+            val shop = if (record.mediaType == MediaType.RECEIPT && parts?.title != null && parts.body.isBlank()) shown.sub?.takeIf { it.isNotBlank() } else null
+            BandHeading(
+                word = record.space.name,
+                fill = spaceTone(record.space.colorHex),
+                onBandClick = { editing = true },
+                bandClickLabel = "Change Space"
+            ) {
+                val c = LocalIndexColors.current
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    IxLabel(typeWord(record), color = c.ink, modifier = Modifier.weight(1f).clickable(onClickLabel = "Change type") { editing = true })
+                    IxLabel(record.raw.code)
+                }
+                // Work under way is said once, under the heading, in the working word; the page fills in after.
+                if (work != null) {
+                    IxRule(Modifier.padding(horizontal = 16.dp))
+                    if (!shown.reading) IxWorkingWord(workWords(work, record), Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
+                } else {
+                    IxRule(Modifier.padding(horizontal = 16.dp))
+                    if (aiWaitsForCharger) {
+                        IxLabel("Kist summarises it on the charger", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
                     }
                 }
-                // Nothing from you yet: what Kist made of it, said to be Kist's, with a way to name it yourself.
-                shown.plain -> {
-                    IxLabel("Described by Kist", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
-                    Text(shown.title, style = Ix.reading.copy(fontSize = 18.sp, lineHeight = 27.sp), color = c.ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp))
+
+                // The one figure that matters, set as large as the page allows.
+                when {
+                    event != null -> EventHero(event, today)
+                    total != null -> TotalHero(total)
+                }
+
+                if (headline != null && shown.reading) {
+                    // Nothing read yet: the headline is the working word, set large.
+                    IxWorkingWord(
+                        headline.removeSuffix("…"),
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
+                        color = c.ink3,
+                        style = Ix.heavy(34f, -0.035f).copy(lineHeight = 37.sp),
+                        uppercase = false,
+                        thick = 4.dp
+                    )
+                } else if (headline != null) {
+                    Text(
+                        if (links != null) rememberTitleWithLinks(headline, links.onOpenCode) else AnnotatedString(headline),
+                        style = Ix.heavy(if (headline.length > 34) 28f else 34f, -0.035f).copy(lineHeight = if (headline.length > 34) 31.sp else 37.sp),
+                        color = c.ink,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)
+                    )
+                }
+                if (shop != null) {
+                    Text(shop, style = Ix.title.copy(fontSize = 17.sp), color = c.ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
+                }
+                if (wordsInHead) {
+                    MemoryText(
+                        text = userNote.orEmpty(),
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                        style = HeadingWords,
+                        color = c.ink,
+                        onMemoryClick = links?.onOpenCode
+                    )
+                }
+                // Nothing from you yet: what Kist made of it, said to be Kist's.
+                if (parts == null && shown.plain && !shown.reading) {
+                    Text(shown.title, style = HeadingWords, color = c.ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+                    IxLabel("Described by Kist", modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+                }
+                Box(Modifier.height(14.dp))
+            }
+            if (isImage) {
+                // The photo runs edge to edge, like a plate in a book, hung from its heading.
+                Box(Modifier.fillMaxWidth().height(300.dp).background(c.sunk).clickable(onClickLabel = "View photo", onClick = onOpenMedia)) {
+                    LocalMemoryThumbnail(file = mediaFile, modifier = Modifier.fillMaxSize(), maxSidePx = ThumbnailCache.INSPECTOR_MAX_SIDE_PX, contentScale = ContentScale.Crop)
+                }
+            } else if (mediaFile != null) {
+                FileStrip(record.raw.mediaName ?: "File", record.raw.mediaExtension ?: "file", mediaFile, onOpenMedia)
+            }
+            // Your own words, as you wrote them.
+            if (parts != null && !wordsInHead) {
+                // When the date was lifted out of the title into the figure above, the rest of that line follows here.
+                val lifted = shown.afterDate.takeIf { parts.title != null && event != null && !shown.plain }
+                val body = if (parts.title != null) listOfNotNull(lifted, parts.body.ifBlank { null }).joinToString("\n") else userNote.orEmpty()
+                if (body.isNotBlank()) {
+                    val reading = Ix.reading.copy(fontSize = 18.sp, lineHeight = 27.sp)
+                    // Empty lines left under the title stay, like those further down.
+                    val left = with(LocalDensity.current) { reading.lineHeight.toDp() } * parts.blankLines
+                    MemoryText(
+                        text = body,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (headline != null) 10.dp + left else 14.dp),
+                        style = reading,
+                        color = c.ink,
+                        onMemoryClick = links?.onOpenCode
+                    )
                 }
             }
             if (parts == null && !shown.reading) {
@@ -314,40 +324,7 @@ internal fun MemoryPage(
                 }
             }
 
-            // The facts as a two-column table: a small label over each value.
-            val place = PlaceLabels.display(record)
-            val saved = (IxDates.parse(record.raw.capturedDate)?.let(IxDates::full) ?: record.raw.capturedDate) + " · ${record.raw.capturedTime}" + if (record.raw.isRedated) " (moved)" else ""
-            val facts = buildList {
-                event?.venue?.let { add(Fact("Venue", it)) }
-                add(Fact("Saved", saved) { editing = true })
-                if (place != null) add(Fact("Saved at", place, if (record.location != null) onShowOnMap else null))
-                add(Fact("Type", typeWord(record)) { editing = true })
-                add(Fact("Space", record.space.name) { editing = true })
-            }
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp)) {
-                IxRule(thick = 1.5.dp, color = c.line)
-                facts.chunked(2).forEach { pair ->
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                        pair.forEachIndexed { index, fact ->
-                            if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(c.hair))
-                            FactCell(fact, Modifier.weight(1f).padding(start = if (index > 0) 12.dp else 0.dp))
-                        }
-                        if (pair.size == 1) Box(Modifier.weight(1f))
-                    }
-                    IxRule(thick = 1.dp, color = c.hair)
-                }
-                if (record.derived.tags.isNotEmpty()) {
-                    Text(
-                        record.derived.tags.joinToString("  "),
-                        style = Ix.mono.copy(fontWeight = FontWeight(500), fontSize = 12.5.sp, lineHeight = 19.sp),
-                        color = c.ink2,
-                        modifier = Modifier.padding(top = 10.dp)
-                    )
-                }
-            }
-            if (record.location != null && mapBase != null) {
-                IndexMiniMap(record, mapBase, knownPlaces, place, onShowOnMap, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
-            }
+            // What Kist read in it comes first: it is about the photo or file right above.
             val summary = record.derived.summary?.takeIf { it.isNotBlank() && it.trim() != shown.title.trim() && it.trim() != userNote?.trim() }
             if (summary != null) {
                 Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp).height(IntrinsicSize.Min)) {
@@ -367,19 +344,55 @@ internal fun MemoryPage(
                     }
                 }
             }
+            // The facts as a two-column table: a small label over each value.
+            val place = PlaceLabels.display(record)
+            val saved = (IxDates.parse(record.raw.capturedDate)?.let(IxDates::full) ?: record.raw.capturedDate) + " · ${record.raw.capturedTime}" + if (record.raw.isRedated) " (moved)" else ""
+            val facts = buildList {
+                event?.venue?.let { add(Fact("Venue", it)) }
+                add(Fact("Saved", saved) { editing = true })
+                if (place != null) add(Fact("Saved at", place, if (record.location != null) onShowOnMap else null))
+            }
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp)) {
+                IxRule(thick = 1.5.dp, color = c.line)
+                facts.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                        pair.forEachIndexed { index, fact ->
+                            if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(c.hair))
+                            FactCell(fact, Modifier.weight(1f).padding(start = if (index > 0) 12.dp else 0.dp))
+                        }
+                        if (pair.size == 1 && facts.size > 1) Box(Modifier.weight(1f))
+                    }
+                    IxRule(thick = 1.dp, color = c.hair)
+                }
+                if (record.derived.tags.isNotEmpty()) {
+                    Text(
+                        record.derived.tags.joinToString("  "),
+                        style = Ix.mono.copy(fontWeight = FontWeight(500), fontSize = 12.5.sp, lineHeight = 19.sp),
+                        color = c.ink2,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                }
+            }
+            if (record.location != null && mapBase != null) {
+                IndexMiniMap(record, mapBase, knownPlaces, onShowOnMap, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+            }
             if (links != null) LinkedSection(links, onAdd = { linking = true })
         }
         val upcoming = event?.takeIf { it.isUpcoming(today) }
-        PageFoot("Back", onBack) {
-            when {
-                upcoming != null && remind != null ->
-                    IxKey(if (remind) "Reminder on" else "Remind me", { onSetRemind(!remind) }, icon = if (remind) IxGlyph.CHECK else IxGlyph.BELL, style = if (remind) IxKeyStyle.FILLED else IxKeyStyle.PRIMARY)
-                upcoming != null ->
-                    IxKey("Calendar", { onAddToCalendar(upcoming.start) }, icon = IxGlyph.CALENDAR, style = IxKeyStyle.PRIMARY)
-            }
-            IxKey("Edit", { editing = true }, icon = IxGlyph.EDIT)
-            IxKey(null, { menu = true }, Modifier.width(46.dp), icon = IxGlyph.MORE, description = "More")
-        }
+        MemoryFoot(
+            onBack = onBack,
+            action = when {
+                upcoming == null -> null
+                remind == null -> "Add to calendar"
+                remind -> "Reminder on"
+                else -> "Remind me"
+            },
+            onAction = { if (remind == null) upcoming?.let { onAddToCalendar(it.start) } else onSetRemind(!remind) },
+            onEdit = { editing = true },
+            onMore = { menu = true },
+            page = page,
+            onSelectPage = onSelectPage
+        )
     }
 
     if (menu) {
@@ -413,6 +426,99 @@ internal fun MemoryPage(
     }
 }
 
+/** The longest note without a title that is set in the heading; a longer one is reading text under it. */
+private const val HEADING_WORDS_MAX = 160
+
+private val HeadingWords = Ix.title.copy(fontSize = 19.sp, lineHeight = 25.sp)
+
+/**
+ * A kept file, hung from the heading: its kind in the column of the Space band, its name beside it. Under a PDF
+ * stands the top of its first page, so a ticket can show its code without being opened.
+ */
+@Composable
+internal fun FileStrip(name: String, extension: String, file: File, onOpen: () -> Unit) {
+    val c = LocalIndexColors.current
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open file", onClick = onOpen)) {
+        Row(Modifier.fillMaxWidth().height(64.dp).background(c.sunk), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(BAND_WIDTH).fillMaxHeight().background(c.plainBand), contentAlignment = Alignment.Center) {
+                Text(extension.uppercase().take(4), style = Ix.heavy(18f / LocalDensity.current.fontScale, -0.03f), color = inkOn(c.plainBand), maxLines = 1, softWrap = false)
+            }
+            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                Text(name.removeSuffix(".$extension"), style = Ix.title, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                IxLabel("Tap to open")
+            }
+            IxIcon(IxGlyph.FORWARD, c.ink, 16.dp, Modifier.padding(horizontal = 16.dp))
+        }
+        if (extension.equals("pdf", ignoreCase = true)) PdfPage(file)
+    }
+}
+
+/** The top of a PDF's first page. Its room is kept while it is drawn, and given back when it cannot be. */
+@Composable
+private fun PdfPage(file: File) {
+    val c = LocalIndexColors.current
+    var failed by remember(file) { mutableStateOf(false) }
+    val drawn by produceState(ThumbnailCache.get(ThumbnailCache.pdfPageKey(file)), file) {
+        value = ThumbnailCache.loadPdfPage(file)
+        failed = value == null
+    }
+    if (failed) return
+    val page = drawn
+    BoxWithConstraints(Modifier.fillMaxWidth().background(c.sunk)) {
+        if (page == null) Box(Modifier.height(PDF_PAGE_HEIGHT)) else Image(
+            bitmap = page,
+            contentDescription = "First page",
+            modifier = Modifier.fillMaxWidth().height(minOf(PDF_PAGE_HEIGHT, maxWidth * page.height / page.width)),
+            alignment = Alignment.TopCenter,
+            contentScale = ContentScale.FillWidth
+        )
+    }
+    IxRule(thick = 1.dp, color = c.hair)
+}
+
+private val PDF_PAGE_HEIGHT = 300.dp
+
+/**
+ * The foot of a memory: what you can do with it stands where the writing line stands on Save, and under it the
+ * bar's pages stay where they always are.
+ */
+@Composable
+private fun MemoryFoot(onBack: () -> Unit, action: String?, onAction: () -> Unit, onEdit: () -> Unit, onMore: () -> Unit, page: BarPage, onSelectPage: (BarPage) -> Unit) {
+    val c = LocalIndexColors.current
+    Column(Modifier.fillMaxWidth().background(c.bg)) {
+        IxRule()
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxHeight().clickable(role = Role.Button, onClick = onBack).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IxIcon(IxGlyph.BACK, c.ink, 18.dp)
+                Text("Back", style = Ix.title, color = c.ink, maxLines = 1)
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                if (action != null) {
+                    Box(Modifier.fillMaxHeight().clickable(role = Role.Button, onClick = onAction).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                        Text(action, style = Ix.title, color = c.accentInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            FootTool(IxGlyph.EDIT, "Edit", onEdit)
+            FootTool(IxGlyph.MORE, "More", onMore)
+        }
+        IxRule(Modifier.padding(horizontal = 16.dp), thick = 1.dp, color = c.hair)
+        BarPages(page, onSelectPage)
+    }
+}
+
+@Composable
+private fun FootTool(icon: IxGlyph, description: String, onClick: () -> Unit) {
+    Box(
+        Modifier.width(44.dp).fillMaxHeight().clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = description },
+        contentAlignment = Alignment.Center
+    ) { IxIcon(icon, LocalIndexColors.current.ink, 22.dp) }
+}
+
 /** The day of an event as the page's figure: `22` beside `DEC 2026 · TUE`, the time, and how far away it is. */
 @Composable
 private fun EventHero(event: MemoryEvent, today: java.time.LocalDate) {
@@ -428,7 +534,6 @@ private fun EventHero(event: MemoryEvent, today: java.time.LocalDate) {
             Text(line, style = Ix.title.copy(fontSize = 15.sp), color = if (upcoming) c.accentInk else c.ink3)
         }
     }
-    IxRule(Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp), thick = 1.dp, color = c.hair)
 }
 
 /** A receipt's total as the page's figure. */
@@ -443,7 +548,6 @@ private fun TotalHero(total: String) {
             IxLabel(label)
         }
     }
-    IxRule(Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp), thick = 1.dp, color = c.hair)
 }
 
 private class Fact(val label: String, val value: String, val onClick: (() -> Unit)? = null)
@@ -465,17 +569,12 @@ private fun FactCell(fact: Fact, modifier: Modifier = Modifier) {
 
 /** Where it was saved: a still map with its pin in a square frame. Tap opens the full map on that spot. */
 @Composable
-private fun IndexMiniMap(record: MemoryRecord, base: MapBase, knownPlaces: List<KnownPlace>, place: String?, onShowOnMap: () -> Unit, modifier: Modifier = Modifier) {
+private fun IndexMiniMap(record: MemoryRecord, base: MapBase, knownPlaces: List<KnownPlace>, onShowOnMap: () -> Unit, modifier: Modifier = Modifier) {
     val location = record.location ?: return
     val c = LocalIndexColors.current
     val controller = remember(record.raw.id) { KistMapController() }
     Column(modifier) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IxLabel(listOfNotNull("Saved at", place).joinToString(" · "), modifier = Modifier.weight(1f))
-            IxLabel("Open map", color = c.ink)
-            IxIcon(IxGlyph.FORWARD, c.ink, 11.dp, Modifier.padding(start = 4.dp))
-        }
-        Box(Modifier.fillMaxWidth().height(150.dp).border(1.5.dp, c.line).padding(1.5.dp)) {
+        Box(Modifier.fillMaxWidth().height(110.dp).border(1.5.dp, c.line).padding(1.5.dp)) {
             KistMap(
                 content = MapContent(
                     pins = listOf(MapPin(record.raw.id, location.latitude, location.longitude)),

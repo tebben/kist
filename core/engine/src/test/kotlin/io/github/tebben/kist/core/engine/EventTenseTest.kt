@@ -80,6 +80,15 @@ class EventTenseTest {
     }
 
     @Test
+    fun `a price does not cost a memory the stored date its text leaves out`() {
+        val stored = listOf(EventDate(LocalDate.of(2026, 12, 18), LocalTime.of(20, 0)))
+        val ticket = testRecord(
+            1, "Concert in Paard", "Aanvang 20:00\nPrijs € 24,50", MemoryKind.FILE, MediaType.TICKET, eventDates = stored
+        )
+        assertEquals(stored.single(), EventResolver.resolve(ticket, today)!!.start)
+    }
+
+    @Test
     fun `two photos without a note on one day are two agenda entries`() {
         val photos = listOf("Concert Lucas Meijer", "Museum Voorlinden").mapIndexed { i, name ->
             testRecord(i + 1L, "Captured image", "$name\nDatum: 23 december 2026\nEntree", MemoryKind.IMAGE, MediaType.TICKET)

@@ -130,13 +130,13 @@ object EventResolver {
 
     /**
      * The dates stored with [record]. Rows from before [ClockTimes] knew about amounts can hold a price as a time
-     * (`12.50 euro`); those are read again from the text.
+     * (`12.50 euro`); those are read again from the text, unless it names no date itself.
      */
     private fun eventDatesOf(record: MemoryRecord): List<EventDate> {
         val stored = record.derived.eventDates
         if (stored.none { it.time != null }) return stored
         val text = listOfNotNull(record.raw.text, record.derived.ocrText).joinToString("\n")
-        return if (MoneyText.find(text).isEmpty()) stored else EventDateExtractor.extract(text)
+        return if (MoneyText.find(text).isEmpty()) stored else EventDateExtractor.extract(text).ifEmpty { stored }
     }
 
     fun resolve(

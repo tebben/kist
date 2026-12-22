@@ -219,7 +219,7 @@ private fun BarGutter(value: String, label: String) {
  * page only narrows it. Touch areas meet halfway between two words and run on to the screen's edges.
  */
 @Composable
-private fun BarPages(current: BarPage, onSelect: (BarPage) -> Unit) {
+internal fun BarPages(current: BarPage, onSelect: (BarPage) -> Unit) {
     val density = LocalDensity.current
     // The words stop growing where four of them would no longer fit on a narrow phone.
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {

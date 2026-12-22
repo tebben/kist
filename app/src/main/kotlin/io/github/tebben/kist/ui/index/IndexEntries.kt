@@ -3,7 +3,6 @@ package io.github.tebben.kist.ui.index
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -378,7 +377,7 @@ internal fun EntryRow(
                 if (meta.isNotEmpty() || workLabel) {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (workLabel && work != null) IxWorkingWord(workWords(work, record))
-                        if (record.space.id != DefaultSpaces.Inbox.id) Box(Modifier.size(8.dp).background(Color(record.space.colorHex)))
+                        if (record.space.id != DefaultSpaces.Inbox.id) Box(Modifier.size(8.dp).background(spaceTone(record.space.colorHex)))
                         if (meta.isNotEmpty()) IxLabel(meta)
                     }
                 }
@@ -547,18 +546,16 @@ private fun androidx.compose.foundation.layout.BoxScope.ReadingVeil() {
 }
 
 /** Name, dotted leader, number: one line of the Index. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun LeaderRow(name: String, value: String?, onClick: () -> Unit, modifier: Modifier = Modifier, swatch: Color? = null, onLongClick: (() -> Unit)? = null) {
+internal fun LeaderRow(name: String, value: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalIndexColors.current
     Row(
         modifier
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Edit $name" else null)
+            .clickable(onClick = onClick)
             .height(40.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (swatch != null) Box(Modifier.size(11.dp).background(swatch))
         // The number is measured first, so a long name is cut short instead of pushing it off the line.
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(name, style = Ix.title.copy(fontSize = 15.5.sp), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -575,26 +572,6 @@ internal fun PosterWordmark(modifier: Modifier = Modifier, size: Float = 112f) {
     Row(modifier, verticalAlignment = Alignment.Bottom) {
         Text("Kist", style = Ix.heavy(size, -0.06f).copy(lineHeight = (size * 0.95f).sp), color = c.ink, maxLines = 1, softWrap = false)
         Box(Modifier.padding(start = (size * 0.06f).dp, bottom = (size * 0.2f).dp).size((size * 0.19f).dp).background(c.accent))
-    }
-}
-
-/**
- * Where a month starts in the list: its three letters set very large, the year and how many entries it holds beside
- * them. Days of the last two weeks keep the smaller [DayHeading]; from there back the list is counted in months.
- */
-@Composable
-internal fun MonthHeading(month: String, year: String, count: Int, days: IntArray? = null) {
-    val c = LocalIndexColors.current
-    Column(Modifier.fillMaxWidth().background(c.bg).padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 30.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
-            Text(month.uppercase(Locale.ENGLISH), style = Ix.heavy(84f, -0.06f).copy(lineHeight = 80.sp), color = c.ink, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
-            Column(Modifier.padding(bottom = 13.dp), horizontalAlignment = Alignment.End) {
-                Text(year, style = Ix.heavy(20f, -0.02f), color = c.ink)
-                IxLabel(if (count == 1) "1 entry" else "$count entries")
-            }
-        }
-        IxRule(thick = 3.dp)
-        if (days != null) MonthDayStrip(days, Modifier.padding(top = 8.dp, bottom = 2.dp))
     }
 }
 
