@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryEvent
 import io.github.tebben.kist.core.model.MemoryRecord
@@ -52,7 +53,7 @@ object EventAgenda {
                 val all = listOf(seed) + same
                 val lead = all.sortedWith(
                     compareByDescending<DatedMemory> { it.record.mediaType == MediaType.TICKET }
-                        .thenByDescending { it.record.raw.text.isNotBlank() }
+                        .thenByDescending { ownText(it.record) != null }
                         .thenBy { it.record.raw.id }
                 ).first()
                 out += lead.copy(copies = all.size)
@@ -69,8 +70,12 @@ object EventAgenda {
         "donderdag", "vrijdag"
     )
 
+    /** The user's note; the "Captured image" Kist fills in for a photo without one says nothing about the event. */
+    private fun ownText(record: MemoryRecord): String? =
+        record.raw.text.takeUnless { it.isBlank() || CapturePlaceholders.isPlaceholder(it) }
+
     private fun significantWords(record: MemoryRecord): Set<String> =
-        wordPattern.findAll(listOfNotNull(record.raw.text, record.derived.summary, record.derived.ocrText?.take(400)).joinToString(" "))
+        wordPattern.findAll(listOfNotNull(ownText(record), record.derived.summary, record.derived.ocrText?.take(400)).joinToString(" "))
             .map { it.value.lowercase() }
             .filter { it !in commonWords && it.any(Char::isLetter) }
             .toSet()

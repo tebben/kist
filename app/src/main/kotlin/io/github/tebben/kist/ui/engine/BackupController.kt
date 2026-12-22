@@ -92,7 +92,10 @@ class BackupController(
         pendingExportPassphrase = null
         if (uri == null || passphrase == null) {
             passphrase?.fill(' ')
-            _state.value = BackupUiState.Idle
+            // Android closed Kist while the picker was open: the passphrase is gone, and the picker made an empty file.
+            if (uri != null) deleteQuietly(uri)
+            _state.value = if (uri == null) BackupUiState.Idle
+            else BackupUiState.Failed("Backup not saved", "Kist was closed while you picked a place. Nothing was saved. Start the backup again.")
             return
         }
         val title = "Exporting backup"

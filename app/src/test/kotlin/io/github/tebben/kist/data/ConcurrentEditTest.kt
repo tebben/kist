@@ -6,6 +6,7 @@ import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.engine.EmbeddingEngine
+import io.github.tebben.kist.core.engine.TaggedVector
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,8 @@ class ConcurrentEditTest {
             gate?.let { entered.complete(Unit); it.await() }
             return inner.embedDocument(text)
         }
+
+        override suspend fun embedDocumentTagged(text: String) = TaggedVector(embedDocument(text), inner.modelId)
     }
 
     private fun gatedRepo(): Pair<KistRepository, GatedEmbedding> {

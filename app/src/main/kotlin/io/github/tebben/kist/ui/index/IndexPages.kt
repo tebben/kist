@@ -192,7 +192,6 @@ internal fun MemoryPage(
     val isImage = mediaFile != null && record.raw.kind != MemoryKind.FILE
 
     // Back leaves the edit page first; the memory itself stays open under it.
-    BackHandler(enabled = editing) { editing = false }
     if (editing) {
         MemoryEditPage(record, spaces, edits, onClose = { editing = false }, modifier = modifier)
         return
@@ -290,10 +289,10 @@ internal fun MemoryPage(
                 FileStrip(record.raw.mediaName ?: "File", record.raw.mediaExtension ?: "file", mediaFile, onOpenMedia)
             }
             // Your own words, as you wrote them.
-            if (parts != null && !wordsInHead && shop == null) {
+            if (parts != null && !wordsInHead) {
                 // When the date was lifted out of the title into the figure above, the rest of that line follows here.
-                val lifted = if (parts.title != null && ((event != null && !shown.plain) || record.mediaType == MediaType.RECEIPT)) shown.sub.orEmpty() else ""
-                val body = if (parts.title != null) parts.body.ifBlank { lifted } else userNote.orEmpty()
+                val lifted = shown.afterDate.takeIf { parts.title != null && event != null && !shown.plain }
+                val body = if (parts.title != null) listOfNotNull(lifted, parts.body.ifBlank { null }).joinToString("\n") else userNote.orEmpty()
                 if (body.isNotBlank()) {
                     val reading = Ix.reading.copy(fontSize = 18.sp, lineHeight = 27.sp)
                     // Empty lines left under the title stay, like those further down.
@@ -675,6 +674,9 @@ internal fun shareMemory(context: Context, record: MemoryRecord, mediaFile: File
             "md" -> "text/markdown"
             "png" -> "image/png"
             "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "heic" -> "image/heic"
+            "avif" -> "image/avif"
             else -> "image/jpeg"
         }
         intent.putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

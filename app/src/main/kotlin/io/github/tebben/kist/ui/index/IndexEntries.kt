@@ -31,6 +31,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.tebben.kist.core.model.EuropeanFormat
+import io.github.tebben.kist.core.model.MoneyText
+import io.github.tebben.kist.core.engine.ReceiptIdentity
 import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.engine.EventResolver
@@ -56,7 +59,11 @@ import java.util.Locale
  * What one entry says. [plain] means the first line is a sentence, not a name: it is set as running text instead of
  * a headline. [byKist] means Kist wrote it (a caption or summary), because the user wrote nothing.
  */
-internal data class EntryText(val title: String, val sub: String?, val reading: Boolean, val plain: Boolean = false, val byKist: Boolean = false)
+internal data class EntryText(
+    val title: String, val sub: String?, val reading: Boolean, val plain: Boolean = false, val byKist: Boolean = false,
+    /** What followed the event's date on the title's own line (`Dr. Kuipers`); also the start of [sub]. */
+    val afterDate: String? = null
+)
 
 private val LONG_REFERENCE = Regex("""^[A-Z]{2}\d{2}[A-Z0-9]{8,}$|^[\d\s-]{10,}$""")
 
@@ -180,15 +187,16 @@ internal fun entryEvent(record: MemoryRecord, today: LocalDate = KistClock.today
 }
 
 private val DATE_IN_TITLE = Regex("""\s*(?:\b(?:on|op|at|om)\s+)?\d{4}-\d{2}-\d{2}(?:\s*(?:at|om)?\s*\d{1,2}[.:]\d{2})?""")
-private val AMOUNT_IN_TITLE = Regex("""\s*(€|EUR)\s?\d{1,6}(?:[.,]\d{2})?""")
 
 /** A note's own amount (`Paid € 34,50 for…`), shown as a figure on the right like a receipt total. */
 internal fun noteAmount(record: MemoryRecord): String? {
     if (record.raw.kind != MemoryKind.FACT || CapturePlaceholders.isPlaceholder(record.raw.text)) return null
     val line = record.raw.text.lineSequence().firstOrNull { it.isNotBlank() } ?: return null
-    val found = AMOUNT_IN_TITLE.findAll(line).toList()
     // Two amounts on a line are a sum or a comparison, not one price to pull out.
-    return found.singleOrNull()?.value?.trim()?.replace("EUR", "€")
+    val found = MoneyText.find(line).singleOrNull()?.takeIf { it.currency == "€" } ?: return null
+    val figure = EuropeanFormat.formatEuro(found.cents)
+    val hasCents = Regex("""[.,]\d{2}(?!\d)""").containsMatchIn(line.substring(found.range))
+    return if (hasCents) figure else figure.removeSuffix(",00")
 }
 
 /**
@@ -201,13 +209,14 @@ internal fun rowText(record: MemoryRecord, event: MemoryEvent?, amount: String?)
     if (shown.reading) return shown
     var title = shown.title
     if (event != null) title = DATE_IN_TITLE.replaceFirst(title, "")
-    if (amount != null && record.mediaType != MediaType.RECEIPT) title = AMOUNT_IN_TITLE.replaceFirst(title, "")
+    if (amount != null && record.mediaType != MediaType.RECEIPT) MoneyText.find(title).firstOrNull()?.let { title = title.removeRange(it.range) }
     title = title.replace(Regex("""\s+"""), " ").replace(" ,", ",").trim().trim(',', ';', ':', '-').trim()
     if (title == shown.title || title.length < 4) return shown
     val comma = title.indexOf(", ")
     if (event != null && comma >= 4) {
-        val rest = listOfNotNull(title.substring(comma + 2), shown.sub).joinToString(" ")
-        return EntryText(title.substring(0, comma), rest, false, byKist = shown.byKist)
+        val afterDate = title.substring(comma + 2)
+        val rest = listOfNotNull(afterDate, shown.sub).joinToString(" ")
+        return EntryText(title.substring(0, comma), rest, false, byKist = shown.byKist, afterDate = afterDate)
     }
     return shown.copy(title = title)
 }
@@ -233,13 +242,12 @@ internal fun queryTerms(query: String): List<String> =
 
 internal fun matchReason(record: MemoryRecord, shown: EntryText, terms: List<String>): MatchReason? {
     if (terms.isEmpty()) return null
-    val visible = (shown.title + " " + shown.sub.orEmpty()).lowercase(Locale.ROOT)
-    if (terms.any { visible.contains(it) }) return null
+    val visible = shown.title + " " + shown.sub.orEmpty()
+    if (terms.any { visible.contains(it, ignoreCase = true) }) return null
     fun snippetIn(text: String?): String? {
         if (text.isNullOrBlank()) return null
         val flat = text.replace(Regex("""\s+"""), " ")
-        val lower = flat.lowercase(Locale.ROOT)
-        val at = terms.firstNotNullOfOrNull { term -> lower.indexOf(term).takeIf { it >= 0 } } ?: return null
+        val at = terms.firstNotNullOfOrNull { term -> flat.indexOf(term, ignoreCase = true).takeIf { it >= 0 } } ?: return null
         val from = (at - 28).coerceAtLeast(0)
         val to = (at + 52).coerceAtMost(flat.length)
         return (if (from > 0) "…" else "") + flat.substring(from, to).trim() + (if (to < flat.length) "…" else "")
@@ -270,10 +278,10 @@ internal fun highlighted(text: String, terms: List<String>): AnnotatedString {
                 append(text)
                 return@buildAnnotatedString
             }
-            val lower = text.lowercase(Locale.ROOT)
+            // Matched in the text itself: a lowercased copy can be longer ("İ"), and its positions would not fit.
             var i = 0
             while (i < text.length) {
-                val hit = terms.mapNotNull { term -> lower.indexOf(term, i).takeIf { it >= 0 }?.let { it to term.length } }
+                val hit = terms.mapNotNull { term -> text.indexOf(term, i, ignoreCase = true).takeIf { it >= 0 }?.let { it to term.length } }
                     .minByOrNull { it.first }
                 if (hit == null) {
                     append(text.substring(i))
@@ -567,10 +575,10 @@ internal fun PosterWordmark(modifier: Modifier = Modifier, size: Float = 112f) {
     }
 }
 
-/** Receipt totals added up per currency, largest first: what a list of receipts comes to. */
+/** Receipt totals added up per currency, largest first: what a list of receipts comes to, each purchase once. */
 internal fun receiptSums(records: List<MemoryRecord>): List<Pair<String, Long>> {
     val sums = linkedMapOf<String, Long>()
-    records.forEach { record ->
+    ReceiptIdentity.distinctPurchases(records).forEach { record ->
         val (label, whole, cents) = moneyParts(receiptTotal(record) ?: return@forEach)
         val units = whole.filter { it.isDigit() }.toLongOrNull() ?: return@forEach
         val part = cents?.filter { it.isDigit() }?.padEnd(2, '0')?.take(2)?.toLongOrNull() ?: 0L

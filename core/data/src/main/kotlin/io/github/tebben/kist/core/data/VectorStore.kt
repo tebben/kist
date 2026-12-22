@@ -38,11 +38,22 @@ internal class VectorStore(
             put("dimensions", vector.size)
             put("vector_blob", VectorCodec.toBytes(vector))
         })
+        // The stand-in answered for the real model: its older vector is of words that may have changed, so without it
+        // the memory counts as missing one and is embedded again.
+        val expected = embeddingEngine.indexModelId
+        if (kind == VectorKind.TEXT && modelId != expected) {
+            db.delete(KistDatabaseHelper.VECTOR_TABLE, "memory_id = ? AND model_id = ? AND kind = ?", arrayOf(memoryId.toString(), expected, kind.name))
+        }
     }
 
-    fun has(memoryId: Long, modelId: String, kind: VectorKind): Boolean =
+    /**
+     * Whether [memoryId] has a usable vector from [modelId], [dimensions] wide. A row of another width does not count:
+     * earlier versions could store the stand-in's vector under the real model's name. An empty one does: it marks an
+     * image nothing can be made of.
+     */
+    fun has(memoryId: Long, modelId: String, dimensions: Int, kind: VectorKind): Boolean =
         dbHelper.readableDatabase.rawQuery(
-            "SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE memory_id = ? AND model_id = ? AND kind = ?",
+            "SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE memory_id = ? AND model_id = ? AND kind = ? AND dimensions IN (0, $dimensions)",
             arrayOf(memoryId.toString(), modelId, kind.name)
         ).use { it.moveToFirst() }
 
@@ -54,15 +65,15 @@ internal class VectorStore(
         ).use { c -> if (c.moveToFirst()) VectorCodec.fromBytes(c.getBlob(1), c.getInt(0)).takeIf { it.isNotEmpty() } else null }
 
     /** Memories that still need a vector from the active model: text for all, image for photos when it reads images. */
-    fun staleIds(modelId: String, withImages: Boolean): List<Long> {
+    fun staleIds(modelId: String, dimensions: Int, withImages: Boolean): List<Long> {
         val sql = buildString {
             append("SELECT r.id FROM raw_memories r JOIN derived_enrichments d ON d.memory_id = r.id ")
             append("WHERE d.status != ? AND (NOT EXISTS (SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} v ")
-            append("WHERE v.memory_id = r.id AND v.model_id = ? AND v.kind = 'TEXT')")
+            append("WHERE v.memory_id = r.id AND v.model_id = ? AND v.kind = 'TEXT' AND v.dimensions IN (0, $dimensions))")
             if (withImages) {
                 append(" OR (r.kind IN ($IMAGE_KINDS_SQL) AND r.media_rel_path IS NOT NULL AND NOT EXISTS (")
                 append("SELECT 1 FROM ${KistDatabaseHelper.VECTOR_TABLE} v ")
-                append("WHERE v.memory_id = r.id AND v.model_id = ? AND v.kind = 'IMAGE'))")
+                append("WHERE v.memory_id = r.id AND v.model_id = ? AND v.kind = 'IMAGE' AND v.dimensions IN (0, $dimensions)))")
             }
             append(") ORDER BY r.id DESC")
         }
@@ -80,7 +91,7 @@ internal class VectorStore(
     fun coverage(modelId: String): VectorCoverage =
         dbHelper.readableDatabase.rawQuery(
             """
-            SELECT SUM(kind = 'TEXT'), SUM(kind = 'IMAGE') FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE model_id = ?
+            SELECT SUM(kind = 'TEXT'), SUM(kind = 'IMAGE') FROM ${KistDatabaseHelper.VECTOR_TABLE} WHERE model_id = ? AND dimensions > 0
             """.trimIndent(),
             arrayOf(modelId)
         ).use { c -> if (c.moveToFirst()) VectorCoverage(c.getInt(0), c.getInt(1)) else VectorCoverage(0, 0) }
@@ -113,10 +124,9 @@ internal class VectorStore(
      */
     suspend fun embedQueryCached(query: String): FloatArray {
         synchronized(queryVectorCache) { queryVectorCache["${embeddingEngine.modelId}|$query"] }?.let { return it }
-        val vector = embeddingEngine.embedQuery(query)
-        val key = "${embeddingEngine.modelId}|$query"
-        synchronized(queryVectorCache) { queryVectorCache[key] = vector }
-        return vector
+        val vector = embeddingEngine.embedQueryTagged(query)
+        synchronized(queryVectorCache) { queryVectorCache["${vector.modelId}|$query"] = vector.values }
+        return vector.values
     }
 
     /** Drops the in-memory caches; called when Android reports memory pressure. */

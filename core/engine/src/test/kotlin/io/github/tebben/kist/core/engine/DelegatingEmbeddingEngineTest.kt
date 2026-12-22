@@ -124,4 +124,18 @@ class DelegatingEmbeddingEngineTest {
         assertEquals(1, loads)
         assertEquals(listOf("begin", "end"), used)
     }
+
+    @Test
+    fun `a vector carries the model that made it, also when the real one is loaded afterwards`() = runBlocking {
+        val primary = FakePrimary()
+        val fallback = LocalHeuristicEmbeddingEngine()
+        val engine = DelegatingEmbeddingEngine(primary, fallback, ensurePrimaryLoaded = { false }, isPrimaryAvailable = { true })
+
+        val vector = engine.embedDocumentTagged("koffie met Marieke")
+        primary.ready = true
+
+        assertEquals(fallback.modelId, vector.modelId)
+        assertEquals(fallback.dimensions, vector.values.size)
+        assertEquals(primary.modelId, engine.embedDocumentTagged("koffie met Marieke").modelId)
+    }
 }

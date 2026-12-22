@@ -7,6 +7,7 @@ import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryEvent
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
+import io.github.tebben.kist.core.model.MoneyText
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -23,9 +24,11 @@ import java.time.temporal.TemporalAdjusters
  * - in receipts and documents: only a due date (vervaldatum, due date) or a date next to an event word, never the
  *   purchase or invoice date;
  * - date ranges (`18 t/m 20 juli`) as one event over several days;
- * - dates without a year (`vr 18 dec`) as the next such day after the memory was saved;
+ * - dates without a year (`vr 18 dec`) as the next such day after the memory was saved, or the last one before it when
+ *   the note tells about it in the past ("het concert was op 3 december", see [EventTense]);
  * - in notes typed in Kist: relative days (`zaterdag`, `morgen`, `volgende week dinsdag`), read against the moment the
- *   note was saved. Screenshots and documents are skipped: their "zaterdag" depends on when they were made.
+ *   note was saved, unless the note looks back ("afgelopen zaterdag") or tells a habit ("elke dinsdag"). Screenshots
+ *   and documents are skipped: their "zaterdag" depends on when they were made.
  *
  * When several dates qualify, the primary one is: with a time and an event word, then with a time, then with an event
  * word; ties go to the soonest one from today on, else the latest one before.
@@ -51,9 +54,6 @@ object EventResolver {
         """(?i)(factuurdatum|factuur datum|besteldatum|orderdatum|aankoopdatum|datum aankoop|bestelling geplaatst|""" +
             """invoice date|order date|purchase date|date of issue|uitgiftedatum|afgedrukt|printed|kassabon)"""
     )
-
-    // `[\:` not `[:`: Android's ICU regex reads `[:` as a POSIX property (`[:alpha:]`) and throws on device.
-    private val timePattern = Regex("""(?<![\d.,:])([01]?\d|2[0-3])[\:.]([0-5]\d)(?![\d.,:])""")
 
     private val yearlessPattern = Regex("""(?i)\b(\d{1,2})\s+([a-zà-ÿ]{3,10})\.?\b(?!\s*[,.]?\s*\d{4})""")
 
@@ -90,9 +90,13 @@ object EventResolver {
     /** `over 99 dagen` is a duration, not a plan. */
     private const val MAX_COUNT = 60L
 
-    /** `over 3 dagen`, `over twee weken`, `in 5 days`, `in a week`. */
+    /**
+     * `over 3 dagen`, `over twee weken`, `in 5 days`, `in a week`. Dutch "in 3 dagen" and English "over 3 days" say how
+     * long something takes, not when it is.
+     */
     private val inCountDays = Regex(
-        """(?i)\b(?:over|in)\s+(\d{1,2}|${countWords.keys.joinToString("|")})\s+(dagen|dag|days|day|weken|week|weeks)\b"""
+        """(?i)\b(?:over\s+(\d{1,2}|${countWords.keys.joinToString("|")})\s+(dagen|dag|weken|week)|""" +
+            """in\s+(\d{1,2}|${countWords.keys.joinToString("|")})\s+(days|day|weeks|week))\b"""
     )
     private val dayAfterTomorrow = Regex("""(?i)\b(overmorgen|day after tomorrow)\b""")
     private val tomorrow = Regex("""(?i)\b(morgen(?:avond|middag|ochtend)?|tomorrow)\b""")
@@ -119,10 +123,21 @@ object EventResolver {
         mediaType = record.mediaType,
         noteText = record.raw.text,
         ocrText = record.derived.ocrText,
-        eventDates = record.derived.eventDates,
+        eventDates = eventDatesOf(record),
         savedDate = runCatching { LocalDate.parse(record.raw.savedDate) }.getOrElse { today },
         today = today
     )
+
+    /**
+     * The dates stored with [record]. Rows from before [ClockTimes] knew about amounts can hold a price as a time
+     * (`12.50 euro`); those are read again from the text, unless it names no date itself.
+     */
+    private fun eventDatesOf(record: MemoryRecord): List<EventDate> {
+        val stored = record.derived.eventDates
+        if (stored.none { it.time != null }) return stored
+        val text = listOfNotNull(record.raw.text, record.derived.ocrText).joinToString("\n")
+        return if (MoneyText.find(text).isEmpty()) stored else EventDateExtractor.extract(text).ifEmpty { stored }
+    }
 
     fun resolve(
         kind: MemoryKind,
@@ -135,6 +150,7 @@ object EventResolver {
         today: LocalDate
     ): MemoryEvent? {
         val lines = listOfNotNull(noteText, ocrText).joinToString("\n").lines()
+        val noteLines = noteText.lines().size
         val venue = venueIn(lines)
         val strict = mediaType == MediaType.RECEIPT || mediaType == MediaType.DOCUMENT
         val anyDate = mediaType == MediaType.TICKET
@@ -147,12 +163,13 @@ object EventResolver {
             if (issueWords.containsMatchIn(line) && !isDue) continue
             val hasEventWord = eventWords.containsMatchIn(near)
 
-            rangeIn(line, savedDate)?.let { (start, end) ->
+            val ownWords = index < noteLines
+            rangeIn(line, savedDate, ownWords)?.let { (start, end) ->
                 if (!strict || hasEventWord) {
                     candidates += Candidate(EventDate(start, timeFor(start, eventDates)), end, false, hasEventWord || anyDate, true)
                 }
             }
-            val date = dateIn(line, savedDate) ?: continue
+            val date = dateIn(line, savedDate, ownWords) ?: continue
             if (candidates.any { it.endDate != null && it.start.date == date }) continue
             val time = timeIn(line) ?: timeFor(date, eventDates)
             val accepted = when {
@@ -204,41 +221,43 @@ object EventResolver {
         return if (days >= 0) days else 100_000 - days
     }
 
-    private fun dateIn(line: String, savedDate: LocalDate): LocalDate? {
+    private fun dateIn(line: String, savedDate: LocalDate, ownWords: Boolean): LocalDate? {
         ReceiptFactExtractor.parseDateInLine(line)?.let { iso -> return runCatching { LocalDate.parse(iso) }.getOrNull() }
         for (m in yearlessPattern.findAll(line)) {
             val name = m.groupValues[2].lowercase()
             if (name in ambiguousMonthWords) continue
             val month = ReceiptFactExtractor.monthMap[name] ?: continue
-            nextOccurrence(m.groupValues[1].toInt(), month, savedDate)?.let { return it }
+            occurrence(m.groupValues[1].toInt(), month, savedDate, ownWords && tellsPast(line, m))?.let { return it }
         }
         return null
     }
 
-    private fun rangeIn(line: String, savedDate: LocalDate): Pair<LocalDate, LocalDate>? {
+    private fun rangeIn(line: String, savedDate: LocalDate, ownWords: Boolean): Pair<LocalDate, LocalDate>? {
         val m = rangePattern.find(line) ?: return null
         val month = ReceiptFactExtractor.monthMap[m.groupValues[3].lowercase()] ?: return null
         val from = m.groupValues[1].toInt()
         val to = m.groupValues[2].toInt()
         if (to <= from) return null
         val year = m.groupValues[4].toIntOrNull()
-        val end = if (year != null) safeDate(year, month, to) else nextOccurrence(to, month, savedDate)
+        val end = if (year != null) safeDate(year, month, to) else occurrence(to, month, savedDate, ownWords && tellsPast(line, m))
         end ?: return null
         val start = safeDate(end.year, month, from) ?: return null
         return start to end
     }
 
-    /** First [day]-[month] on or after [from]. */
-    private fun nextOccurrence(day: Int, month: Int, from: LocalDate): LocalDate? {
+    private fun tellsPast(line: String, date: MatchResult): Boolean =
+        EventTense.of(EventTense.sentenceAt(line, date.range.first)) == EventTense.PAST
+
+    /** First [day]-[month] on or after [from], or with [past] the last one on or before it. */
+    private fun occurrence(day: Int, month: Int, from: LocalDate, past: Boolean): LocalDate? {
         val thisYear = safeDate(from.year, month, day)
+        if (past) return if (thisYear != null && !thisYear.isAfter(from)) thisYear else safeDate(from.year - 1, month, day)
         return if (thisYear != null && !thisYear.isBefore(from)) thisYear else safeDate(from.year + 1, month, day)
     }
 
     private fun safeDate(year: Int, month: Int, day: Int): LocalDate? = runCatching { LocalDate.of(year, month, day) }.getOrNull()
 
-    private fun timeIn(line: String): LocalTime? = timePattern.find(line)?.let { m ->
-        LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
-    }
+    private fun timeIn(line: String): LocalTime? = ClockTimes.first(line)
 
     /** The extractor pairs times from lines below a date (`Aanvang: 16:30`); reuse that. */
     private fun timeFor(date: LocalDate, eventDates: List<EventDate>): LocalTime? =
@@ -246,23 +265,37 @@ object EventResolver {
 
     private fun relativeIn(text: String, savedDate: LocalDate): EventDate? {
         for (line in text.lines()) {
-            val date = inCountDays.find(line)?.let { m ->
-                val count = m.groupValues[1].toIntOrNull() ?: countWords.getValue(m.groupValues[1].lowercase())
-                val unitDays = if (m.groupValues[2].lowercase().startsWith("d")) 1L else 7L
-                count.toLong().takeIf { it in 1..MAX_COUNT }?.let { savedDate.plusDays(it * unitDays) }
-            } ?: nextWeekDay.find(line)?.let { m ->
-                val day = weekdays.getValue(m.groupValues[1].lowercase())
-                savedDate.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).with(TemporalAdjusters.nextOrSame(day))
-            } ?: dayAfterTomorrow.find(line)?.let { savedDate.plusDays(2) }
-                ?: weekdayPattern.find(line)?.let { m ->
-                    savedDate.with(TemporalAdjusters.next(weekdays.getValue(m.groupValues[1].lowercase())))
-                }
-                ?: tomorrow.find(line)?.takeUnless { it.value.equals("morgen", true) && line.contains("'s morgen", true) }
-                    ?.let { savedDate.plusDays(1) }
-            if (date != null) return EventDate(date, timeIn(line))
+            val (at, date) = relativeDay(line, savedDate) ?: continue
+            // "Afgelopen zaterdag" and "elke dinsdag" name a day, but nothing that is still to come.
+            if (EventTense.of(EventTense.sentenceAt(line, at)) != EventTense.AHEAD) continue
+            return EventDate(date, timeIn(line))
         }
         return null
     }
+
+    /** Where [line] names a relative day, and the day it means when it lies ahead of [savedDate]. */
+    private fun relativeDay(line: String, savedDate: LocalDate): Pair<Int, LocalDate>? {
+        inCountDays.find(line)?.let { m ->
+            val (count, unit) = m.groupValues.drop(1).filter { it.isNotEmpty() }
+            val days = (count.toIntOrNull() ?: countWords.getValue(count.lowercase())).toLong()
+            if (days in 1..MAX_COUNT) return m.range.first to savedDate.plusDays(days * if (unit.lowercase().startsWith("d")) 1L else 7L)
+        }
+        nextWeekDay.find(line)?.let { m ->
+            val day = weekdays.getValue(m.groupValues[1].lowercase())
+            return m.range.first to savedDate.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).with(TemporalAdjusters.nextOrSame(day))
+        }
+        dayAfterTomorrow.find(line)?.let { return it.range.first to savedDate.plusDays(2) }
+        weekdayPattern.find(line)?.let { m ->
+            return m.range.first to savedDate.with(TemporalAdjusters.next(weekdays.getValue(m.groupValues[1].lowercase())))
+        }
+        return tomorrow.findAll(line).firstOrNull { !isMorning(line, it) }?.let { it.range.first to savedDate.plusDays(1) }
+    }
+
+    /** "Morgen" as a part of the day: 's morgens, in de morgen, goedemorgen. */
+    private fun isMorning(line: String, match: MatchResult): Boolean =
+        match.value.equals("morgen", ignoreCase = true) && morningBefore.containsMatchIn(line.substring(0, match.range.first))
+
+    private val morningBefore = Regex("""(?i)(?:'s|’s|\bde|\bgoede|\bgoeie|\bdeze|\belke|\biedere)\s*$""")
 
     /**
      * Dates the user may pick as [record]'s event in the EVENT DATE picker: every date in its text, past or ahead

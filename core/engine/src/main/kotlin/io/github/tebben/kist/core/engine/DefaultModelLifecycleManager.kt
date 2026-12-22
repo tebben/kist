@@ -76,6 +76,8 @@ class DefaultModelLifecycleManager(
         storage.getInstalledRecord(modelId) ?: return@withLock false
         val dirPath = storage.resolveModelDirPath(modelId) ?: return@withLock false
 
+        // A runtime can let go of its own weights (out of memory), so ask it rather than trusting the list.
+        if (modelId in loadedIds && !runtime.isLoaded) unloadLocked(modelId)
         if (modelId in loadedIds) {
             selectedByRole[spec.role] = modelId
             lastUsedMs[modelId] = clockMs()

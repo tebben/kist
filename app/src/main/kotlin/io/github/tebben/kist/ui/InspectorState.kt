@@ -27,7 +27,9 @@ internal class InspectorState(
     private val repository: KistRepository,
     private val enrichmentQueue: EnrichmentQueue,
     private val scope: CoroutineScope,
-    private val refresh: suspend () -> Unit
+    private val refresh: suspend () -> Unit,
+    /** Told the id of a memory once it is gone. */
+    private val onDeleted: (Long) -> Unit = {}
 ) {
     /** One memory page in the stack; [key] tells two visits to the same memory apart, so each keeps its own scroll. */
     private data class Visit(val record: MemoryRecord, val key: Int)
@@ -185,8 +187,11 @@ internal class InspectorState(
     }
 
     /** A citation in Ask opens its memory. */
-    fun open(memoryId: Long) {
-        scope.launch { inspected = repository.getRecordsByIds(listOf(memoryId)).firstOrNull() }
+    fun open(memoryId: Long, onMissing: () -> Unit = {}) {
+        scope.launch {
+            val record = repository.getRecordsByIds(listOf(memoryId)).firstOrNull()
+            if (record == null) onMissing() else inspected = record
+        }
     }
 
     /**
@@ -223,6 +228,7 @@ internal class InspectorState(
         back()
         scope.launch {
             repository.deleteMemory(record.raw.id)
+            onDeleted(record.raw.id)
             refresh()
         }
     }

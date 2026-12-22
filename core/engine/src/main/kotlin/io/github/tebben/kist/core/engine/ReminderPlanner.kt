@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.MemoryEvent
 import io.github.tebben.kist.core.model.MemoryRecord
 import java.time.LocalDate
@@ -50,14 +51,22 @@ object ReminderPlanner {
 
     /** The memory's event as a reminder source, or `null` when it has none (or the user marked it not an event). */
     fun sourceOf(record: MemoryRecord, today: LocalDate): ReminderSource? =
-        EventResolver.resolve(record, today)?.let { ReminderSource(record.raw.id, titleOf(record), it) }
+        EventResolver.resolve(record, today)?.let { ReminderSource(record.raw.id, titleOf(record, it.start.date), it) }
 
-    /** Short notification title: receipt facts, the user's words, else the AI summary or the text read off the media. */
-    fun titleOf(record: MemoryRecord): String {
-        val full = CitationParser.buildEvidenceTitle(record).lineSequence().first().trim()
+    /**
+     * Short notification title: receipt facts, the user's words, else the AI summary or the text read off the media. The
+     * day of the event ([eventDay]) is left out, since the text under it says when; other dates read as `22 Dec 2026`.
+     */
+    fun titleOf(record: MemoryRecord, eventDay: LocalDate? = null): String {
+        val evidence = CitationParser.buildEvidenceTitle(record).lineSequence().first().trim()
+        val cut = eventDay?.let { evidence.replaceFirst(eventStamp(it), "").replace(" ,", ",").trim(' ', ',', ';', ':', '-', '·') }
+        val full = EuropeanFormat.datesInText(cut?.takeIf { it.length >= MIN_TITLE } ?: evidence)
         if (full.length <= MAX_TITLE) return full
         return full.take(MAX_TITLE).substringBeforeLast(' ').trimEnd(',', '.', ' ') + "…"
     }
+
+    private fun eventStamp(day: LocalDate) =
+        Regex("""\s*(?:\b(?:on|op|voor|before|by|at|om)\s+)?$day(?:\s*(?:at|om)?\s*\d{1,2}[.\:]\d{2})?""")
 
     /**
      * Every reminder after [after] for [sources], soonest first. A reminder is only planned while its event has not
@@ -88,25 +97,25 @@ object ReminderPlanner {
         }.distinct().sorted()
     }
 
-    /** `Today 20:00 · in 1 h · Paard, Den Haag`, `Due tomorrow · 2026-12-21`, `Tomorrow · until 2026-07-20`. */
+    /** `Today 20:00 · in 1 h · Paard, Den Haag`, `Due tomorrow · 21 Dec 2026`, `Tomorrow · until 20 Jul 2026`. */
     fun textFor(event: MemoryEvent, at: LocalDateTime): String {
         val days = ChronoUnit.DAYS.between(at.toLocalDate(), event.start.date)
         val dayWord = when (days) {
             0L -> "Today"
             1L -> "Tomorrow"
-            else -> event.start.date.toString()
+            else -> EuropeanFormat.formatDay(event.start.date)
         }
         val parts = mutableListOf<String>()
         if (event.isDue) {
             parts += if (days in 0L..1L) "Due ${dayWord.lowercase()}" else "Due"
-            parts += event.start.date.toString()
+            parts += EuropeanFormat.formatDay(event.start.date)
         } else {
             parts += listOfNotNull(dayWord, event.start.time?.toString()).joinToString(" ")
             event.start.time?.let { time ->
                 val minutes = ChronoUnit.MINUTES.between(at, event.start.date.atTime(time))
                 if (minutes in 1..LEAD_MINUTES * 3) parts += "in ${leadLabel(minutes)}"
             }
-            event.endDate?.let { parts += "until $it" }
+            event.endDate?.let { parts += "until ${EuropeanFormat.formatDay(it)}" }
         }
         event.venue?.let { parts += it }
         return parts.joinToString(" · ")
@@ -116,4 +125,5 @@ object ReminderPlanner {
         if (minutes % 60 == 0L) "${minutes / 60} h" else if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
 
     private const val MAX_TITLE = 48
+    private const val MIN_TITLE = 4
 }

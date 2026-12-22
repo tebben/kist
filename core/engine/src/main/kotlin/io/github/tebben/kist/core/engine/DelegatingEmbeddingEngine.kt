@@ -37,11 +37,16 @@ class DelegatingEmbeddingEngine(
     override val supportsImages: Boolean
         get() = primary.supportsImages && (primary.isReady || isPrimaryAvailable())
 
-    override suspend fun embedDocument(text: String): FloatArray =
-        withPrimaryOrFallback({ it.embedDocument(text) }, { fallback.embedDocument(text) })
+    override val indexDimensions: Int
+        get() = if (primary.isReady || isPrimaryAvailable()) primary.dimensions else fallback.dimensions
 
-    override suspend fun embedQuery(query: String): FloatArray =
-        withPrimaryOrFallback({ it.embedQuery(query) }, { fallback.embedQuery(query) })
+    override suspend fun embedDocument(text: String): FloatArray = embedDocumentTagged(text).values
+
+    override suspend fun embedQuery(query: String): FloatArray = embedQueryTagged(query).values
+
+    override suspend fun embedDocumentTagged(text: String): TaggedVector = withPrimaryOrFallback { it.embedDocument(text) }
+
+    override suspend fun embedQueryTagged(query: String): TaggedVector = withPrimaryOrFallback { it.embedQuery(query) }
 
     /** `null` when the selected model has no vision encoder or is not available; never a fallback vector. */
     override suspend fun embedImage(imagePath: String): FloatArray? = useTracker.inUse(primary.modelId) {
@@ -70,25 +75,25 @@ class DelegatingEmbeddingEngine(
      * (idle eviction or memory pressure), loads it once more before falling back, so a batch never mixes in
      * hash vectors just because the model went idle.
      */
-    private suspend fun withPrimaryOrFallback(
-        call: suspend (EmbeddingEngine) -> FloatArray,
-        onFallback: suspend () -> FloatArray
-    ): FloatArray = useTracker.inUse(primary.modelId) {
-        val engine = resolveActiveEngine()
-        try {
-            call(engine)
-        } catch (_: IllegalStateException) {
-            if (engine === fallback || primary.isReady) {
-                onFallback()
-            } else {
-                try {
-                    call(resolveActiveEngine())
-                } catch (_: IllegalStateException) {
-                    onFallback()
+    private suspend fun withPrimaryOrFallback(call: suspend (EmbeddingEngine) -> FloatArray): TaggedVector =
+        useTracker.inUse(primary.modelId) {
+            suspend fun tagged(engine: EmbeddingEngine) = TaggedVector(call(engine), engine.modelId)
+            val engine = resolveActiveEngine()
+            try {
+                tagged(engine)
+            } catch (e: IllegalStateException) {
+                if (engine === fallback) throw e
+                if (primary.isReady) {
+                    tagged(fallback)
+                } else {
+                    try {
+                        tagged(resolveActiveEngine())
+                    } catch (_: IllegalStateException) {
+                        tagged(fallback)
+                    }
                 }
             }
         }
-    }
 
     override suspend fun unload() {
         primary.unload()

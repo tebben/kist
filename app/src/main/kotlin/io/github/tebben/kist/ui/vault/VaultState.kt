@@ -50,6 +50,7 @@ internal class VaultState(
     var view by viewState
     val isMapView: Boolean get() = view == VaultView.MAP
     private var lastSearchKey by lastSearchKeyState
+    private var searchRun = 0
 
     /** Window size: grows a page at a time while scrolling (see StreamPaging). */
     var limit by mutableIntStateOf(StreamPaging.PAGE_SIZE)
@@ -67,50 +68,64 @@ internal class VaultState(
     /** Every input of a search; the map fits its pins again when it changes. */
     val searchKey: String get() = "$query|$spaceId|$filter|$searchMode|$knownPlaceId"
 
-    /** Re-reads the loaded Vault window: browse pages by [limit]; a query returns its ranked hits. */
+    /** The [searchKey] that [result] answers. */
+    private var resultKey by mutableStateOf<String?>(null)
+
+    /** False while [result] still answers something else, such as the whole list right after picking a type. */
+    val isResultCurrent: Boolean get() = resultKey == searchKey
+
+    /** False when the user asked the map for everything: Find keeps its search and filters, the map leaves them out. */
+    var mapFollowsSearch by mutableStateOf(true)
+
+    /** What the map shows; it fits its pins again when this changes. */
+    val mapKey: String get() = if (mapFollowsSearch) searchKey else ""
+
+    /**
+     * Re-reads the loaded Vault window: browse pages by [limit]; a query returns its ranked hits. A read that was
+     * overtaken (new terms, a longer window) is dropped: the change that overtook it runs its own.
+     */
     suspend fun load() {
-        result = repository.searchVault(
+        val key = searchKey
+        val window = limit
+        val found = repository.searchVault(
             query = query,
             spaceId = spaceId,
             filter = filter,
-            limit = limit,
+            limit = window,
             mode = searchMode,
             knownPlaceId = knownPlaceId
         )
+        if (key != searchKey || window != limit) return
+        result = found
+        resultKey = key
     }
 
     /** Map data for the Vault MAP view: all matches, plus (while searching) every other memory as context. */
     suspend fun loadMap() {
+        val key = mapKey
+        val follow = mapFollowsSearch
+        val space = spaceId.takeIf { follow }
+        val place = knownPlaceId.takeIf { follow }
         val results = repository.searchVault(
-            query = query,
-            spaceId = spaceId,
-            filter = filter,
+            query = if (follow) query else "",
+            spaceId = space,
+            filter = filter.takeIf { follow },
             limit = null,
             mode = searchMode,
-            knownPlaceId = knownPlaceId
+            knownPlaceId = place
         )
-        val searching = query.isNotBlank()
-        val others = if (searching) {
-            repository.listLocatedMemories(spaceId = spaceId, knownPlaceId = knownPlaceId)
-        } else {
-            emptyList()
-        }
+        val searching = follow && query.isNotBlank()
+        val others = if (searching) repository.listLocatedMemories(spaceId = space, knownPlaceId = place) else emptyList()
+        if (key != mapKey) return
         mapData = VaultMapData(records = results.records, others = others, isSearching = searching)
     }
 
-    /** Events for the Vault DATES view: every match of the current filters and search, as agenda sections. */
+    /** The calendar: every event in the archive, whatever Find is narrowed to. */
     suspend fun loadDates() {
-        val results = repository.searchVault(
-            query = query,
-            spaceId = spaceId,
-            filter = filter,
-            limit = null,
-            mode = searchMode,
-            knownPlaceId = knownPlaceId
-        )
         val today = KistClock.today()
+        val records = repository.searchVault(limit = null).records
         dates = withContext(Dispatchers.Default) {
-            EventAgenda.sections(EventAgenda.resolveAll(results.records, today), today)
+            EventAgenda.sections(EventAgenda.resolveAll(records, today), today)
         }
     }
 
@@ -127,6 +142,7 @@ internal class VaultState(
      */
     suspend fun search() {
         val hasQuery = query.isNotBlank()
+        val run = ++searchRun
         if (hasQuery) isSearching = true
         try {
             // Let typing settle before embedding the query; a new keystroke cancels the caller's effect.
@@ -138,7 +154,8 @@ internal class VaultState(
             if (isNewSearch) searchVersion++
             lastSearchKey = key
         } finally {
-            isSearching = false
+            // A search that was replaced must not end the one that replaced it.
+            if (run == searchRun) isSearching = false
         }
     }
 
@@ -153,25 +170,17 @@ internal class VaultState(
         view = picked
     }
 
-    /** DATES view at [day], with the current filters cleared. */
+    /** DATES view at [day]. Find keeps its search and filters. */
     fun showDates(day: LocalDate) {
-        clearSearch()
         view = VaultView.DATES
         datesFocusDay = day
     }
 
     /** The full map centred on memory [memoryId], so it is on it whatever the filters were. */
     fun showOnMap(memoryId: Long) {
-        clearSearch()
+        mapFollowsSearch = false
         mapFocusId = memoryId
         view = VaultView.MAP
-    }
-
-    private fun clearSearch() {
-        query = ""
-        filter = null
-        spaceId = null
-        knownPlaceId = null
     }
 
     private companion object {

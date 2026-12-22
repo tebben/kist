@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.index
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.core.engine.EventResolver
+import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.ui.EventChange
 import io.github.tebben.kist.ui.MemoryChanges
@@ -70,18 +72,26 @@ private sealed interface EventDraft {
 }
 
 // `[\:` not `[:`: Android's ICU regex reads `[:` as a POSIX property and throws on device.
-private val TIME = Regex("""^([01]?\d|2[0-3])[\:.]?([0-5]\d)$""")
+private val TIME = Regex("""^([01]?\d|2[0-3])(?:[\:.]?([0-5]\d))?$""")
+
+/** `9`, `930`, `9.30` and `09:30` as a time; `null` when [text] is not one. */
+internal fun parseTimeField(text: String): LocalTime? =
+    TIME.find(text.trim())?.let { LocalTime.of(it.groupValues[1].toInt(), it.groupValues[2].ifEmpty { "0" }.toInt()) }
 
 /**
  * Everything about a memory that can be changed, on one page: its title and note, the Space and type it is filed
  * under, the day it was saved, and the day something happens. Nothing is written until Save; Cancel leaves the
- * memory as it was.
+ * memory as it was, and Back asks first when something was changed.
+ *
+ * The page works on the memory as it was when it opened. Kist may still be reading it, so [current] can move on
+ * underneath; Save writes only what the user changed here and leaves the rest to what Kist found.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun MemoryEditPage(record: MemoryRecord, spaces: List<Space>, edits: MemoryEdits, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun MemoryEditPage(current: MemoryRecord, spaces: List<Space>, edits: MemoryEdits, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalIndexColors.current
     val today = KistClock.today()
+    val record = remember(current.raw.id) { current }
     val userNote = userNoteOf(record)
     val parts = remember(record.raw.id) { userNote?.let(::noteParts) }
     val event = remember(record) { EventResolver.resolve(record, today) }
@@ -96,32 +106,53 @@ internal fun MemoryEditPage(record: MemoryRecord, spaces: List<Space>, edits: Me
     var eventDraft by remember(record.raw.id) { mutableStateOf<EventDraft>(EventDraft.Keep) }
     var pickEvent by remember { mutableStateOf(false) }
     var timeText by remember(record.raw.id) { mutableStateOf(event?.start?.time?.toString().orEmpty()) }
-    val eventSuggestions = remember(record) { EventResolver.suggestions(record, event?.start?.date, today) }
+    // Suggestions only offer choices, so they may grow while the page is open (OCR still running).
+    val eventSuggestions = remember(current) { EventResolver.suggestions(current, event?.start?.date, today) }
+    var problem by remember(record.raw.id) { mutableStateOf<String?>(null) }
+    var confirmDiscard by remember { mutableStateOf(false) }
 
-    fun save() {
+    fun changes(): MemoryChanges {
         val text = (parts ?: NoteParts(null, "")).rejoin(title, note)
-        val time = TIME.find(timeText.trim())?.let { LocalTime.of(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
+        val time = parseTimeField(timeText)
+        val before = userNote?.trim()?.replace("\r\n", "\n").orEmpty()
+        // A photo or file whose words are all removed goes back to having none; a note always has text (see save).
+        val newText = text.ifEmpty { CapturePlaceholders.forKind(record.raw.kind) }
         val eventChange = when (val draft = eventDraft) {
             EventDraft.Keep -> if (event != null && time != event.start.time) EventChange.Set(EventDate(event.start.date, time)) else null
             is EventDraft.On -> EventChange.Set(EventDate(draft.date, time))
             EventDraft.None -> EventChange.Set(null)
             EventDraft.Auto -> EventChange.Reset
         }
-        edits.onSave(
-            MemoryChanges(
-                text = text.takeIf { it.isNotEmpty() && it != userNote?.trim()?.replace("\r\n", "\n") },
-                spaceId = spaceId.takeIf { it != record.space.id },
-                type = if (type != record.mediaType) TypeChange(type, keepAsNote = type == null) else null,
-                day = day.takeIf { it != savedDay },
-                event = eventChange
-            )
+        return MemoryChanges(
+            text = newText.takeIf { text != before },
+            spaceId = spaceId.takeIf { it != record.space.id },
+            type = if (type != record.mediaType) TypeChange(type, keepAsNote = type == null) else null,
+            day = day.takeIf { it != savedDay },
+            event = eventChange
         )
+    }
+
+    fun save() {
+        val hasTime = eventDraft is EventDraft.On || (eventDraft == EventDraft.Keep && event != null)
+        problem = when {
+            hasTime && timeText.isNotBlank() && parseTimeField(timeText) == null -> "\"$timeText\" is not a time. Write it like 09:30, or pick All day."
+            record.raw.kind == MemoryKind.FACT && title.isBlank() && note.isBlank() -> "A note needs some text. To remove it, use Delete on its page."
+            else -> null
+        }
+        if (problem != null) return
+        edits.onSave(changes())
         onClose()
     }
 
+    fun leave() {
+        if (changes().isEmpty) onClose() else confirmDiscard = true
+    }
+
+    BackHandler(onBack = ::leave)
+
     Column(modifier.fillMaxSize().background(c.bg).clickable(interactionSource = null, indication = null) {}) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
-            PageHeader("", "Edit", onBack = onClose) { IxLabel(record.raw.code, modifier = Modifier.padding(bottom = 9.dp)) }
+            PageHeader("", "Edit", onBack = ::leave) { IxLabel(record.raw.code, modifier = Modifier.padding(bottom = 9.dp)) }
 
             EditLabel("Title", "The first line. It is what the list shows.")
             IxLineField(title, { title = it.replace("\n", " ") }, "Name it in a few words", Ix.heavy(24f, -0.03f).copy(lineHeight = 29.sp), singleLine = false)
@@ -161,7 +192,7 @@ internal fun MemoryEditPage(record: MemoryRecord, spaces: List<Space>, edits: Me
                 EventDraft.Keep -> event?.start?.date
                 is EventDraft.On -> draft.date
                 EventDraft.None -> null
-                EventDraft.Auto -> remember(record) { EventResolver.detect(record, today) }?.start?.date
+                EventDraft.Auto -> remember(current) { EventResolver.detect(current, today) }?.start?.date
             }
             ValueLine(
                 when {
@@ -203,8 +234,19 @@ internal fun MemoryEditPage(record: MemoryRecord, spaces: List<Space>, edits: Me
                 IxDayPicker(shownEvent ?: today, { eventDraft = EventDraft.On(it) }, lastDay = null, today = today, modifier = Modifier.scrollIntoViewOnce().padding(horizontal = 16.dp, vertical = 10.dp))
             }
         }
+        problem?.let { Text(it, style = Ix.body, color = c.accentInk, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
         PageFoot("Cancel", onClose) {
             IxKey("Save", ::save, Modifier.width(168.dp), icon = IxGlyph.CHECK, style = IxKeyStyle.PRIMARY)
+        }
+    }
+    if (confirmDiscard) {
+        IxDialog(onDismiss = { confirmDiscard = false }) {
+            Text("Leave without saving?", style = Ix.heavy(26f, -0.03f), color = c.ink)
+            Text("Your changes to this memory are not saved yet.", style = Ix.body, color = c.ink2, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IxKey("Discard", onClose, Modifier.weight(1f))
+                IxKey("Keep editing", { confirmDiscard = false }, Modifier.weight(1f), style = IxKeyStyle.PRIMARY)
+            }
         }
     }
 }

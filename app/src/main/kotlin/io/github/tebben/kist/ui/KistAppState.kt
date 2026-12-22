@@ -6,12 +6,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import io.github.tebben.kist.KistContainer
+import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.KnownPlace
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.Space
@@ -19,16 +21,20 @@ import io.github.tebben.kist.core.model.StreamPaging
 import io.github.tebben.kist.core.model.VaultStats
 import io.github.tebben.kist.ui.ask.AskSessionStore
 import io.github.tebben.kist.ui.ask.AskState
+import io.github.tebben.kist.ui.index.nextEventIn
 import io.github.tebben.kist.ui.map.KistMapController
 import io.github.tebben.kist.ui.vault.VaultState
 import io.github.tebben.kist.ui.vault.VaultView
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.LocalDate
 
-private const val ASK_SESSION_FILE = "ask_session.json"
+internal const val ASK_SESSION_FILE = "ask_session.json"
 
 /**
  * State shared by every page: the Spaces and known places they filter by, the Save stream's window, vault stats,
@@ -54,6 +60,19 @@ internal class KistAppState(
 
     var streamMemories by mutableStateOf<List<MemoryRecord>>(emptyList())
         private set
+
+    /** False until the first read of the archive, when "no memories" does not yet mean the archive is empty. */
+    var isLoaded by mutableStateOf(false)
+        private set
+
+    /** The write counter of what is on screen; moves on whenever a refresh brought something new. */
+    var dataVersion by mutableLongStateOf(-1L)
+        private set
+
+    /** The memory with the next event of the whole archive, not only of the loaded window. */
+    var nextEvent by mutableStateOf<MemoryRecord?>(null)
+        private set
+    private var nextEventOf: Pair<Long, LocalDate>? = null
 
     /** How many of the newest memories the Save list holds: grows a page at a time while scrolling (see StreamPaging). */
     var streamLimit by mutableIntStateOf(StreamPaging.PAGE_SIZE)
@@ -82,8 +101,9 @@ internal class KistAppState(
     val inspector = InspectorState(
         repository = repository,
         enrichmentQueue = container.enrichmentQueue,
-        scope = scope,
-        refresh = { refresh() }
+        scope = container.writeScope,
+        refresh = { refresh() },
+        onDeleted = container.reminderScheduler::dismiss
     )
 
     /** One refresh at a time: two running side by side could finish out of order and show the older read last. */
@@ -91,19 +111,36 @@ internal class KistAppState(
 
     /** [includeVault] = false skips the Vault list, for change refreshes while it is off screen. */
     suspend fun refresh(includeVault: Boolean = true): Unit = refreshLock.withLock {
+        val version = repository.changes.value
         inspector.reload()
         spaces = repository.listSpaces()
         knownPlaces = repository.listKnownPlaces()
         // Drop filters/scopes pointing at a deleted Space or place and pick up renamed/recolored ones.
         vault.dropMissing(spaces, knownPlaces)
         ask.syncScope(spaces)
-        streamMemories = repository.listRecentMemories(streamLimit)
+        loadStreamWindow()
+        loadNextEvent(version)
         if (includeVault) vault.loadAll()
         vaultStats = repository.getVaultStats()
+        dataVersion = version
+        isLoaded = true
     }
 
+    /** Reads the Save list. When it grew while this ran, the shorter read is dropped and it reads again. */
     suspend fun loadStreamWindow() {
-        streamMemories = repository.listRecentMemories(streamLimit)
+        do {
+            val window = streamLimit
+            val found = repository.listRecentMemories(window)
+            if (window == streamLimit) streamMemories = found
+        } while (window != streamLimit)
+    }
+
+    /** Looks at every memory with a date, so it only runs again after a write or on a new day. */
+    private suspend fun loadNextEvent(version: Long) {
+        val today = KistClock.today()
+        if (nextEventOf == version to today) return
+        nextEvent = withContext(Dispatchers.Default) { nextEventIn(repository.listEventCandidates(spaceId = null), today) }
+        nextEventOf = version to today
     }
 
     suspend fun refreshStats() {
@@ -118,10 +155,13 @@ internal class KistAppState(
     private fun runReindex(work: suspend () -> Unit) {
         if (isReindexing) return
         isReindexing = true
-        scope.launch {
-            work()
-            refresh()
-            isReindexing = false
+        container.writeScope.launch {
+            try {
+                work()
+                refresh()
+            } finally {
+                isReindexing = false
+            }
         }
     }
 }

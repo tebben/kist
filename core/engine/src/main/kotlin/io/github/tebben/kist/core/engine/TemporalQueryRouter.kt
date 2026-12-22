@@ -1,5 +1,6 @@
 package io.github.tebben.kist.core.engine
 
+import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
@@ -283,7 +284,8 @@ object TemporalQueryRouter {
             startDateIso = window.start.toString(),
             endDateIso = window.endInclusive.toString(),
             spaceId = spaceId,
-            limit = maxRecords * 3
+            // All of them: the answer says how many there were, and the kind asked for may sit behind the newest few.
+            limit = Int.MAX_VALUE
         )
         val rawInWindow = if (fromSource.isNotEmpty()) {
             fromSource
@@ -293,19 +295,25 @@ object TemporalQueryRouter {
             }
         }
         val filtered = when (intent.kindFilter) {
-            CaptureKindFilter.NOTES -> rawInWindow.filter { it.raw.kind == MemoryKind.FACT }.ifEmpty { rawInWindow }
+            CaptureKindFilter.NOTES -> rawInWindow.filter { it.raw.kind == MemoryKind.FACT }
             CaptureKindFilter.PHOTOS -> rawInWindow.filter {
                 it.raw.kind == MemoryKind.PHOTO || it.mediaType == MediaType.PHOTO || it.mediaType == MediaType.SCREENSHOT
-            }.ifEmpty { rawInWindow }
-            CaptureKindFilter.RECEIPTS -> rawInWindow.filter { it.mediaType == MediaType.RECEIPT }.ifEmpty { rawInWindow }
+            }
+            CaptureKindFilter.RECEIPTS -> rawInWindow.filter { it.mediaType == MediaType.RECEIPT }
             null -> rawInWindow
+        }
+        val what = when (intent.kindFilter) {
+            CaptureKindFilter.NOTES -> "Notes"
+            CaptureKindFilter.PHOTOS -> "Photos"
+            CaptureKindFilter.RECEIPTS -> "Receipts"
+            null -> "Memories"
         }
 
         val hints = if (filtered.isEmpty()) {
-            listOf("Memories saved in ${window.label} (computed by Kist by effective date): none found.")
+            listOf("$what saved in ${window.label} (computed by Kist by effective date): none found.")
         } else {
             buildList {
-                add("Memories saved in ${window.label} (computed by Kist by effective date, newest first; ${filtered.size} found):")
+                add("$what saved in ${window.label} (computed by Kist by effective date, newest first; ${filtered.size} found):")
                 filtered.take(MAX_HINT_ITEMS).forEach { rec ->
                     add("[${rec.raw.code}] ${rec.raw.capturedDate} ${rec.raw.capturedTime} · ${shortTitle(rec)}")
                 }
@@ -341,9 +349,10 @@ object TemporalQueryRouter {
     }
 
     private fun shortTitle(rec: MemoryRecord): String {
-        val source = rec.raw.text.replace('\n', ' ').trim()
+        val source = rec.raw.text.takeUnless(CapturePlaceholders::isPlaceholder).orEmpty().replace('\n', ' ').trim()
             .ifEmpty { rec.derived.summary?.replace('\n', ' ')?.trim().orEmpty() }
             .ifEmpty { rec.raw.mediaName.orEmpty() }
+            .ifEmpty { rec.raw.text.trim() }
         return if (source.length <= MAX_TITLE_CHARS) source else source.take(MAX_TITLE_CHARS - 1).trimEnd() + "…"
     }
 
