@@ -141,7 +141,7 @@ internal fun MonthSpine(month: String, year: String, count: Int, days: IntArray?
 @Composable
 internal fun DaySpine(title: String, trailing: String?, date: LocalDate?, today: Boolean) {
     val c = LocalIndexColors.current
-    val fill = if (today) c.tones.ochre else c.hair
+    val fill = if (today) (if (Mock.mix) c.paper else c.tones.ochre) else c.hair
     Spine(fill, { on -> if (date != null) Text(date.dayOfMonth.toString(), style = Ix.heavy(32f, -0.05f), color = if (today) on else c.ink) }, Modifier.padding(top = 18.dp, bottom = 2.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
             Text(title, style = Ix.heavy(38f), color = c.ink, modifier = Modifier.weight(1f), maxLines = 1)
@@ -212,6 +212,37 @@ internal fun SpaceWords(spaces: List<Space>, counts: IndexCounts?, onBrowse: (Lo
                 Text(space.name, style = Ix.heavy(42f, -0.05f), color = c.ink, maxLines = 1)
                 Text((counts?.bySpace?.get(space.id) ?: 0).toString(), style = Ix.mono.copy(fontSize = 13.sp), color = c.ink2, modifier = Modifier.padding(start = 3.dp, top = 7.dp))
             }
+        }
+    }
+}
+
+/** What is next, on the page itself: a narrow orange band, or only the orange word. */
+@Composable
+internal fun NextLine(title: String, whenLabel: String, onClick: () -> Unit, band: Boolean) {
+    val c = LocalIndexColors.current
+    val word = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        if (!band) IxRule(Modifier.padding(horizontal = 16.dp), thick = 1.dp, color = c.hair)
+        Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (band) Box(Modifier.width(SPINE).height(46.dp).background(c.accent), contentAlignment = Alignment.Center) { Text("NEXT", style = word, color = c.onAccent) }
+            else Box(Modifier.width(SPINE).height(46.dp).padding(start = 16.dp), contentAlignment = Alignment.CenterStart) { Text("NEXT", style = word, color = c.accentInk) }
+            Text(title, style = Ix.title.copy(fontSize = 15.5.sp), color = c.ink, modifier = Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(whenLabel, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = c.ink2, maxLines = 1)
+        }
+        if (!band) IxRule(Modifier.padding(horizontal = 16.dp), thick = 1.dp, color = c.hair)
+    }
+}
+
+/** What is next as the last line of the Today block. */
+@Composable
+internal fun NextOnBlock(title: String, whenLabel: String, accent: Color, onAccent: Color, onClick: () -> Unit) {
+    val c = LocalIndexColors.current
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp)) {
+        IxRule(thick = 1.5.dp, color = c.ink)
+        Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = onAccent, modifier = Modifier.background(accent).padding(horizontal = 6.dp, vertical = 2.dp))
+            Text(title, style = Ix.title.copy(fontSize = 15.5.sp), color = c.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(whenLabel, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = c.ink, maxLines = 1)
         }
     }
 }

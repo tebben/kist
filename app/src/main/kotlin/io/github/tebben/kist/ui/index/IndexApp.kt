@@ -927,6 +927,11 @@ private fun EntryList(
                 item(key = "wordmark") { Wordmark(memoryCount) }
                 if (next != null && narrowedTo == null) {
                     item(key = "next") {
+                        if (Mock.scheme == MockScheme.MIX_B) return@item
+                        if (Mock.mix) {
+                            NextLine(next.title, next.whenLabel, onOpenCalendar, band = Mock.scheme == MockScheme.MIX_A)
+                            return@item
+                        }
                         Row(
                             Modifier.fillMaxWidth().background(c.blocks?.red ?: c.strip).clickable(onClickLabel = "Open calendar", onClick = onOpenCalendar).padding(start = if (Mock.scheme == MockScheme.SPINES) 0.dp else 16.dp, end = 16.dp).padding(vertical = if (Mock.scheme == MockScheme.SPINES) 0.dp else 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -950,7 +955,7 @@ private fun EntryList(
                                 MockScheme.TYPE -> { MonthType(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, strip); return@item }
                                 else -> {}
                             }
-                            if (c.blocks != null) MonthPoster(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, strip, monthOf)
+                            if (c.blocks != null || Mock.mix) MonthPoster(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, strip, monthOf)
                             else MonthHeading(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, strip)
                             } else {
                             val (heading, trailing) = headingOf(key, title, sectionRecords.first())
@@ -958,6 +963,14 @@ private fun EntryList(
                                 MockScheme.SPACES -> { DayHeading(heading, trailing, rule = false); SpaceShareBar(sectionRecords, tall = false); return@item }
                                 MockScheme.SPINES -> { DaySpine(heading, trailing, if (trailing != null) IxDates.parse(sectionRecords.first().raw.capturedDate) else null, key == "today"); return@item }
                                 MockScheme.TYPE -> { DayType(heading, trailing); return@item }
+                                MockScheme.MIX_B -> if (key == "today") {
+                                    OnBlock(c.paper) {
+                                        DayHeading(heading, trailing, rule = false)
+                                        if (next != null) NextOnBlock(next.title, next.whenLabel, c.accent, c.onAccent, onOpenCalendar)
+                                    }
+                                    return@item
+                                }
+                                MockScheme.MIX_C -> { DaySpine(heading, trailing, if (trailing != null) IxDates.parse(sectionRecords.first().raw.capturedDate) else null, key == "today"); return@item }
                                 else -> {}
                             }
                             if (c.blocks != null && key == "today") OnBlock(if (Mock.scheme == MockScheme.POSTER) c.blocks.ochre else c.blocks.blue) { DayHeading(heading, trailing, rule = false) } else DayHeading(heading, trailing)

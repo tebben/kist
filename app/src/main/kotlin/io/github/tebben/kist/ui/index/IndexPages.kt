@@ -231,8 +231,8 @@ internal fun MemoryPage(
                 val c = LocalIndexColors.current
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Box(Modifier.size(10.dp).background(if (c.blocks != null || Mock.scheme == MockScheme.SPACES) c.ink else Color(record.space.colorHex)))
-                IxLabel(if (Mock.scheme == MockScheme.SPINES) typeWord(record) else "${record.space.name} · ${typeWord(record)}", color = c.ink, modifier = Modifier.weight(1f))
-                IxLabel(if (isImage && Mock.scheme != MockScheme.SPINES) "${record.raw.code} · tap photo to enlarge" else record.raw.code)
+                IxLabel(if (Mock.spines) typeWord(record) else "${record.space.name} · ${typeWord(record)}", color = c.ink, modifier = Modifier.weight(1f))
+                IxLabel(if (isImage && !Mock.spines) "${record.raw.code} · tap photo to enlarge" else record.raw.code)
             }
             // Work under way is said once, under the heading, in the working word; the page fills in after.
             if (work != null) {
@@ -271,7 +271,7 @@ internal fun MemoryPage(
             }
             }
             val blocks = c.blocks
-            if (Mock.scheme == MockScheme.SPINES) {
+            if (Mock.spines) {
                 Spine(c.tones.space(record.space.colorHex), { SpineWord(record.space.name, it, 34f) }, Modifier.padding(top = if (mediaFile != null && !isImage) 14.dp else 0.dp)) {
                     CompositionLocalProvider(LocalIndexColors provides c.copy(hair = Color.Transparent)) { head() }
                     Box(Modifier.height(14.dp))

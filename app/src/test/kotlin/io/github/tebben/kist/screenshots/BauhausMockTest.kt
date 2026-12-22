@@ -45,6 +45,7 @@ open class BauhausMockTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             settle()
             shot("1_stream")
+            if (scheme == MockScheme.MIX_B || scheme == MockScheme.MIX_C) return
             rule.onAllNodesWithText("Concert Lucas Meijer", substring = true, useUnmergedTree = true).onLast().performClick()
             shot("5_event")
             Espresso.pressBack(); settle()
@@ -69,6 +70,9 @@ open class BauhausMockTest {
     @Test fun ink() = run(MockScheme.INK)
     @Test fun spaces() = run(MockScheme.SPACES)
     @Test fun spines() = run(MockScheme.SPINES)
+    @Test fun mixA() = run(MockScheme.MIX_A)
+    @Test fun mixB() = run(MockScheme.MIX_B)
+    @Test fun mixC() = run(MockScheme.MIX_C)
     @Test fun type() = run(MockScheme.TYPE)
 }
 

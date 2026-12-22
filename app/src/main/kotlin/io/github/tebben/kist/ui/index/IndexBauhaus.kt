@@ -27,9 +27,12 @@ import java.time.LocalDate
 import java.util.Locale
 
 /** MOCKUP ONLY: which colour scheme the render uses. */
-internal enum class MockScheme { CURRENT, COLOURS, POSTER, BLOCKS, INK, SPACES, SPINES, TYPE }
+internal enum class MockScheme { CURRENT, COLOURS, POSTER, BLOCKS, INK, SPACES, SPINES, TYPE, MIX_A, MIX_B, MIX_C }
 
-internal object Mock { var scheme = MockScheme.CURRENT }
+internal object Mock { var scheme = MockScheme.CURRENT
+    val mix get() = scheme == MockScheme.MIX_A || scheme == MockScheme.MIX_B || scheme == MockScheme.MIX_C
+    val spines get() = mix || scheme == MockScheme.SPINES
+}
 
 /** The solid surfaces of the poster scheme; a scheme without them has `null`. */
 @Immutable
@@ -83,12 +86,15 @@ private val InkLight = NowLight.copy(ochre = Color(0xFF0D0D0C), blue = Color(0xF
 /** The block colours, also for a look that has no block surfaces of its own. */
 internal val IndexColors.tones: IndexBlocks get() = blocks ?: if (isDark) NowDark else NowLight
 
+/** The one uncoloured block: off-white on the dark page, black on the light one. */
+internal val IndexColors.paper: Color get() = if (isDark) InkDark.blue else InkLight.blue
+
 internal fun mockColors(dark: Boolean): IndexColors = when (Mock.scheme) {
     MockScheme.CURRENT -> if (dark) IndexDark else IndexLight
     MockScheme.COLOURS -> if (dark) BauhausDark else BauhausLight
     MockScheme.BLOCKS -> (if (dark) IndexDark else IndexLight).let { it.copy(blocks = if (dark) NowDark else NowLight) }
     MockScheme.INK -> (if (dark) IndexDark else IndexLight).let { it.copy(blocks = if (dark) InkDark else InkLight) }
-    MockScheme.SPACES, MockScheme.SPINES, MockScheme.TYPE -> if (dark) IndexDark else IndexLight
+    MockScheme.SPACES, MockScheme.SPINES, MockScheme.TYPE, MockScheme.MIX_A, MockScheme.MIX_B, MockScheme.MIX_C -> if (dark) IndexDark else IndexLight
     MockScheme.POSTER -> if (dark) BauhausDark.copy(accent = BlocksDark.red, blocks = BlocksDark) else BauhausLight.copy(blocks = BlocksLight)
 }
 
@@ -115,8 +121,8 @@ internal fun Modifier.quarterTurn() = layout { measurable, _ ->
 /** A month as a poster: its letters as large as the block takes, the year up its side, its days along the foot. */
 @Composable
 internal fun MonthPoster(month: String, year: String, count: Int, days: IntArray?, date: LocalDate) {
-    val b = LocalIndexColors.current.blocks!!
-    OnBlock(if (date.monthValue % 2 == 1) b.blue else b.ochre, Modifier.padding(top = 26.dp, bottom = 4.dp)) {
+    val b = LocalIndexColors.current.tones
+    OnBlock(if (Mock.mix) LocalIndexColors.current.paper else if (date.monthValue % 2 == 1) b.blue else b.ochre, Modifier.padding(top = 26.dp, bottom = 4.dp)) {
         val c = LocalIndexColors.current
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 14.dp, top = 6.dp), verticalAlignment = Alignment.Bottom) {
             Box(Modifier.weight(1f).height(132.dp).clipToBounds()) {
