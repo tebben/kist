@@ -30,6 +30,7 @@ import java.util.Locale
 internal enum class MockScheme { CURRENT, COLOURS, POSTER, BLOCKS, INK, SPACES, SPINES, TYPE, MIX_A, MIX_B, MIX_C }
 
 internal object Mock { var scheme = MockScheme.CURRENT
+    var finish = false
     val mix get() = scheme == MockScheme.MIX_A || scheme == MockScheme.MIX_B || scheme == MockScheme.MIX_C
     val spines get() = mix || scheme == MockScheme.SPINES
 }

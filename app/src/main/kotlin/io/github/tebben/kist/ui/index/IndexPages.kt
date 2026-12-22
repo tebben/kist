@@ -208,6 +208,18 @@ internal fun MemoryPage(
                 Box(Modifier.fillMaxWidth().height(300.dp).background(c.sunk).clickable(onClickLabel = "View photo", onClick = onOpenMedia)) {
                     LocalMemoryThumbnail(file = mediaFile!!, modifier = Modifier.fillMaxSize(), maxSidePx = ThumbnailCache.INSPECTOR_MAX_SIDE_PX, contentScale = ContentScale.Crop)
                 }
+            } else if (mediaFile != null && Mock.finish) {
+                // A file is a strip hung from the heading: its kind stands in the column of the Space band.
+                Row(Modifier.fillMaxWidth().height(64.dp).background(c.sunk).clickable(onClickLabel = "Open file", onClick = onOpenMedia), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(60.dp).fillMaxHeight().background(c.plainBand), contentAlignment = Alignment.Center) {
+                        Text((record.raw.mediaExtension ?: "file").uppercase(), style = Ix.heavy(18f, -0.03f), color = Color(0xFFF2F1EA))
+                    }
+                    Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                        Text(record.raw.mediaName?.substringBeforeLast('.') ?: "File", style = Ix.title, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        IxLabel("Tap to open")
+                    }
+                    IxIcon(IxGlyph.FORWARD, c.ink, 16.dp, Modifier.padding(horizontal = 16.dp))
+                }
             } else if (mediaFile != null) {
                 Row(
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp).fillMaxWidth().border(1.5.dp, c.line).clickable(onClickLabel = "Open file", onClick = onOpenMedia).padding(12.dp),
@@ -231,6 +243,9 @@ internal fun MemoryPage(
                 shown.plain -> null
                 else -> shown.title
             }
+            // Short words of your own without a title, and a receipt's shop, belong in the heading.
+            val wordsInHead = Mock.finish && parts != null && parts.title == null && userNote.orEmpty().length <= 160
+            val shopInHead = if (Mock.finish && record.mediaType == MediaType.RECEIPT && parts?.title != null && parts.body.isBlank()) shown.sub?.takeIf { it.isNotBlank() } else null
             val head: @Composable () -> Unit = {
                 val c = LocalIndexColors.current
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -273,6 +288,8 @@ internal fun MemoryPage(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)
                 )
             }
+                if (shopInHead != null) Text(shopInHead, style = Ix.title.copy(fontSize = 17.sp), color = c.ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
+                if (wordsInHead) Text(userNote.orEmpty(), style = Ix.title.copy(fontSize = 19.sp, lineHeight = 25.sp), color = c.ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
                 if (headFirst && parts == null && shown.plain && !shown.reading) {
                     Text(shown.title, style = Ix.title.copy(fontSize = 19.sp, lineHeight = 25.sp), color = c.ink, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
                     IxLabel("Described by Kist", modifier = Modifier.padding(start = 16.dp, top = 8.dp))
@@ -292,7 +309,7 @@ internal fun MemoryPage(
                     // When the date was lifted out of the title into the figure above, the rest of that line follows here.
                     val lifted = if (parts.title != null && ((event != null && !shown.plain) || record.mediaType == MediaType.RECEIPT)) shown.sub.orEmpty() else ""
                     val body = if (parts.title != null) parts.body.ifBlank { lifted } else userNote.orEmpty()
-                    if (body.isNotBlank()) {
+                    if (body.isNotBlank() && !wordsInHead && shopInHead == null) {
                         val reading = Ix.reading.copy(fontSize = 18.sp, lineHeight = 27.sp)
                         // Empty lines left under the title stay, like those further down.
                         val left = with(LocalDensity.current) { reading.lineHeight.toDp() } * parts.blankLines
@@ -330,6 +347,7 @@ internal fun MemoryPage(
                 }
             }
 
+            val factsPart: @Composable () -> Unit = {
             // The facts as a two-column table: a small label over each value.
             val place = PlaceLabels.display(record)
             val saved = (IxDates.parse(record.raw.capturedDate)?.let(IxDates::full) ?: record.raw.capturedDate) + " · ${record.raw.capturedTime}" + if (record.raw.isRedated) " (moved)" else ""
@@ -337,8 +355,10 @@ internal fun MemoryPage(
                 event?.venue?.let { add(Fact("Venue", it)) }
                 add(Fact("Saved", saved) { editing = true })
                 if (place != null) add(Fact("Saved at", place, if (record.location != null) onShowOnMap else null))
-                add(Fact("Type", typeWord(record)) { editing = true })
-                add(Fact("Space", record.space.name) { editing = true })
+                if (!Mock.finish) {
+                    add(Fact("Type", typeWord(record)) { editing = true })
+                    add(Fact("Space", record.space.name) { editing = true })
+                }
             }
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp)) {
                 IxRule(thick = 1.5.dp, color = c.line)
@@ -364,6 +384,8 @@ internal fun MemoryPage(
             if (record.location != null && mapBase != null) {
                 IndexMiniMap(record, mapBase, knownPlaces, place, onShowOnMap, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
             }
+            }
+            val kistPart: @Composable () -> Unit = {
             val summary = record.derived.summary?.takeIf { it.isNotBlank() && it.trim() != shown.title.trim() && it.trim() != userNote?.trim() }
             if (summary != null) {
                 Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp).height(IntrinsicSize.Min)) {
@@ -383,10 +405,22 @@ internal fun MemoryPage(
                     }
                 }
             }
+            }
+            if (Mock.finish) { kistPart(); factsPart() } else { factsPart(); kistPart() }
             if (links != null) LinkedSection(links, onAdd = { linking = true })
         }
         val upcoming = event?.takeIf { it.isUpcoming(today) }
-        PageFoot("Back", onBack) {
+        if (Mock.finish) Column(Modifier.fillMaxWidth().background(c.bg)) {
+            IxRule(thick = 1.5.dp, color = c.line)
+            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                @Composable fun word(text: String, color: Color = c.ink, onClick: () -> Unit) =
+                    Text(text, style = Ix.heavy(18f, -0.03f), color = color, modifier = Modifier.clickable(role = Role.Button, onClick = onClick).padding(vertical = 12.dp))
+                word("Back", onClick = onBack)
+                if (upcoming != null) word(if (remind == null) "Calendar" else if (remind) "Reminder on" else "Remind me", c.accentInk) { if (remind == null) onAddToCalendar(upcoming.start) else onSetRemind(!remind) }
+                word("Edit") { editing = true }
+                word("More") { menu = true }
+            }
+        } else PageFoot("Back", onBack) {
             when {
                 upcoming != null && remind != null ->
                     IxKey(if (remind) "Reminder on" else "Remind me", { onSetRemind(!remind) }, icon = if (remind) IxGlyph.CHECK else IxGlyph.BELL, style = if (remind) IxKeyStyle.FILLED else IxKeyStyle.PRIMARY)
@@ -503,12 +537,12 @@ private fun IndexMiniMap(record: MemoryRecord, base: MapBase, knownPlaces: List<
     val c = LocalIndexColors.current
     val controller = remember(record.raw.id) { KistMapController() }
     Column(modifier) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!Mock.finish) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IxLabel(listOfNotNull("Saved at", place).joinToString(" · "), modifier = Modifier.weight(1f))
             IxLabel("Open map", color = c.ink)
             IxIcon(IxGlyph.FORWARD, c.ink, 11.dp, Modifier.padding(start = 4.dp))
         }
-        Box(Modifier.fillMaxWidth().height(150.dp).border(1.5.dp, c.line).padding(1.5.dp)) {
+        Box(Modifier.fillMaxWidth().height(if (Mock.finish) 110.dp else 150.dp).border(1.5.dp, c.line).padding(1.5.dp)) {
             KistMap(
                 content = MapContent(
                     pins = listOf(MapPin(record.raw.id, location.latitude, location.longitude)),

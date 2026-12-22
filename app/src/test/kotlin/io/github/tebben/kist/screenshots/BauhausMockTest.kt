@@ -36,11 +36,12 @@ open class BauhausMockTest {
 
     private fun settle() = repeat(6) { Thread.sleep(200); rule.mainClock.advanceTimeBy(500) }
 
-    private fun run(scheme: MockScheme, soon: Boolean = false) {
+    private fun run(scheme: MockScheme, soon: Boolean = false, finish: Boolean = false) {
+        Mock.finish = finish
         Mock.scheme = scheme
         fun shot(name: String) {
             settle()
-            rule.onRoot().captureRoboImage("build/outputs/roborazzi/bauhaus/${theme}_${name}_${scheme.name.lowercase()}.png")
+            rule.onRoot().captureRoboImage("build/outputs/roborazzi/bauhaus/${theme}_${name}_${scheme.name.lowercase()}${if (finish) "_finish" else ""}.png")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             settle()
@@ -54,6 +55,7 @@ open class BauhausMockTest {
             Espresso.pressBack(); settle()
             rule.onAllNodesWithText("Fresh double espresso", substring = true, useUnmergedTree = true).onFirst().performClick()
             settle(); shot("7_photo")
+            if (finish) return
             Espresso.pressBack(); settle()
             val list = rule.onAllNodes(hasScrollToNodeAction()).onFirst()
             list.performScrollToNode(hasText("NOV"))
@@ -75,6 +77,7 @@ open class BauhausMockTest {
     @Test fun spines() = run(MockScheme.SPINES)
     @Test fun mixA() = run(MockScheme.MIX_A)
     @Test fun mixB() = run(MockScheme.MIX_B)
+    @Test fun finish() = run(MockScheme.MIX_A, finish = true)
     @Test fun soon() {
         // The concert is tomorrow instead of the day after.
         ApplicationProvider.getApplicationContext<KistApplication>().container.dbHelper.writableDatabase
