@@ -194,7 +194,7 @@ internal fun ConfirmRestoreContent(
         }
     )
     if (missingMediaCount > 0) {
-        SheetWarning("$missingMediaCount memories in this backup point to files that are not in it. Their text is kept.")
+        SheetWarning("${countWords(missingMediaCount, "photo or file", "photos or files")} could not be read from this backup. The text of those memories is kept.")
     }
     // Replacing the vault is not the orange everyday action: it is set in ink, like every other delete.
     SheetKeys("Restore", enabled = true, onConfirm = onConfirm, onDismiss = onDismiss, style = IxKeyStyle.FILLED)

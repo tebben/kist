@@ -176,6 +176,38 @@ class FolderBackupManagerTest {
     }
 
     @Test
+    fun `every photo of a memory comes back, in order`() {
+        addMemory("holiday", "a.jpg")
+        fun addPhoto(name: String, position: Int) {
+            File(mediaDir, name).writeText(name)
+            dbHelper.writableDatabase.execSQL(
+                "INSERT INTO memory_files (memory_id, position, kind, media_rel_path, added_at_iso) SELECT id, ?, 'IMAGE', ?, 'x' FROM raw_memories",
+                arrayOf<Any>(position, "media/$name")
+            )
+        }
+        addPhoto("c.jpg", 1)
+        addPhoto("b.jpg", 2)
+        turnOn()
+        assertEquals(3, run().newFiles)
+        nextDay()
+        // A photo added to the memory later is the only new file; one taken out stays in the older version.
+        addPhoto("d.jpg", 3)
+        dbHelper.writableDatabase.execSQL("DELETE FROM memory_files WHERE media_rel_path = 'media/c.jpg'")
+        File(mediaDir, "c.jpg").delete()
+        val second = run()
+        assertEquals(1, second.newFiles)
+        assertEquals(3, second.fileCount)
+
+        restore(index = 1)
+
+        val files = dbHelper.readableDatabase.rawQuery("SELECT media_rel_path FROM memory_files ORDER BY position", null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0).removePrefix("media/")) } }
+        assertEquals(listOf("a.jpg", "c.jpg", "b.jpg"), files)
+        assertEquals("c.jpg", File(mediaDir, "c.jpg").readText())
+        assertEquals("b.jpg", File(mediaDir, "b.jpg").readText())
+    }
+
+    @Test
     fun `a deleted photo leaves the folder with the last version that has it`() {
         addMemory("keep", "keep.jpg")
         addMemory("gone", "gone.jpg")
