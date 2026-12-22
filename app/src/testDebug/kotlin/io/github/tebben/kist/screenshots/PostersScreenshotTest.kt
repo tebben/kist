@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -34,6 +35,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
@@ -50,9 +55,11 @@ import io.github.tebben.kist.ui.index.IndexLight
 import io.github.tebben.kist.ui.index.Ix
 import io.github.tebben.kist.ui.index.LocalIndexColors
 import io.github.tebben.kist.ui.index.MonthHeading
+import io.github.tebben.kist.ui.index.block
 import io.github.tebben.kist.ui.index.spaceTone
 import io.github.tebben.kist.ui.theme.KistTheme
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -66,6 +73,11 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = PIXEL_7_PRO, application = ScreenshotKistApplication::class)
 open class PostersScreenshotTest {
+    private companion object {
+        /** Height of the made-up status bar in pixels, about a Pixel 7 Pro's. */
+        const val STATUS_BAR = 145
+    }
+
     protected open val theme: String = "light"
 
     @get:Rule
@@ -148,6 +160,81 @@ open class PostersScreenshotTest {
             settle()
             composeRule.onNodeWithContentDescription("Edit").assertDoesNotExist()
             composeRule.onNodeWithContentDescription("Find tab").assertIsSelected()
+        }
+    }
+
+    /** The heading block runs up behind the status bar, and the clock changes ink with it, also when it scrolls away. */
+    @Test
+    fun headingRunsBehindTheStatusBar() {
+        DebugDemoSeeder.seed(app)
+        // A longer receipt, so its page can scroll the heading away.
+        app.container.dbHelper.writableDatabase
+            .execSQL("UPDATE derived_enrichments SET ocr_text = ocr_text || ? WHERE ocr_text LIKE 'ALBERT HEIJN%'", arrayOf("\nBANANEN\nKOFFIE\nBROOD\nKAAS\nEIEREN\nTOMATEN"))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val dark = theme == "dark"
+            fun step(name: String, onBlock: Boolean) {
+                shot(name)
+                scenario.onActivity {
+                    val darkIcons = WindowCompat.getInsetsController(it.window, it.window.decorView).isAppearanceLightStatusBars
+                    // Dark icons belong on the grey block in dark, and on the page in light.
+                    assertEquals("dark icons on $name", dark == onBlock, darkIcons)
+                }
+                val colors = if (dark) IndexDark else IndexLight
+                scenario.onActivity {
+                    val screen = it.window.decorView
+                    val top = Bitmap.createBitmap(screen.width, STATUS_BAR, Bitmap.Config.ARGB_8888)
+                    screen.draw(Canvas(top))
+                    for (x in listOf(2, top.width / 2, top.width - 2)) for (y in listOf(2, STATUS_BAR - 2)) {
+                        assertEquals("behind the status bar on $name", if (onBlock) colors.block else colors.bg, Color(top.getPixel(x, y)))
+                    }
+                }
+            }
+            settle()
+            scenario.onActivity {
+                val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, STATUS_BAR, 0, 0)).build()
+                // Robolectric has no status bar and says so again on every layout; this keeps ours.
+                ViewCompat.setOnApplyWindowInsetsListener(it.window.decorView) { view, _ -> ViewCompat.onApplyWindowInsets(view, insets) }
+                it.window.decorView.requestApplyInsets()
+            }
+            settle()
+            step("20_save", onBlock = false)
+            composeRule.onAllNodesWithText("Weekly groceries", substring = true, useUnmergedTree = true).onFirst().performClick()
+            settle()
+            step("21_memory", onBlock = true)
+            composeRule.onAllNodesWithText("Weekly groceries", substring = true, useUnmergedTree = true).onLast().performTouchInput { swipeUp(startY = 0f, endY = -160f, durationMillis = 1_200) }
+            settle()
+            step("22_memory_moving", onBlock = true)
+            // The text it read opens under the photo.
+            composeRule.onNodeWithText("Text in the photo").performClick()
+            settle()
+            composeRule.onNodeWithText("Text in the photo").performTouchInput { swipeUp(startY = 0f, endY = -1_600f, durationMillis = 1_200) }
+            settle()
+            step("23_memory_scrolled", onBlock = false)
+            Espresso.pressBack()
+            settle()
+            step("24_save_again", onBlock = false)
+            composeRule.onNodeWithContentDescription("Find tab").performClick()
+            settle()
+            step("25_find", onBlock = true)
+            composeRule.onNodeWithText("Travel").performClick()
+            settle()
+            step("26_space", onBlock = true)
+            list().performTouchInput { swipeUp(durationMillis = 1_200) }
+            settle()
+            step("26b_space_scrolled", onBlock = false)
+            Espresso.pressBack()
+            settle()
+            composeRule.onNodeWithContentDescription("Calendar tab").performClick()
+            settle()
+            step("27_calendar", onBlock = false)
+            composeRule.onNodeWithContentDescription("Find tab").performClick()
+            settle()
+            repeat(2) { round ->
+                composeRule.onNode(hasSetTextAction()).performTextInput(if (round == 0) "When is the Lucas Meijer concert?" else "What did I pay for groceries?")
+                composeRule.onNode(hasSetTextAction()).performImeAction()
+                settle()
+                step("28_ask_$round", onBlock = true)
+            }
         }
     }
 

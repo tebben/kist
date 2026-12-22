@@ -13,6 +13,8 @@ A separate colour scheme was tried first and rejected: it changed the colours, n
 
 **Blocks.** Solid heading blocks stand where you arrive: a month in the list, the heading of Find, a question in Ask, and a memory. A block is a dimmed off-white (`#A9A79D`) in dark, so it is not the brightest thing in a dark room, and black in light. A word turned a quarter up a band on the left says where you are.
 
+**The block reaches the top of the screen.** On Find, Ask and a memory the block runs on behind the status bar, so it is one shape instead of a strip under a black bar. The band stops below the bar; taking it to the top as well was tried and rejected, because its edge cut between the clock and the icons and its word sat low. The clock and icons switch to the ink that reads on the block, and back when it has scrolled away. Save, Calendar and Map open on the plain page and keep a plain bar.
+
 **Colour means a Space.** The band is grey, except when the page is about one Space. Spaces are solid tiles on Find, as wide as their share of the row. Solid areas use a toned version of the stored colour (`spaceTone`); the stored colour does not change, and the palette stays distinct after toning (tested).
 
 **Orange stays rare.** The Next strip is neutral and turns orange when the event is today or tomorrow. A strip that is always orange was rejected because it shouts about things weeks away; so were orange event tiles.

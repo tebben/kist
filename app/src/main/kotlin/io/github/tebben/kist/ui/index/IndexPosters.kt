@@ -57,8 +57,9 @@ internal fun contrast(a: Color, b: Color): Float {
 }
 
 /** The ink that reads best on a solid [fill]. */
-internal fun inkOn(fill: Color): Color =
-    if (contrast(fill, INK_ON_BLOCK_LIGHT) >= contrast(fill, INK_ON_BLOCK_DARK)) INK_ON_BLOCK_LIGHT else INK_ON_BLOCK_DARK
+internal fun inkOn(fill: Color): Color = if (needsDarkInk(fill)) INK_ON_BLOCK_DARK else INK_ON_BLOCK_LIGHT
+
+internal fun needsDarkInk(fill: Color): Boolean = contrast(fill, INK_ON_BLOCK_DARK) > contrast(fill, INK_ON_BLOCK_LIGHT)
 
 /**
  * A Space's colour at the strength of a printed ink, so a large area of it stays calm on either page and heavy
@@ -117,7 +118,7 @@ internal fun BandHeading(word: String, fill: Color, modifier: Modifier = Modifie
                 contentAlignment = Alignment.Center
             ) { BandWord(word, inkOn(fill)) }
         },
-        modifier = modifier.fillMaxWidth().background(c.block)
+        modifier = modifier.marksTopEdge().fillMaxWidth().background(c.block)
     ) { (body, band), constraints ->
         val width = BAND_WIDTH.roundToPx()
         val text = body.measure(Constraints.fixedWidth(constraints.maxWidth - width))

@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -366,8 +367,10 @@ internal fun AnswerThread(
 ) {
     val listState = rememberLazyListState()
     val total = answers.size + if (pending != null) 1 else 0
+    val gap = with(LocalDensity.current) { QUESTION_GAP.roundToPx() }
     LaunchedEffect(total, pending?.partialAnswer?.length?.div(120)) {
-        if (total > 0) listState.animateScrollToItem(total - 1)
+        // Past the gap above a follow-up, so its heading stands at the top of the page like the first one.
+        if (total > 0) listState.animateScrollToItem(total - 1, if (total > 1) gap else 0)
     }
     LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 28.dp)) {
         itemsIndexed(answers) { index, answered ->
@@ -379,12 +382,15 @@ internal fun AnswerThread(
     }
 }
 
+/** White between an answer and the next question. */
+private val QUESTION_GAP = 28.dp
+
 @Composable
 private fun QuestionHeading(question: String, first: Boolean, working: Boolean = false) {
     val c = LocalIndexColors.current
     // A long question is set smaller, so its answer stays in sight.
     val size = if (question.length > 80) 22f else 30f
-    BandHeading("Ask", c.plainBand, Modifier.padding(top = if (first) 0.dp else 28.dp)) {
+    BandHeading("Ask", c.plainBand, Modifier.padding(top = if (first) 0.dp else QUESTION_GAP)) {
         Text(question, style = Ix.heavy(size, -0.035f).copy(lineHeight = (size * 1.1f).sp), color = LocalIndexColors.current.ink, modifier = Modifier.padding(start = 12.dp, end = 16.dp, top = 14.dp, bottom = 14.dp))
     }
     if (working) IxSteadyWorkingRule()

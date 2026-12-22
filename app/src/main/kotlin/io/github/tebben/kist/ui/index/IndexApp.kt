@@ -446,6 +446,11 @@ private fun IndexAppContent(
     val density = LocalDensity.current
     val keyboardVisible = WindowInsets.ime.getBottom(density) > WindowInsets.navigationBars.getBottom(density)
 
+    // Find, Ask and a memory open with a block that runs up behind the clock.
+    val listEdge = remember { TopEdge() }
+    val memoryEdge = remember { TopEdge() }
+    StatusBarInk(if (inspected != null) memoryEdge else listEdge.takeIf { page == IxPage.LIST })
+
     CompositionLocalProvider(
         LocalComposerTouchZone provides composerTouchZone,
         LocalMemoryWork provides inProgress,
@@ -517,7 +522,7 @@ private fun IndexAppContent(
                     )
                 }
 
-                IxPage.LIST -> Column(Modifier.fillMaxSize().background(c.bg)) {
+                IxPage.LIST -> CompositionLocalProvider(LocalTopEdge provides listEdge) { Column(Modifier.fillMaxSize().runsToTop(listEdge).background(c.bg)) {
                     val counts by produceState<IndexCounts?>(initialValue = null, key1 = state.dataVersion, key2 = finding) {
                         if (finding) value = withContext(Dispatchers.Default) {
                             val all = container.repository.listAllMemories()
@@ -597,7 +602,7 @@ private fun IndexAppContent(
                             )
                         }
                     }
-                }
+                } }
             }
             }
             val hits = remember(vault.result, searching, finding) {
@@ -653,9 +658,10 @@ private fun IndexAppContent(
                 val record = inspected ?: lastInspected ?: return@AnimatedVisibility
                 val pages = rememberSaveableStateHolder()
                 // Following a link and coming back leaves each page where it was scrolled to.
-                pages.SaveableStateProvider(inspector.visitKey) {
+                CompositionLocalProvider(LocalTopEdge provides memoryEdge) { pages.SaveableStateProvider(inspector.visitKey) {
                     MemoryPage(
                         record = record,
+                        modifier = Modifier.runsToTop(memoryEdge),
                         spaces = state.spaces,
                         resolveMediaFile = container::resolveMediaFile,
                         remind = reminderSettings.takeIf { it.enabled }?.let { record.raw.id !in it.muted },
@@ -712,7 +718,7 @@ private fun IndexAppContent(
                             onDismiss = { inspector.dismissSuggestion(record.raw.id, it) }
                         )
                     )
-                }
+                } }
             }
         }
 
