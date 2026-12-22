@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.index
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +27,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,12 +59,15 @@ internal fun IndexShareSheet(
     darkTheme: Boolean,
     savedIds: List<Long>?,
     saveFailed: Boolean,
-    onDone: (note: String) -> Unit,
-    onOpenKist: (note: String) -> Unit
+    /** How many of the shared files could not be saved. */
+    missed: Int,
+    note: String,
+    onNoteChange: (String) -> Unit,
+    onDone: () -> Unit,
+    onOpenKist: () -> Unit
 ) {
     CompositionLocalProvider(LocalIndexColors provides if (darkTheme) IndexDark else IndexLight) {
         val c = LocalIndexColors.current
-        var note by rememberSaveable { mutableStateOf("") }
         var records by remember { mutableStateOf<List<MemoryRecord>>(emptyList()) }
         var duplicates by remember { mutableStateOf<Map<Long, List<DuplicateMatch>>>(emptyMap()) }
 
@@ -85,11 +88,12 @@ internal fun IndexShareSheet(
         val ready = saved || saveFailed
         val reading = saved && (records.isEmpty() || records.any { it.derived.status == EnrichmentStatus.PENDING })
         val count = savedIds?.size ?: 0
+        BackHandler(enabled = ready, onBack = onDone)
         Box(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.5f))
-                .clickable(enabled = ready, interactionSource = remember { MutableInteractionSource() }, indication = null) { onDone(note) },
+                .clickable(enabled = ready, interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDone),
             contentAlignment = Alignment.BottomCenter
         ) {
             Column(
@@ -128,6 +132,13 @@ internal fun IndexShareSheet(
                     }
                     if (saveFailed) {
                         Text("Kist cannot read this kind of file.", style = Ix.body, color = c.ink2, modifier = Modifier.padding(top = 6.dp))
+                    } else if (missed > 0) {
+                        Text(
+                            if (missed == 1) "1 file could not be saved." else "$missed files could not be saved.",
+                            style = Ix.body,
+                            color = c.accentInk,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
                     }
                     if (records.isNotEmpty()) {
                         Column(Modifier.padding(top = 12.dp).heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
@@ -141,7 +152,7 @@ internal fun IndexShareSheet(
                     if (count == 1) {
                         BasicTextField(
                             value = note,
-                            onValueChange = { note = it },
+                            onValueChange = onNoteChange,
                             textStyle = Ix.field.copy(color = c.ink),
                             cursorBrush = SolidColor(c.accent),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -156,8 +167,8 @@ internal fun IndexShareSheet(
                         )
                     }
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IxKey("Open Kist", { onOpenKist(note) }, Modifier.weight(1f), style = if (ready) IxKeyStyle.OUTLINE else IxKeyStyle.OFF, height = 50.dp)
-                        IxKey("Done", { onDone(note) }, Modifier.weight(1.4f), style = if (ready) IxKeyStyle.PRIMARY else IxKeyStyle.OFF, height = 50.dp)
+                        IxKey("Open Kist", onOpenKist, Modifier.weight(1f), style = if (ready) IxKeyStyle.OUTLINE else IxKeyStyle.OFF, height = 50.dp)
+                        IxKey("Done", onDone, Modifier.weight(1.4f), style = if (ready) IxKeyStyle.PRIMARY else IxKeyStyle.OFF, height = 50.dp)
                     }
                 }
             }

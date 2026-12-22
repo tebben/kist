@@ -142,8 +142,8 @@ class KistRepository(
      * Instant capture (< 100 ms): persists raw data and initial search entry, then queues enrichment.
      *
      * With a [mediaUri] the kind is decided here, never by the user: images become [MemoryKind.IMAGE], small
-     * PDF / text / Markdown files [MemoryKind.FILE]. An unsupported attachment is dropped; when there is no text
-     * either, nothing is saved and `null` is returned.
+     * PDF / text / Markdown files [MemoryKind.FILE]. When the attachment is unsupported or cannot be copied, nothing is
+     * saved and `null` is returned, text or not: the caller still has both and tells the user.
      */
     suspend fun captureQuickMemory(
         rawText: String,
@@ -158,6 +158,7 @@ class KistRepository(
                 mediaManager.copyUriToVault(uri, attachment.extension)?.let { relPath -> attachment to relPath }
             }
         }
+        if (mediaUri != null && stored == null) return@withContext null
         val relPath = stored?.second
         val kind = stored?.first?.kind ?: MemoryKind.FACT
         if (kind == MemoryKind.FACT && rawText.isBlank()) return@withContext null

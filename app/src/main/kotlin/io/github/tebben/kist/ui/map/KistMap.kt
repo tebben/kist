@@ -303,6 +303,8 @@ private class MapBinder {
     fun detach() {
         map = null
         style = null
+        loadedJson = null
+        pushed = null
     }
 
     fun apply() {
@@ -313,6 +315,8 @@ private class MapBinder {
         if (json != loadedJson) {
             loadedJson = json
             style = null
+            // The new style starts with empty sources, so everything is pushed again.
+            pushed = null
             map.setStyle(Style.Builder().fromJson(json)) { loaded ->
                 style = loaded
                 addOverlay(loaded)

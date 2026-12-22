@@ -1,7 +1,9 @@
 package io.github.tebben.kist.ui.index
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -157,9 +159,9 @@ private fun IndexAppContent(
     var page by rememberSaveable { mutableStateOf(IxPage.LIST) }
     var mode by rememberSaveable { mutableStateOf(BarMode.SAVE) }
     var draftText by rememberSaveable { mutableStateOf("") }
-    var draftMediaUri by remember { mutableStateOf<Uri?>(null) }
+    var draftMediaUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
-    var showSettings by remember { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     var showUnplaced by remember { mutableStateOf(false) }
     var viewerMemory by remember { mutableStateOf<MemoryRecord?>(null) }
     var spaceEditor by remember { mutableStateOf<SpaceEdit?>(null) }
@@ -311,9 +313,18 @@ private fun IndexAppContent(
         draftMediaUri = null
         dismissKeyboard()
         scope.launch {
-            val inserted = container.repository.captureQuickMemory(rawText = textSnapshot, mediaUri = uriSnapshot, scheduleAsyncEnrichment = true)
+            val inserted = try {
+                container.repository.captureQuickMemory(rawText = textSnapshot, mediaUri = uriSnapshot, scheduleAsyncEnrichment = true)
+            } catch (e: SQLiteException) {
+                Log.w("IndexApp", "Capture failed", e)
+                null
+            }
             if (inserted == null) {
-                Toast.makeText(context, "Unsupported file type", Toast.LENGTH_SHORT).show()
+                // Back in the bar as it was, in front of anything typed since.
+                draftText = listOf(textSnapshot, draftText).filter { it.isNotBlank() }.joinToString("\n")
+                if (draftMediaUri == null) draftMediaUri = uriSnapshot
+                val reason = if (uriSnapshot != null) "Kist could not read this attachment. Nothing was saved." else "Could not save. Is the phone's storage full?"
+                Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
                 return@launch
             }
             container.repository.streamPositionOf(inserted.raw.id)?.let { position ->
@@ -388,7 +399,8 @@ private fun IndexAppContent(
 
     fun askNow(question: String) {
         val trimmed = question.trim()
-        if (trimmed.isEmpty()) return
+        // One question at a time: while Kist answers, the next one stays in the field.
+        if (trimmed.isEmpty() || ask.isQuerying) return
         rememberSearch(trimmed)
         dismissKeyboard()
         vault.query = ""

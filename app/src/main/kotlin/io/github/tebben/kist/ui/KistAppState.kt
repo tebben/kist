@@ -82,7 +82,7 @@ internal class KistAppState(
     val inspector = InspectorState(
         repository = repository,
         enrichmentQueue = container.enrichmentQueue,
-        scope = scope,
+        scope = container.writeScope,
         refresh = { refresh() }
     )
 
@@ -118,10 +118,13 @@ internal class KistAppState(
     private fun runReindex(work: suspend () -> Unit) {
         if (isReindexing) return
         isReindexing = true
-        scope.launch {
-            work()
-            refresh()
-            isReindexing = false
+        container.writeScope.launch {
+            try {
+                work()
+                refresh()
+            } finally {
+                isReindexing = false
+            }
         }
     }
 }

@@ -1,21 +1,25 @@
 package io.github.tebben.kist.share
 
 import android.content.Intent
+import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.KistContainer
 import io.github.tebben.kist.MainActivity
 import io.github.tebben.kist.core.model.CapturePlaceholders
+import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.SharedText
 import io.github.tebben.kist.ui.index.IndexShareSheet
 import io.github.tebben.kist.ui.theme.KistTheme
@@ -25,7 +29,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** What the Share Sheet handed over: optional text (subject + body) and zero or more attachments. */
-data class SharePayload(val text: String, val uris: List<Uri>)
+data class SharePayload(
+    val text: String,
+    val uris: List<Uri>,
+    /** How many attachments were shared, including any past the limit that are not in [uris]. */
+    val itemCount: Int = uris.size
+)
 
 /**
  * Share Sheet and text-selection target that saves immediately, without opening Kist: each shared image or
@@ -37,6 +46,8 @@ class ShareReceiverActivity : ComponentActivity() {
 
     private var savedIds by mutableStateOf<List<Long>?>(null)
     private var saveFailed by mutableStateOf(false)
+    private var missed by mutableIntStateOf(0)
+    private var note by mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,6 +57,7 @@ class ShareReceiverActivity : ComponentActivity() {
         val restoredIds = savedInstanceState?.getLongArray(KEY_SAVED_IDS)?.toList()
         if (restoredIds != null) {
             savedIds = restoredIds
+            note = savedInstanceState.getString(KEY_NOTE).orEmpty()
         } else if (savedInstanceState == null) {
             val payload = parse(intent)
             if (payload == null) {
@@ -57,9 +69,9 @@ class ShareReceiverActivity : ComponentActivity() {
 
         setContent {
             val themeMode by container.themeMode.collectAsState()
-            val onDone = { note: String -> finishWithNote(container, note) }
-            val onOpenKist = { note: String ->
-                finishWithNote(container, note)
+            val onDone = { finishWithNote(container) }
+            val onOpenKist = {
+                finishWithNote(container)
                 startActivity(
                     Intent(this, MainActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -71,6 +83,9 @@ class ShareReceiverActivity : ComponentActivity() {
                     darkTheme = themeMode.isDark(),
                     savedIds = savedIds,
                     saveFailed = saveFailed,
+                    missed = missed,
+                    note = note,
+                    onNoteChange = { note = it },
                     onDone = onDone,
                     onOpenKist = onOpenKist
                 )
@@ -78,8 +93,15 @@ class ShareReceiverActivity : ComponentActivity() {
         }
     }
 
+    /** Going Home ends the sheet like Done does, so a note typed in it is kept. */
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && !isFinishing) finishWithNote((application as KistApplication).container)
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putString(KEY_NOTE, note)
         savedIds?.let { outState.putLongArray(KEY_SAVED_IDS, it.toLongArray()) }
     }
 
@@ -90,18 +112,23 @@ class ShareReceiverActivity : ComponentActivity() {
     private fun save(container: KistContainer, payload: SharePayload) {
         container.appScope.launch {
             val repository = container.repository
-            val records = if (payload.uris.isEmpty()) {
-                listOfNotNull(repository.captureQuickMemory(rawText = payload.text))
-            } else {
-                payload.uris.mapNotNull { uri -> repository.captureQuickMemory(rawText = payload.text, mediaUri = uri) }
+            suspend fun capture(uri: Uri?): MemoryRecord? = try {
+                repository.captureQuickMemory(rawText = payload.text, mediaUri = uri)
+            } catch (e: SQLiteException) {
+                Log.w("ShareReceiver", "Could not save a shared item", e)
+                null
             }
+            val stored = payload.uris.mapNotNull { capture(it) }
+            // Text shared along with files Kist cannot read is still worth keeping.
+            val records = stored.ifEmpty { if (payload.text.isNotEmpty()) listOfNotNull(capture(null)) else emptyList() }
             withContext(Dispatchers.Main) {
                 savedIds = records.map { it.raw.id }
                 saveFailed = records.isEmpty()
+                missed = payload.itemCount - stored.size
             }
             // Shared notes and links get the phone's location when the user turned that on (ADR 0013); shared
             // images keep only their own GPS tags, since the phone's position says nothing about an old photo.
-            if (payload.uris.isEmpty()) {
+            if (stored.isEmpty()) {
                 records.forEach { record -> launch { container.recordCaptureLocation(record.raw.id) } }
             } else {
                 container.afterLocated(records.filter { it.location != null }.map { it.raw.id })
@@ -114,9 +141,10 @@ class ShareReceiverActivity : ComponentActivity() {
     }
 
     /** A note typed in the sheet is stored like any later edit (ADR 0008); the capture itself stays as shared. */
-    private fun finishWithNote(container: KistContainer, note: String) {
+    private fun finishWithNote(container: KistContainer) {
         val id = savedIds?.singleOrNull()
         val clean = note.trim()
+        note = ""
         if (id != null && clean.isNotEmpty()) {
             container.appScope.launch {
                 val current = container.repository.getRecordsByIds(listOf(id)).firstOrNull() ?: return@launch
@@ -140,8 +168,9 @@ class ShareReceiverActivity : ComponentActivity() {
         }
         if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return null
         val text = SharedText.fromShare(
-            subject = intent.getStringExtra(Intent.EXTRA_SUBJECT),
-            body = intent.getStringExtra(Intent.EXTRA_TEXT)
+            // Styled text arrives as a CharSequence that is not a String; getStringExtra returns null for it.
+            subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString(),
+            body = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
         )
         val uris = if (action == Intent.ACTION_SEND_MULTIPLE) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -157,12 +186,13 @@ class ShareReceiverActivity : ComponentActivity() {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
             )
-        }.take(MAX_ITEMS)
-        return if (text.isEmpty() && uris.isEmpty()) null else SharePayload(text, uris)
+        }
+        return if (text.isEmpty() && uris.isEmpty()) null else SharePayload(text, uris.take(MAX_ITEMS), itemCount = uris.size)
     }
 
     private companion object {
         const val KEY_SAVED_IDS = "saved_ids"
-        const val MAX_ITEMS = 20
+        const val KEY_NOTE = "note"
+        const val MAX_ITEMS = 100
     }
 }

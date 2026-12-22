@@ -53,7 +53,13 @@ class MediaStoreManager(
         val (kind, ext) = when {
             mime == "image/png" -> MemoryKind.IMAGE to "png"
             mime == "image/webp" -> MemoryKind.IMAGE to "webp"
+            mime == "image/gif" -> MemoryKind.IMAGE to "gif"
+            mime == "image/heic" || mime == "image/heif" -> MemoryKind.IMAGE to "heic"
+            mime == "image/avif" -> MemoryKind.IMAGE to "avif"
             mime?.startsWith("image/") == true -> MemoryKind.IMAGE to "jpg"
+            // Some file managers send a picture as plain bytes; its name still says what it is.
+            nameExt in IMAGE_EXTENSIONS && (mime == null || mime == "application/octet-stream") ->
+                MemoryKind.IMAGE to IMAGE_EXTENSIONS.getValue(nameExt)
             mime == "application/pdf" || nameExt == "pdf" -> MemoryKind.FILE to "pdf"
             nameExt == "md" || nameExt == "markdown" || mime in MARKDOWN_MIMES -> MemoryKind.FILE to "md"
             mime == "text/plain" || nameExt == "txt" -> MemoryKind.FILE to "txt"
@@ -251,6 +257,12 @@ class MediaStoreManager(
         const val MEDIA_DIR_NAME = "media"
         private val MARKDOWN_MIMES = setOf("text/markdown", "text/x-markdown")
         private const val MAX_NAME_CANDIDATES = 8
+
+        /** Picture file names and the extension their copy gets. */
+        private val IMAGE_EXTENSIONS = mapOf(
+            "jpg" to "jpg", "jpeg" to "jpg", "png" to "png", "webp" to "webp",
+            "gif" to "gif", "heic" to "heic", "heif" to "heic", "avif" to "avif"
+        )
 
         /** Full photo library read: `READ_MEDIA_IMAGES` from Android 13, `READ_EXTERNAL_STORAGE` before. */
         val PHOTO_LIBRARY_PERMISSION: String =

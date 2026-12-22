@@ -187,7 +187,6 @@ internal fun MemoryPage(
     val isImage = mediaFile != null && record.raw.kind != MemoryKind.FILE
 
     // Back leaves the edit page first; the memory itself stays open under it.
-    BackHandler(enabled = editing) { editing = false }
     if (editing) {
         MemoryEditPage(record, spaces, edits, onClose = { editing = false }, modifier = modifier)
         return
