@@ -1,6 +1,7 @@
 package io.github.tebben.kist.screenshots
 
 import android.animation.ValueAnimator
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -38,6 +39,7 @@ open class BauhausMockTest {
 
     private fun run(scheme: MockScheme, soon: Boolean = false, finish: Boolean = false) {
         Mock.finish = finish
+        Mock.pdfPage = if (finish) javaClass.getResourceAsStream("/mock/ticket_page.png")!!.use { android.graphics.BitmapFactory.decodeStream(it).asImageBitmap() } else null
         Mock.scheme = scheme
         fun shot(name: String) {
             settle()

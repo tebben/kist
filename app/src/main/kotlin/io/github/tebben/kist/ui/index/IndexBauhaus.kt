@@ -31,6 +31,7 @@ internal enum class MockScheme { CURRENT, COLOURS, POSTER, BLOCKS, INK, SPACES, 
 
 internal object Mock { var scheme = MockScheme.CURRENT
     var finish = false
+    var pdfPage: androidx.compose.ui.graphics.ImageBitmap? = null
     val mix get() = scheme == MockScheme.MIX_A || scheme == MockScheme.MIX_B || scheme == MockScheme.MIX_C
     val spines get() = mix || scheme == MockScheme.SPINES
 }

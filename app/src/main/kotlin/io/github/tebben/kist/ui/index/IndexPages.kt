@@ -220,6 +220,13 @@ internal fun MemoryPage(
                     }
                     IxIcon(IxGlyph.FORWARD, c.ink, 16.dp, Modifier.padding(horizontal = 16.dp))
                 }
+                // The top of its first page, shown like a photo.
+                Mock.pdfPage?.takeIf { record.raw.mediaExtension.equals("pdf", ignoreCase = true) }?.let { page ->
+                    Box(Modifier.fillMaxWidth().height(300.dp).background(c.sunk).clickable(onClickLabel = "Open file", onClick = onOpenMedia)) {
+                        androidx.compose.foundation.Image(page, "First page", Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
+                    }
+                    IxRule(thick = 1.dp, color = c.hair)
+                }
             } else if (mediaFile != null) {
                 Row(
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp).fillMaxWidth().border(1.5.dp, c.line).clickable(onClickLabel = "Open file", onClick = onOpenMedia).padding(12.dp),
@@ -412,14 +419,22 @@ internal fun MemoryPage(
         val upcoming = event?.takeIf { it.isUpcoming(today) }
         if (Mock.finish) Column(Modifier.fillMaxWidth().background(c.bg)) {
             IxRule(thick = 1.5.dp, color = c.line)
-            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                @Composable fun word(text: String, color: Color = c.ink, onClick: () -> Unit) =
-                    Text(text, style = Ix.heavy(18f, -0.03f), color = color, modifier = Modifier.clickable(role = Role.Button, onClick = onClick).padding(vertical = 12.dp))
-                word("Back", onClick = onBack)
-                if (upcoming != null) word(if (remind == null) "Calendar" else if (remind) "Reminder on" else "Remind me", c.accentInk) { if (remind == null) onAddToCalendar(upcoming.start) else onSetRemind(!remind) }
-                word("Edit") { editing = true }
-                word("More") { menu = true }
+            // What this memory offers stands where the writing line stands on Save; the bar of pages stays under it.
+            Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxHeight().clickable(role = Role.Button, onClick = onBack), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IxIcon(IxGlyph.BACK, c.ink, 18.dp)
+                    Text("Back", style = Ix.title, color = c.ink)
+                }
+                Box(Modifier.weight(1f))
+                if (upcoming != null) {
+                    val label = if (remind == null) "Add to calendar" else if (remind) "Reminder on" else "Remind me"
+                    Text(label, style = Ix.title, color = c.accentInk, modifier = Modifier.clickable(role = Role.Button) { if (remind == null) onAddToCalendar(upcoming.start) else onSetRemind(!remind) }.padding(horizontal = 10.dp, vertical = 14.dp))
+                }
+                Box(Modifier.size(44.dp).clickable(onClickLabel = "Edit") { editing = true }, contentAlignment = Alignment.Center) { IxIcon(IxGlyph.EDIT, c.ink, 22.dp) }
+                Box(Modifier.size(44.dp).clickable(onClickLabel = "More") { menu = true }, contentAlignment = Alignment.Center) { IxIcon(IxGlyph.MORE, c.ink, 22.dp) }
             }
+            IxRule(Modifier.padding(horizontal = 16.dp), thick = 1.dp, color = c.hair)
+            BarPages(BarPage.SAVE) {}
         } else PageFoot("Back", onBack) {
             when {
                 upcoming != null && remind != null ->
