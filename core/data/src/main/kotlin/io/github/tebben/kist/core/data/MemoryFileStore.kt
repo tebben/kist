@@ -3,6 +3,7 @@ package io.github.tebben.kist.core.data
 import android.content.ContentValues
 import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
+import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.FileReading
 import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.core.model.MediaType
@@ -39,6 +40,33 @@ internal class MemoryFileStore(private val dbHelper: KistDatabaseHelper) {
 
     fun move(db: SQLiteDatabase, fileId: Long, position: Int) {
         db.update("memory_files", ContentValues().apply { put("position", position) }, "id = ?", arrayOf(fileId.toString()))
+    }
+
+    /** Gives a file, with what was read from it and its search vectors, to another memory. */
+    fun moveTo(db: SQLiteDatabase, fileId: Long, memoryId: Long, position: Int) {
+        val arg = arrayOf(fileId.toString())
+        db.update("memory_files", ContentValues().apply {
+            put("memory_id", memoryId)
+            put("position", position)
+        }, "id = ?", arg)
+        db.update(KistDatabaseHelper.VECTOR_TABLE, ContentValues().apply { put("memory_id", memoryId) }, "file_id = ?", arg)
+    }
+
+    /**
+     * Leaves [memoryId], whose files are now [files], to be read again. Reading an unfinished memory skips files with a
+     * complete reading. The words of files that left are gone at once, not only after that read.
+     */
+    fun markUnread(db: SQLiteDatabase, memoryId: Long, files: List<MemoryFile>, readings: Map<Long, FileReading>) {
+        db.update(
+            "derived_enrichments",
+            ContentValues().apply {
+                put("status", EnrichmentStatus.PENDING.name)
+                put("ocr_text", MemoryFile.mergeTexts(files.map { readings[it.id]?.ocrText }))
+                put("media_sha256", files.firstOrNull()?.let { readings[it.id]?.sha256 })
+            },
+            "memory_id = ?",
+            arrayOf(memoryId.toString())
+        )
     }
 
     /**

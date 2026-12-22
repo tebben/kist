@@ -142,6 +142,7 @@ class KistRepository(
     private val fileReader = MemoryFileReader(mediaManager, mediaTextReader, fileStore)
     private val importer = AttachmentImporter(mediaManager)
     private val fileEditor = MemoryFileEditor(dbHelper, fileStore, placeStore, importer)
+    private val regrouper = MemoryRegrouper(dbHelper, fileStore, placeStore)
     private val vectors = VectorStore(dbHelper, embeddingEngine) { _changes.value }
     private val failures = EnrichmentFailureStore(dbHelper)
     private val links = MemoryLinkStore(dbHelper)
@@ -1066,6 +1067,29 @@ class KistRepository(
         // Should the app be closed before it is read again, the worker does it.
         if (scheduleAsyncEnrichment) EnrichmentWorker.enqueue(context)
         FilesEditResult(getRecordsByIds(listOf(memoryId)).firstOrNull(), prepared.missed)
+    }
+
+    /**
+     * Makes every file of [memoryId] its own memory; see [MemoryRegrouper.split]. Returns their ids, [memoryId] first,
+     * or only [memoryId] when it has a single file. Follow up with [reindexEdited] for each.
+     */
+    suspend fun splitMemory(memoryId: Long, repeatText: Boolean = false, scheduleAsyncEnrichment: Boolean = true): List<Long> =
+        withContext(ioDispatcher) {
+            writeLock.withLock {
+                val record = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock emptyList()
+                if (record.files.size < 2) return@withLock listOf(memoryId)
+                regrouper.split(record, repeatText).also { notifyChanged() }
+            }.also { if (scheduleAsyncEnrichment && it.size > 1) EnrichmentWorker.enqueue(context) }
+        }
+
+    /** Puts [memoryIds] together as the first of them, the undo of [splitMemory]. `false` when that would lose words or files. */
+    suspend fun joinMemories(memoryIds: List<Long>, scheduleAsyncEnrichment: Boolean = true): Boolean = withContext(ioDispatcher) {
+        writeLock.withLock {
+            val records = getRecordsByIds(memoryIds).associateBy { it.raw.id }
+            val ordered = memoryIds.mapNotNull { records[it] }
+            if (ordered.size < 2) return@withLock false
+            regrouper.join(ordered.first(), ordered.drop(1)).also { if (it) notifyChanged() }
+        }.also { if (scheduleAsyncEnrichment && it) EnrichmentWorker.enqueue(context) }
     }
 
     /**

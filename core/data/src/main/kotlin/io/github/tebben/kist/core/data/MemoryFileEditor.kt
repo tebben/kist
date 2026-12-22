@@ -1,9 +1,7 @@
 package io.github.tebben.kist.core.data
 
-import android.content.ContentValues
 import android.net.Uri
 import io.github.tebben.kist.core.model.CapturePlaceholders
-import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.LocationSource
 import io.github.tebben.kist.core.model.MemoryFile
 import io.github.tebben.kist.core.model.MemoryLocation
@@ -71,18 +69,7 @@ internal class MemoryFileEditor(
                     places.insertLocation(db, memoryId, MemoryLocation(it.latitude!!, it.longitude!!, source = LocationSource.EXIF))
                 }
             }
-            db.update(
-                "derived_enrichments",
-                ContentValues().apply {
-                    // Reading an unfinished memory skips the files that were read before.
-                    put("status", EnrichmentStatus.PENDING.name)
-                    // The words of a removed file are gone at once, not only after the next read.
-                    put("ocr_text", MemoryFile.mergeTexts(files.map { readings[it.id]?.ocrText }))
-                    put("media_sha256", files.firstOrNull()?.let { readings[it.id]?.sha256 })
-                },
-                "memory_id = ?",
-                arrayOf(memoryId.toString())
-            )
+            store.markUnread(db, memoryId, files, readings)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
