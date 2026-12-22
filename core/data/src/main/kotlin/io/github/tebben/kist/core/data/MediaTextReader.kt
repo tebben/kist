@@ -4,12 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.util.Log
 import io.github.tebben.kist.core.engine.OcrEngine
 import io.github.tebben.kist.core.engine.StubOcrEngine
 import java.io.File
-import java.io.IOException
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -120,17 +118,6 @@ class MediaTextReader(
                     bitmap.recycle()
                 }
             }
-        }
-    }
-
-    private fun <T> openPdf(file: File, block: (PdfRenderer) -> T): T {
-        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-        return try {
-            PdfRenderer(descriptor).use(block)
-        } catch (e: SecurityException) {
-            throw IOException("PDF is password protected", e)
-        } finally {
-            runCatching { descriptor.close() }
         }
     }
 

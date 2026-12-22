@@ -1,9 +1,11 @@
 package io.github.tebben.kist.ui.components
 
 import android.util.LruCache
+import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import io.github.tebben.kist.core.data.MediaBitmapDecoder
+import io.github.tebben.kist.core.data.PdfFirstPage
 import io.github.tebben.kist.core.data.ThumbnailStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +28,12 @@ object ThumbnailCache {
 
     /** Longest decoded side for the Memory Inspector preview hero; RAM-cached only. */
     const val INSPECTOR_MAX_SIDE_PX = 1024
+
+    /** Width of a PDF's first page on the memory page: sharp enough to scan a code from. RAM-cached only. */
+    const val PDF_PAGE_WIDTH_PX = 1440
+
+    /** How far down the first page the preview reaches, as a share of its width. */
+    private const val PDF_PAGE_MAX_ASPECT = 0.8f
 
     private const val MAX_BYTES = 32 * 1024 * 1024
     private const val MAX_CONCURRENT_DECODES = 4
@@ -53,6 +61,17 @@ object ThumbnailCache {
 
     fun get(key: String): ImageBitmap? = cache.get(key)
 
+    /** For render tests: the JVM has no PDF renderer, so they hand in the page. */
+    @VisibleForTesting
+    internal fun put(key: String, image: ImageBitmap) {
+        cache.put(key, image)
+    }
+
+    /** Key of the first page of a PDF; [load] with it draws the page instead of decoding an image. */
+    fun pdfPageKey(file: File): String = "${file.absolutePath}@pdf"
+
+    suspend fun loadPdfPage(file: File): ImageBitmap? = load(file, PDF_PAGE_WIDTH_PX, pdfPageKey(file))
+
     suspend fun load(
         file: File,
         maxSidePx: Int = THUMB_MAX_SIDE_PX,
@@ -66,7 +85,9 @@ object ThumbnailCache {
                 lateinit var created: Deferred<ImageBitmap?>
                 created = loadScope.async(start = CoroutineStart.LAZY) {
                     val store = diskStore
-                    val bitmap = if (store != null && maxSidePx <= THUMB_MAX_SIDE_PX) {
+                    val bitmap = if (key == pdfPageKey(file)) {
+                        PdfFirstPage.render(file, maxSidePx, PDF_PAGE_MAX_ASPECT)
+                    } else if (store != null && maxSidePx <= THUMB_MAX_SIDE_PX) {
                         store.loadOrCreate(file, maxSidePx)
                     } else {
                         MediaBitmapDecoder.decodeScaledUpright(file, maxSidePx)

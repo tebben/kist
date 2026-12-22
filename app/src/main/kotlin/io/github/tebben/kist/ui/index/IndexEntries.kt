@@ -3,7 +3,6 @@ package io.github.tebben.kist.ui.index
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -290,14 +289,14 @@ internal fun highlighted(text: String, terms: List<String>): AnnotatedString {
 
 /** Heading of a day group: `Today` with the date beside it, over a thick rule. */
 @Composable
-internal fun DayHeading(title: String, trailing: String?, rule: Boolean = true) {
+internal fun DayHeading(title: String, trailing: String?) {
     val c = LocalIndexColors.current
     Column(Modifier.fillMaxWidth().background(c.bg).padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 7.dp), verticalAlignment = Alignment.Bottom) {
             Text(title, style = Ix.heavy(38f), color = c.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (trailing != null) Text(trailing, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = c.ink2, modifier = Modifier.padding(bottom = 5.dp))
         }
-        if (rule) IxRule()
+        IxRule()
     }
 }
 
@@ -370,7 +369,7 @@ internal fun EntryRow(
                 if (meta.isNotEmpty() || workLabel) {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (workLabel && work != null) IxWorkingWord(workWords(work, record))
-                        if (record.space.id != DefaultSpaces.Inbox.id) Box(Modifier.size(8.dp).background(if (Mock.scheme in setOf(MockScheme.CURRENT, MockScheme.COLOURS, MockScheme.INK, MockScheme.TYPE)) Color(record.space.colorHex) else c.tones.space(record.space.colorHex)))
+                        if (record.space.id != DefaultSpaces.Inbox.id) Box(Modifier.size(8.dp).background(spaceTone(record.space.colorHex)))
                         if (meta.isNotEmpty()) IxLabel(meta)
                     }
                 }
@@ -464,7 +463,7 @@ internal fun EntryTile(
             val today = KistClock.today()
             val upcoming = event.isUpcoming(today)
             Box(
-                Modifier.size(size).background(if (c.blocks != null) (if (upcoming) c.blocks.red else c.hair) else c.bg).border(TILE_FRAME, if (upcoming) c.accent else if (c.blocks != null) c.hair else c.line),
+                Modifier.size(size).background(c.bg).border(TILE_FRAME, if (upcoming) c.accent else c.line),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -473,8 +472,8 @@ internal fun EntryTile(
                         date.year != today.year -> "${IxDates.month(date).uppercase(Locale.ENGLISH)} ’${date.year % 100}"
                         else -> IxDates.month(date).uppercase(Locale.ENGLISH)
                     }
-                    Text(top, style = Ix.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight(600), letterSpacing = 0.6.sp), color = if (upcoming) (if (c.blocks != null) c.onAccent else c.accentInk) else c.ink3, maxLines = 1)
-                    Text(date.dayOfMonth.toString(), style = Ix.heavy(24f, -0.03f), color = if (upcoming && c.blocks != null) c.onAccent else c.ink)
+                    Text(top, style = Ix.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight(600), letterSpacing = 0.6.sp), color = if (upcoming) c.accentInk else c.ink3, maxLines = 1)
+                    Text(date.dayOfMonth.toString(), style = Ix.heavy(24f, -0.03f), color = c.ink)
                 }
             }
         }
@@ -501,7 +500,7 @@ internal fun EntryTile(
 @Composable
 private fun TileBox(size: androidx.compose.ui.unit.Dp, reading: Boolean, content: @Composable () -> Unit) {
     val c = LocalIndexColors.current
-    Box(Modifier.size(size).background(if (c.blocks != null) c.hair else c.bg).border(TILE_FRAME, if (c.blocks != null) c.hair else c.line), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).background(c.bg).border(TILE_FRAME, c.line), contentAlignment = Alignment.Center) {
         content()
         if (reading) ReadingVeil()
     }
@@ -539,18 +538,16 @@ private fun androidx.compose.foundation.layout.BoxScope.ReadingVeil() {
 }
 
 /** Name, dotted leader, number: one line of the Index. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun LeaderRow(name: String, value: String?, onClick: () -> Unit, modifier: Modifier = Modifier, swatch: Color? = null, onLongClick: (() -> Unit)? = null) {
+internal fun LeaderRow(name: String, value: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalIndexColors.current
     Row(
         modifier
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Edit $name" else null)
+            .clickable(onClick = onClick)
             .height(40.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (swatch != null) Box(Modifier.size(11.dp).background(swatch))
         // The number is measured first, so a long name is cut short instead of pushing it off the line.
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(name, style = Ix.title.copy(fontSize = 15.5.sp), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -567,26 +564,6 @@ internal fun PosterWordmark(modifier: Modifier = Modifier, size: Float = 112f) {
     Row(modifier, verticalAlignment = Alignment.Bottom) {
         Text("Kist", style = Ix.heavy(size, -0.06f).copy(lineHeight = (size * 0.95f).sp), color = c.ink, maxLines = 1, softWrap = false)
         Box(Modifier.padding(start = (size * 0.06f).dp, bottom = (size * 0.2f).dp).size((size * 0.19f).dp).background(c.accent))
-    }
-}
-
-/**
- * Where a month starts in the list: its three letters set very large, the year and how many entries it holds beside
- * them. Days of the last two weeks keep the smaller [DayHeading]; from there back the list is counted in months.
- */
-@Composable
-internal fun MonthHeading(month: String, year: String, count: Int, days: IntArray? = null) {
-    val c = LocalIndexColors.current
-    Column(Modifier.fillMaxWidth().background(c.bg).padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 30.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
-            Text(month.uppercase(Locale.ENGLISH), style = Ix.heavy(84f, -0.06f).copy(lineHeight = 80.sp), color = c.ink, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
-            Column(Modifier.padding(bottom = 13.dp), horizontalAlignment = Alignment.End) {
-                Text(year, style = Ix.heavy(20f, -0.02f), color = c.ink)
-                IxLabel(if (count == 1) "1 entry" else "$count entries")
-            }
-        }
-        IxRule(thick = 3.dp)
-        if (days != null) MonthDayStrip(days, Modifier.padding(top = 8.dp, bottom = 2.dp))
     }
 }
 

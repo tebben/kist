@@ -31,6 +31,7 @@ import io.github.tebben.kist.ui.ask.AskStep
 import io.github.tebben.kist.ui.ask.PendingAsk
 import io.github.tebben.kist.ui.index.AnswerThread
 import io.github.tebben.kist.ui.index.DayHeading
+import io.github.tebben.kist.ui.index.BarPage
 import io.github.tebben.kist.ui.index.EntryRow
 import io.github.tebben.kist.ui.index.IndexDark
 import io.github.tebben.kist.ui.index.IndexLight
@@ -170,6 +171,8 @@ open class MemoryWorkScreenshotTest {
         mediaFile = app.container.mediaFileFor(record.raw.mediaRelPath),
         remind = null,
         onBack = {},
+        page = BarPage.SAVE,
+        onSelectPage = {},
         onOpenMedia = {},
         edits = MemoryEdits({}, emptyList()),
         onSetRemind = {},

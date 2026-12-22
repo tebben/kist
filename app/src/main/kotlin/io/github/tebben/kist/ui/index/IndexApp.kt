@@ -130,7 +130,7 @@ fun IndexApp(
     openMemoryId: Long? = null,
     onConsumeOpenMemory: () -> Unit = {}
 ) {
-    val colors = mockColors(darkTheme)
+    val colors = if (darkTheme) IndexDark else IndexLight
     CompositionLocalProvider(LocalIndexColors provides colors) {
         IndexAppContent(container, quickCapture, onConsumeQuickCapture, openMemoryId, onConsumeOpenMemory)
     }
@@ -411,6 +411,12 @@ private fun IndexAppContent(
         else -> null
     }
 
+    val barPage = when (page) {
+        IxPage.CALENDAR -> BarPage.CALENDAR
+        IxPage.MAP -> BarPage.MAP
+        IxPage.LIST -> if (finding) BarPage.FIND else BarPage.SAVE
+    }
+
     BackHandler(enabled = inspected != null || page != IxPage.LIST || finding || narrowed) {
         when {
             inspected != null -> inspector.back()
@@ -512,6 +518,7 @@ private fun IndexAppContent(
                             finding && (searching || narrowed) -> FindResults(
                                 query = vault.query,
                                 browsing = if (narrowed) narrowLabel(state.spaces.firstOrNull { it.id == vault.spaceId }?.name, vault.filter, state.knownPlaces.firstOrNull { it.id == vault.knownPlaceId }?.name) else null,
+                                space = state.spaces.firstOrNull { it.id == vault.spaceId },
                                 onClearBrowse = {
                                     vault.spaceId = null
                                     vault.filter = null
@@ -578,11 +585,7 @@ private fun IndexAppContent(
                 if (finding && searching) closeMatches(vault.result.records, vault.result.ranks).size else null
             }
             IndexBar(
-                page = when (page) {
-                    IxPage.CALENDAR -> BarPage.CALENDAR
-                    IxPage.MAP -> BarPage.MAP
-                    IxPage.LIST -> if (finding) BarPage.FIND else BarPage.SAVE
-                },
+                page = barPage,
                 onSelectPage = ::selectPage,
                 // While an answer is being written the page above shows it; the bar does not repeat it.
                 status = status.takeUnless { ask.isQuerying && finding && page == IxPage.LIST },
@@ -638,6 +641,13 @@ private fun IndexAppContent(
                         mediaFile = container.resolveMediaFile(record.raw.mediaRelPath),
                         remind = reminderSettings.takeIf { it.enabled }?.let { record.raw.id !in it.muted },
                         onBack = { inspector.back() },
+                        page = barPage,
+                        onSelectPage = { next ->
+                            // The page you came from is right under the memory, so its own word only closes it.
+                            val from = barPage
+                            inspector.inspected = null
+                            if (next != from) selectPage(next)
+                        },
                         onOpenMedia = { openMedia(record) },
                         edits = MemoryEdits(
                             onSave = { inspector.save(record, it) },
@@ -821,7 +831,8 @@ private fun nextUp(memories: List<MemoryRecord>): NextUp? {
     val (event, record) = next
     val start = event.start
     val day = start.date
-    val soon = Mock.mix && !day.isAfter(today.plusDays(1))
+    // Within a day it is said in words, and the strip turns orange.
+    val soon = !day.isAfter(today.plusDays(1))
     val label = (if (soon) countdownWords(day, today) else IxDates.day(day, today)) + (start.time?.let { " · $it" } ?: "")
     return NextUp(rowText(record, event, null).title, label, soon)
 }
@@ -928,16 +939,14 @@ private fun EntryList(
                 item(key = "wordmark") { Wordmark(memoryCount) }
                 if (next != null && narrowedTo == null) {
                     item(key = "next") {
-                        val solid = next.soon
                         Row(
-                            Modifier.fillMaxWidth().background(if (solid) c.accent else c.blocks?.red ?: c.strip).clickable(onClickLabel = "Open calendar", onClick = onOpenCalendar).padding(start = if (Mock.scheme == MockScheme.SPINES) 0.dp else 16.dp, end = 16.dp).padding(vertical = if (Mock.scheme == MockScheme.SPINES) 0.dp else 13.dp),
+                            Modifier.fillMaxWidth().background(if (next.soon) c.accent else c.strip).clickable(onClickLabel = "Open calendar", onClick = onOpenCalendar).padding(horizontal = 16.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            if (Mock.scheme == MockScheme.SPINES) { Box(Modifier.background(c.accent).padding(horizontal = 13.dp, vertical = 13.dp)) { Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = c.onAccent) } } else
-                            Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = if (solid || c.blocks != null) c.onAccent else if (Mock.scheme == MockScheme.COLOURS) BauhausDark.accentInk else c.accent)
-                            Text(next.title, style = Ix.title.copy(fontSize = 15.5.sp), color = (if (solid || c.blocks != null) c.onAccent else c.onStrip), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(next.whenLabel, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = (if (solid || c.blocks != null) c.onAccent else c.onStrip).copy(alpha = 0.8f), maxLines = 1)
+                            Text("NEXT", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = if (next.soon) c.onAccent else c.accent)
+                            Text(next.title, style = Ix.title.copy(fontSize = 15.5.sp), color = if (next.soon) c.onAccent else c.onStrip, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(next.whenLabel, style = Ix.label.copy(letterSpacing = 0.sp, fontSize = 12.5.sp), color = (if (next.soon) c.onAccent else c.onStrip).copy(alpha = 0.8f), maxLines = 1)
                         }
                     }
                 }
@@ -945,24 +954,10 @@ private fun EntryList(
                     item(key = "day-$key") {
                         val monthOf = if (key.startsWith("ym-")) IxDates.parse(sectionRecords.first().raw.capturedDate) else null
                         if (monthOf != null) {
-                            val strip = remember(sectionRecords) { dayCounts(sectionRecords) }
-                            when (Mock.scheme) {
-                                MockScheme.SPACES -> { MonthShares(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords); return@item }
-                                MockScheme.SPINES -> { MonthSpine(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, strip, monthOf); return@item }
-                                MockScheme.TYPE -> { MonthType(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, strip); return@item }
-                                else -> {}
-                            }
-                            if (c.blocks != null || Mock.mix) MonthPoster(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, strip, monthOf)
-                            else MonthHeading(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, strip)
+                            MonthHeading(IxDates.month(monthOf), monthOf.year.toString(), sectionRecords.size, remember(sectionRecords) { dayCounts(sectionRecords) })
                             } else {
                             val (heading, trailing) = headingOf(key, title, sectionRecords.first())
-                            when (Mock.scheme) {
-                                MockScheme.SPACES -> { DayHeading(heading, trailing, rule = false); SpaceShareBar(sectionRecords, tall = false); return@item }
-                                MockScheme.SPINES -> { DaySpine(heading, trailing, if (trailing != null) IxDates.parse(sectionRecords.first().raw.capturedDate) else null, key == "today"); return@item }
-                                MockScheme.TYPE -> { DayType(heading, trailing); return@item }
-                                else -> {}
-                            }
-                            if (c.blocks != null && key == "today") OnBlock(if (Mock.scheme == MockScheme.POSTER) c.blocks.ochre else c.blocks.blue) { DayHeading(heading, trailing, rule = false) } else DayHeading(heading, trailing)
+                            DayHeading(heading, trailing)
                         }
                     }
                     sectionRecords.forEachIndexed { index, record ->
