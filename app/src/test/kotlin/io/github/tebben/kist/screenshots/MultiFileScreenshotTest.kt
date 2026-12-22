@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -27,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -131,6 +134,46 @@ open class MultiFileScreenshotTest {
         val all = runBlocking { app.container.repository.listAllMemories() }
         assertEquals(listOf("IMG_1.png", "IMG_2.png", "IMG_3.png"), all.flatMap { it.files }.mapNotNull { it.name }.sorted())
         assertEquals(5, all.size)
+    }
+
+    /** As the local AI would leave them: a description per photo, searchable. */
+    private fun describe(record: MemoryRecord, captions: List<String>) {
+        val db = app.container.dbHelper.writableDatabase
+        captions.forEachIndexed { at, caption ->
+            db.execSQL("UPDATE memory_file_readings SET caption = ? WHERE file_id = ?", arrayOf<Any>(caption, record.files[at].id))
+        }
+        db.execSQL("UPDATE memory_fts SET summary = ? WHERE docid = ?", arrayOf<Any>(captions.joinToString("\n"), record.raw.id))
+    }
+
+    @Test
+    fun searchShowsAndOpensThePhotoThatMatched() {
+        val record = seed((1..5).map(::photo))
+        describe(record, listOf("Canal houses with lit windows at dusk.", "The belfry above stepped gables.", "A waffle with cream and strawberries."))
+        ActivityScenario.launch(MainActivity::class.java).use {
+            settle()
+            composeRule.onNodeWithText("Find").performClick()
+            settle()
+            composeRule.onNode(hasSetTextAction()).performTextInput("strawberries")
+            settle()
+            shot("11_found")
+            composeRule.onNodeWithText("3/5").assertExists()
+            composeRule.onNodeWithText("Kist on photo 3", ignoreCase = true).assertExists().performClick()
+            settle()
+            shot("12_found_page")
+            composeRule.onNodeWithContentDescription("Photo 3 of 5").assertIsSelected()
+        }
+    }
+
+    @Test
+    fun aPlainNoteOffersToAddFiles() = opened((1..2).map(::photo)) {
+        composeRule.onNodeWithText("Wifi password", substring = true).performClick()
+        settle()
+        composeRule.onNodeWithContentDescription("Edit").performClick()
+        shot("13_edit_note")
+        composeRule.onNodeWithText("Add photos or files to this note.").assertExists()
+        composeRule.onAllNodesWithText("Add").onLast().performScrollTo().performClick()
+        shot("14_edit_note_add", dialog = true)
+        listOf("Take a photo", "Choose photos", "Choose files").forEach { composeRule.onNodeWithText(it).assertExists() }
     }
 
     private fun openPage() {

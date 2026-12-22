@@ -160,6 +160,8 @@ private fun IndexAppContent(
     var viewerMemory by remember { mutableStateOf<MemoryRecord?>(null) }
     // The photo open in the viewer, and the one the memory page shows after it closes.
     var viewerPhoto by remember { mutableIntStateOf(0) }
+    // The photo a search hit was about, which its page opens on.
+    var photoToOpen by remember { mutableIntStateOf(0) }
     var spaceEditor by remember { mutableStateOf<SpaceEdit?>(null) }
     var locationAskMemoryId by remember { mutableStateOf<Long?>(null) }
     var locationPermissionMemoryId by remember { mutableStateOf<Long?>(null) }
@@ -207,9 +209,13 @@ private fun IndexAppContent(
         }
     }
 
-    fun openMemory(record: MemoryRecord) {
+    /** [found]: opened from the search results, so on the photo that matched. */
+    fun openMemory(record: MemoryRecord, found: Boolean = false) {
         if (vault.query.isNotBlank()) rememberSearch(vault.query)
         dismissKeyboard()
+        val matched = vault.result.ranks[record.raw.id]?.fileId.takeIf { found }
+        photoToOpen = photosOf(record, container::resolveMediaFile).indexOfFirst { it.first.id == matched }.coerceAtLeast(0)
+        viewerPhoto = photoToOpen
         inspector.inspected = record
     }
 
@@ -254,7 +260,10 @@ private fun IndexAppContent(
     }
     val inspected = inspector.inspected
     LaunchedEffect(inspected?.raw?.id) { inspector.loadLinks() }
-    LaunchedEffect(inspected?.raw?.id) { if (inspected != null) viewerPhoto = 0 }
+    LaunchedEffect(inspected?.raw?.id) {
+        if (inspected != null) viewerPhoto = photoToOpen
+        photoToOpen = 0
+    }
     LaunchedEffect(inspected?.raw?.id) { inspector.loadSuggestions() }
     LaunchedEffect(inspected?.raw?.id, inspected?.derived?.status) { inspector.loadDuplicates() }
     LaunchedEffect(inspected?.raw?.id, inspected?.derived?.status, inspected?.raw?.capturedDate) { inspector.loadDateSuggestions() }
@@ -548,7 +557,7 @@ private fun IndexAppContent(
                                 searching = vault.isSearching || !vault.isResultCurrent,
                                 filter = vault.filter,
                                 onSelectFilter = { vault.filter = it },
-                                onOpen = ::openMemory,
+                                onOpen = { openMemory(it, found = true) },
                                 resolveMediaFile = container::mediaFileFor,
                                 listState = resultsState,
                                 ranks = vault.result.ranks,
@@ -587,7 +596,7 @@ private fun IndexAppContent(
                                     vault.showDates(KistClock.today())
                                     page = IxPage.CALENDAR
                                 },
-                                onOpen = ::openMemory,
+                                onOpen = { openMemory(it) },
                                 resolveMediaFile = container::mediaFileFor,
                                 listState = listState,
                                 memoryCount = state.vaultStats.memoryCount,

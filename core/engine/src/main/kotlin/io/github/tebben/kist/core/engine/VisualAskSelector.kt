@@ -1,13 +1,15 @@
 package io.github.tebben.kist.core.engine
 
 import io.github.tebben.kist.core.model.CapturePlaceholders
+import io.github.tebben.kist.core.model.MemoryFile
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 
 /** Selected image record and its absolute file path for query-time VLM inspection in Ask. */
 data class VisualAttachment(
     val record: MemoryRecord,
-    val imagePath: String
+    val imagePath: String,
+    val photo: MemoryFile
 )
 
 /**
@@ -36,21 +38,24 @@ object VisualAskSelector {
 
     /**
      * Picks at most one image candidate to attach to Gemma's interactive prompt, or `null` when
-     * vision inspection is not warranted.
+     * vision inspection is not warranted. Of a memory with several photos it is the one in [matched], else the first.
      */
     fun select(
         question: String,
         candidates: List<MemoryRecord>,
         imageHitIds: Set<Long>,
         hasSpendingSummary: Boolean,
-        resolveMediaPath: (String?) -> String?
+        resolveMediaPath: (String?) -> String?,
+        /** The photo or file the question is about, by memory id ([MatchedFile]). */
+        matched: Map<Long, MemoryFile> = emptyMap()
     ): VisualAttachment? {
         if (hasSpendingSummary || candidates.isEmpty()) return null
 
         fun resolveEligible(rec: MemoryRecord): VisualAttachment? {
-            if (rec.raw.kind !in IMAGE_KINDS) return null
-            val path = resolveMediaPath(rec.raw.mediaRelPath)?.takeIf { it.isNotBlank() } ?: return null
-            return VisualAttachment(rec, path)
+            if (rec.raw.kind !in IMAGE_KINDS && rec.files.size < 2) return null
+            val photo = matched[rec.raw.id]?.takeIf { it.isImage } ?: rec.files.firstOrNull { it.isImage } ?: return null
+            val path = resolveMediaPath(photo.relPath)?.takeIf { it.isNotBlank() } ?: return null
+            return VisualAttachment(rec, path, photo)
         }
 
         val visualQuestion = isVisualQuestion(question)

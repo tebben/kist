@@ -42,6 +42,10 @@ the memory instead of to the file.
     other file becomes a new memory in the same Space, with its own EXIF time and coordinates; without them it gets
     the day of the memory and no place. Readings and image vectors move along, so nothing is read or embedded twice.
     Putting memories together exists only as the undo in the share sheet, and never when it would lose words.
+12. **Search and Ask name the photo (`MatchedFile`).** It is the file whose own text, description or name holds the most
+    words of the query; words in the user's note do not count. Without such words it is the photo whose vector scored.
+    A tie names none. This never changes the ranking. Ask attaches that photo instead of the first, and adds its
+    description to the prompt. For memories with one file the prompt stays exactly as it was.
 
 ## Consequences
 

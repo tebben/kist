@@ -254,7 +254,7 @@ object PassageExtractor {
     private fun flatten(text: String): String =
         whitespaceRegex.replace(text, " ").trim()
 
-    private fun fold(text: String): String =
+    internal fun fold(text: String): String =
         Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
             .replace(combiningMarks, "")
             .replace('ø', 'o')

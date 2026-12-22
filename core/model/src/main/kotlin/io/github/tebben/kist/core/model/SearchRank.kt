@@ -10,6 +10,7 @@ package io.github.tebben.kist.core.model
  * @property semanticScore cosine similarity from the vector index, or `null` when it was not a vector hit.
  * @property photoScore query-to-image similarity when the photo itself matched (ADR 0016), else `null`.
  * @property distanceMeters distance to the place the query named ("near Gent") when that boosted the hit, else `null`.
+ * @property fileId the photo or file the query is about, when the memory has several and one stands out.
  */
 data class SearchRank(
     val position: Int,
@@ -17,7 +18,8 @@ data class SearchRank(
     val keywordMatch: Boolean,
     val semanticScore: Double?,
     val photoScore: Double? = null,
-    val distanceMeters: Double? = null
+    val distanceMeters: Double? = null,
+    val fileId: Long? = null
 )
 
 object SearchRanking {
@@ -54,7 +56,7 @@ object SearchRanking {
         val distanceById = uniqueNearby.toMap()
         val ftsSet = uniqueFts.toHashSet()
         val cosineById = uniqueVectors.associate { it.memoryId to it.score }
-        val photoById = uniqueImages.associate { it.memoryId to it.score }
+        val photoById = uniqueImages.associateBy { it.memoryId }
         val bestPossible = 2.0 / (k + 1)
         return fused.mapIndexed { index, hit ->
             hit.memoryId to SearchRank(
@@ -62,8 +64,9 @@ object SearchRanking {
                 relevance = (hit.score / bestPossible).coerceIn(0.0, 1.0),
                 keywordMatch = hit.memoryId in ftsSet,
                 semanticScore = cosineById[hit.memoryId],
-                photoScore = photoById[hit.memoryId],
-                distanceMeters = distanceById[hit.memoryId]
+                photoScore = photoById[hit.memoryId]?.score,
+                distanceMeters = distanceById[hit.memoryId],
+                fileId = photoById[hit.memoryId]?.fileId
             )
         }
     }
