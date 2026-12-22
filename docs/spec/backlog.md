@@ -123,8 +123,18 @@ Keep the K·01 / OP-1 identity, but remove places where chrome fights usability:
 
 ## 5. Reliability, Privacy, Performance & Portability
 
-### 16. Scheduled Automatic Backups (built, ADR 0031)
-Daily and by-hand encrypted backup to the user's Google Drive, incremental, with versions. Possible follow-ups:
+### 16. Scheduled Automatic Backups (built, ADR 0031; phone test open)
+Daily and by-hand encrypted backup to the user's Google Drive, incremental, with versions. It has only run against a stand-in for Google Drive.
+
+**To test on the phone:**
+- Create the Google client id and put it in `local.properties` (steps in the README). Publish the Google app, or the sign-in ends after 7 days.
+- Connect Google Drive, enter the code, set a passphrase and see the first full upload finish. Break the network halfway once and check that it goes on.
+- **Back up now** with one new photo sends only that photo and shows up as *By hand*.
+- Leave the phone charging on Wi-Fi overnight: an *Automatic* line is there in the morning.
+- Restart the phone and back up again without the passphrase (Android Keystore).
+- Restore a version on a second install with the passphrase, and delete one made by hand.
+
+Possible follow-ups:
 - Proton Drive, once its SDK is ready for other apps; or WebDAV. Either is one more `BackupFolder`.
 - Changing the passphrase (only `key.kistkey` has to be sealed again).
 
