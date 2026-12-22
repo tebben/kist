@@ -58,7 +58,7 @@ class SpendingAndDatesTest {
         receipt(4, "ALBERT HEIJN 1234", "5,00", "2026-12-01")
     )
 
-    private fun spends() = receipts.mapNotNull(SpendingAnalyzer::fromRecord)
+    private fun spends() = receipts.flatMap(SpendingAnalyzer::fromRecord)
 
     @Test
     fun `sums every receipt of a store in a named month`() {
@@ -87,7 +87,7 @@ class SpendingAndDatesTest {
     }
 
     private fun summary(question: String, from: List<MemoryRecord> = receipts) =
-        SpendingAnalyzer.parse(question, today)?.let { SpendingAnalyzer.summarize(it, from.mapNotNull(SpendingAnalyzer::fromRecord)) }
+        SpendingAnalyzer.parse(question, today)?.let { SpendingAnalyzer.summarize(it, from.flatMap(SpendingAnalyzer::fromRecord)) }
 
     @Test
     fun `a named store without receipts never sums the other stores`() {

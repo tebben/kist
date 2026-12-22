@@ -8,7 +8,6 @@ import io.github.tebben.kist.core.model.MemoryMarkdown
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.QueryTokenizer
-import io.github.tebben.kist.core.model.RawMemory
 
 /**
  * The `memory_fts` full-text table (FTS4). Every write goes through [upsertRow], which keeps `docid = memory_id`
@@ -53,9 +52,9 @@ internal object FtsIndex {
     ) = upsertRow(
         db = db,
         memoryId = record.raw.id,
-        rawText = rawText(record.raw),
+        rawText = rawText(record.raw.text, record.fileNames),
         ocrText = record.derived.ocrText.orEmpty(),
-        summary = record.derived.summary.orEmpty(),
+        summary = summaryText(record.derived.summary, record.photoCaptions),
         structuredFacts = structuredFacts,
         tags = tags.joinToString(" "),
         exifLocation = placeText
@@ -70,11 +69,13 @@ internal object FtsIndex {
      * symbols are dropped first ([MemoryMarkdown.toPlainText]) so `**` or `#` never reach the index, and neither does
      * a "Captured image" placeholder, which would make every photo without a note match "image".
      */
-    fun rawText(raw: RawMemory): String = rawText(raw.text, raw.mediaName)
-
     fun rawText(text: String, mediaName: String?): String =
         listOfNotNull(MemoryMarkdown.toPlainText(text).takeUnless { CapturePlaceholders.isPlaceholder(text) }, mediaName)
             .joinToString(" ")
+
+    /** FTS `summary`: the summary, and what each photo shows when a memory has several. */
+    fun summaryText(summary: String?, photoCaptions: List<String>): String =
+        (listOfNotNull(summary) + photoCaptions).joinToString("\n")
 
     /** Best-scoring memory ids for [query]'s content words (prefix match), recency breaking ties. */
     fun searchIds(db: SQLiteDatabase, query: String, spaceId: Long?, limit: Int): List<Long> {

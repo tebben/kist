@@ -37,20 +37,11 @@ data class ReceiptIdentity(
             ocrText.lineSequence().mapNotNull { ClockTimes.first(it, colonOnly = true) }.toSet()
 
         /**
-         * [receipts] with every purchase once: the same file saved twice, or the paper receipt next to its emailed PDF,
-         * counts for its first record in the list. What a sum of receipts must add up.
+         * [records] with every purchase once: the same file saved twice, or the paper receipt next to its emailed PDF,
+         * counts for its first record in the list. A memory with several receipts stays while one of them is new.
          */
-        fun distinctPurchases(receipts: List<MemoryRecord>): List<MemoryRecord> {
-            val files = mutableSetOf<String>()
-            val seen = mutableListOf<ReceiptIdentity>()
-            return receipts.filter { record ->
-                val isNewFile = record.derived.mediaSha256?.let(files::add) ?: true
-                val identity = of(record.derived.ocrText, record.raw.capturedDate)
-                val isNew = isNewFile && (identity == null || seen.none { it.matches(identity) })
-                if (isNew && identity != null) seen += identity
-                isNew
-            }
-        }
+        fun distinctPurchases(records: List<MemoryRecord>): List<MemoryRecord> =
+            MemoryReceipts.distinct(records.flatMap(MemoryReceipts::of)).map { it.record }.distinctBy { it.raw.id }
 
         fun storeWords(store: String?): Set<String> = store.orEmpty()
             .lowercase()

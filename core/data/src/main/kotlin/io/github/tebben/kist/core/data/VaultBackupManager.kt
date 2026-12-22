@@ -345,7 +345,13 @@ class VaultBackupManager(
             }
             if (version < 1) throw BackupException.Corrupt("database has no schema version")
             var missing = 0
-            it.rawQuery("SELECT media_rel_path FROM raw_memories WHERE media_rel_path IS NOT NULL AND media_rel_path != ''", null)
+            // Backups from before v17 have one file per memory, named in the memory itself.
+            val media = if (version >= FILE_TABLE_VERSION) {
+                "SELECT media_rel_path FROM memory_files"
+            } else {
+                "SELECT media_rel_path FROM raw_memories WHERE media_rel_path IS NOT NULL AND media_rel_path != ''"
+            }
+            it.rawQuery(media, null)
                 .use { c ->
                     while (c.moveToNext()) {
                         val name = c.getString(0).removePrefix(MediaStoreManager.MEDIA_DIR_NAME + "/")
@@ -434,6 +440,8 @@ class VaultBackupManager(
     }
 
     companion object {
+        /** Schema version that moved media paths to `memory_files` (ADR 0030). */
+        private const val FILE_TABLE_VERSION = 17
         const val FILE_EXTENSION = "kistbackup"
         private const val STAGING_DIR = "backup-restore-staging"
         private const val PREVIOUS_DIR = "backup-restore-previous"

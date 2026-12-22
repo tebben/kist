@@ -50,7 +50,7 @@ just seed-demo
 
 - `core/model` — Pure Kotlin/JVM domain models, `DateMath`, `HybridRanker` (RRF + cosine), `VectorQuantizer` / `FlatInt8VectorSet` (ADR 0020), `EuropeanFormat`. **Zero Android SDK imports.**
 - `core/engine` — Pure Kotlin/JVM inference contracts (`LlmEngine`, `EmbeddingEngine`, `OcrEngine`, `ModelLifecycleManager`), `GroundedPromptBuilder`, `CitationParser`, `HybridRecallPipeline`, the Ask eval set + scorer (`eval/`), and deterministic test/fallback stubs. **Zero Android SDK imports.**
-- `core/data` — Android SQLite (`KistDatabaseHelper` + FTS4 + compact int8 BLOB vectors, ADR 0020), `ExifContextReader`, `MediaStoreManager`, `KistRepository` (public API, capture and enrichment) over `MemoryRecordReader` (record SQL), `FtsIndex` (every FTS write, `docid = memory_id`), `VectorStore` (vectors + search caches), `EnrichmentFailureStore` and `MemoryLinkStore` (ADR 0028), `EnrichmentWorker` / `HeavyEnrichmentWorker` + `EnrichmentQueue`, `MediaBitmapDecoder`.
+- `core/data` — Android SQLite (`KistDatabaseHelper` + FTS4 + compact int8 BLOB vectors, ADR 0020), `ExifContextReader`, `MediaStoreManager`, `KistRepository` (public API, capture and enrichment) over `MemoryRecordReader` (record SQL), `FtsIndex` (every FTS write, `docid = memory_id`), `VectorStore` (vectors + search caches), `EnrichmentFailureStore` and `MemoryLinkStore` (ADR 0028), `MemoryFileStore` / `MemoryFileReader` (several files per memory, ADR 0030), `EnrichmentWorker` / `HeavyEnrichmentWorker` + `EnrichmentQueue`, `MediaBitmapDecoder`.
 - `app` — Jetpack Compose **Index** UI in `ui/index/` (ADR 0027; `IndexApp` reads its state from plain `@Stable` holders: `KistAppState` with `VaultState`, `AskState`, `InspectorState`; no ViewModels), `KistContainer` manual DI, `MainActivity` (quick-capture widget deep links), `share/ShareReceiverActivity` (Share Sheet quick save, `ACTION_SEND` / `ACTION_SEND_MULTIPLE` / `ACTION_PROCESS_TEXT`), `widget/QuickCaptureWidgetProvider`.
 - `baselineprofile` — test-only Macrobenchmark module that records the release baseline profile on the phone (`just baseline-profile`); ships nothing.
 
@@ -103,6 +103,7 @@ just seed-demo
   - [docs/decisions/0027-index-interface.md](docs/decisions/0027-index-interface.md)
   - [docs/decisions/0028-linked-memories.md](docs/decisions/0028-linked-memories.md)
   - [docs/decisions/0029-poster-blocks.md](docs/decisions/0029-poster-blocks.md)
+  - [docs/decisions/0030-several-files-per-memory.md](docs/decisions/0030-several-files-per-memory.md)
 - **Specs & Design:**
   - [docs/spec/backlog.md](docs/spec/backlog.md) *(Unscheduled Feature Ideas & Backlog)*
   - [docs/spec/product-v1.md](docs/spec/product-v1.md)

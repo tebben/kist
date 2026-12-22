@@ -71,10 +71,10 @@ Builds directly on `ReceiptFactExtractor` and `SpendingAnalyzer`:
 ## 3. Capture, Living Memories & Triage
 
 ### 8. Multi-Attachment Memories (`L`)
-`raw_memories` (`core/data/.../KistDatabaseHelper.kt`) currently stores a single `media_rel_path`, `PickPhotoWithLocation` (`app/.../location/PickPhotoWithLocation.kt`) is single-select, and `ACTION_SEND_MULTIPLE` in `ShareReceiverActivity` explodes batch shares into disconnected memories.
-- Add an immutable `memory_attachments` child table (preserving `raw_memories` invariants and migration safety via `schema-migration`) so one memory can hold multiple photos or PDFs (front + back of a warranty/ID card, multi-page paper letters, photo bursts).
-- Upgrade `PickPhotoWithLocation` to multi-select and offer *"Group as one memory / Save separately"* on `ACTION_SEND_MULTIPLE` in `ShareReceiverActivity`.
-- Unify OCR, full-screen gallery swiping (`FullScreenMediaViewer`), and Ask prompt context across all attachments of a memory.
+Storage and reading are done (ADR 0030): `KistRepository.captureMemory` takes up to 20 files. Still to build:
+- **Adding and showing:** multi-select in `PickPhotoWithLocation` and the file picker, repeated camera shots, a count on the list photo, swiping on the memory page and in the viewer, and add / remove / reorder in Edit. A plain note that gets a photo keeps `raw_memories.kind = 'FACT'`, so the SQL filters on `r.kind` must use the first file's kind.
+- **Sharing in:** **One memory** (default) or **N separate** on `ACTION_SEND_MULTIPLE`, and splitting a memory afterwards.
+- **Search and Ask per photo:** say which photo matched and give Ask the best photo and its description. Run `just eval` before and after.
 
 ### 9. Interactive Living Memories: Tappable Checklists, Share-Out & Manual Location Pin (`M`)
 Three everyday friction points in the Inspector:

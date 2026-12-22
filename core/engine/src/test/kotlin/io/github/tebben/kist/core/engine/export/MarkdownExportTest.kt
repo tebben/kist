@@ -4,6 +4,7 @@ import io.github.tebben.kist.core.model.DerivedEnrichment
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.MediaType
+import io.github.tebben.kist.core.model.MemoryFile
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryLocation
 import io.github.tebben.kist.core.model.MemoryPlace
@@ -62,7 +63,7 @@ class MarkdownExportTest {
         assertTrue(entry.markdown.endsWith("---\n\nLidl bonnetje\nartisjokharten\n"))
         assertTrue(entry.markdown.contains("kind: note\n"))
         assertTrue(entry.markdown.contains("space: \"Home & Gear\"\n"))
-        assertEquals(null, entry.mediaName)
+        assertEquals(null, entry.media.singleOrNull()?.name)
     }
 
     @Test
@@ -96,7 +97,7 @@ class MarkdownExportTest {
             listOf(record(text = "Captured image", kind = MemoryKind.IMAGE, media = "media/abc.jpg", derived = { it.copy(mediaType = MediaType.PHOTO) })),
             today
         ).single()
-        assertEquals("2026-12-19-1430-photo.jpg", entry.mediaName)
+        assertEquals("2026-12-19-1430-photo.jpg", entry.media.singleOrNull()?.name)
         assertTrue(entry.markdown.contains("type: photo\n"))
         assertTrue(entry.markdown.contains("file: \"2026-12-19-1430-photo.jpg\"\n"))
         assertTrue(entry.markdown.endsWith("---\n\n![Photo](2026-12-19-1430-photo.jpg)\n"))
@@ -109,9 +110,24 @@ class MarkdownExportTest {
             listOf(record(text = "Saved file", kind = MemoryKind.FILE, media = "media/x.pdf", raw = { it.copy(mediaName = "factuur-2026-1234.pdf") })),
             today
         ).single()
-        assertEquals("2026-12-19-1430-factuur-2026-1234.pdf", entry.mediaName)
+        assertEquals("2026-12-19-1430-factuur-2026-1234.pdf", entry.media.singleOrNull()?.name)
         assertTrue(entry.markdown.contains("file_name: \"factuur-2026-1234.pdf\"\n"))
         assertTrue(entry.markdown.endsWith("[factuur-2026-1234.pdf](2026-12-19-1430-factuur-2026-1234.pdf)\n"))
+    }
+
+    @Test
+    fun `several files are numbered, all shown in the note, and a missing one is counted`() {
+        val files = listOf("a.jpg" to MemoryKind.IMAGE, "gone.jpg" to MemoryKind.IMAGE, "bon.pdf" to MemoryKind.FILE)
+            .mapIndexed { i, (name, kind) -> MemoryFile(i + 1L, i, kind, "media/$name", name) }
+        val entry = MarkdownExport.entries(
+            listOf(record(text = "Strand", kind = MemoryKind.IMAGE, media = "media/a.jpg").copy(files = files)),
+            today,
+            mediaExists = { it.name != "gone.jpg" }
+        ).single()
+        assertEquals(listOf("2026-12-19-1430-strand_1.jpg", "2026-12-19-1430-strand_3.pdf"), entry.media.map { it.name })
+        assertTrue(entry.markdown.contains("file_names: [\"a.jpg\", \"gone.jpg\", \"bon.pdf\"]\n"))
+        assertTrue(entry.markdown.contains("files: [\"2026-12-19-1430-strand_1.jpg\", \"2026-12-19-1430-strand_3.pdf\"]\nfiles_missing: 1\n"))
+        assertTrue(entry.markdown.endsWith("Strand\n\n![Strand](2026-12-19-1430-strand_1.jpg)\n\n[bon.pdf](2026-12-19-1430-strand_3.pdf)\n"))
     }
 
     @Test
@@ -121,7 +137,7 @@ class MarkdownExportTest {
             today,
             mediaExists = { false }
         ).single()
-        assertEquals(null, entry.mediaName)
+        assertEquals(null, entry.media.singleOrNull()?.name)
         assertTrue(entry.markdown.contains("file_missing: true\n"))
     }
 
@@ -181,7 +197,7 @@ class MarkdownExportTest {
     @Test
     fun `yaml strings escape quotes, backslashes and control characters`() {
         val md = MarkdownExport.frontMatter(
-            record(derived = { it.copy(summary = "a \\ b \"c\"\td") }), mediaName = null, today = today
+            record(derived = { it.copy(summary = "a \\ b \"c\"\td") }), media = emptyList(), today = today
         )
         assertTrue(md.contains("ai_summary: \"a \\\\ b \\\"c\\\"\\td\"\n"))
     }

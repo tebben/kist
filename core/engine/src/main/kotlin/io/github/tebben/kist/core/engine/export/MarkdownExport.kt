@@ -3,6 +3,7 @@ package io.github.tebben.kist.core.engine.export
 import io.github.tebben.kist.core.engine.AiSummaryText
 import io.github.tebben.kist.core.engine.EventResolver
 import io.github.tebben.kist.core.model.CapturePlaceholders
+import io.github.tebben.kist.core.model.MemoryFile
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryMarkdown
 import io.github.tebben.kist.core.model.MemoryRecord
@@ -13,16 +14,16 @@ import java.util.Locale
 
 /**
  * One memory as a plain Markdown file (ADR 0024): what the exporter writes and where. [folder] is relative to the
- * export root (`2026/12`), [noteName] and [mediaName] live in that folder side by side, so the note links its file
- * by bare name and the pair survives being moved anywhere.
+ * export root (`2026/12`), [noteName] and [media] live in that folder side by side, so the note links its files
+ * by bare name and the set survives being moved anywhere.
  */
 data class MarkdownExportEntry(
     val memoryId: Long,
     val folder: List<String>,
     val noteName: String,
     val markdown: String,
-    /** File name for the attached photo or file, or `null` for a plain note (or a file that is missing). */
-    val mediaName: String?,
+    /** Its photos and files in order, each with its name in the export; empty for a plain note, missing ones left out. */
+    val media: List<ExportedFile>,
     /** Title for the index: the first line of the user's text, else the original file name, else the type. */
     val title: String,
     /** `YYYY-MM-DD HH:mm` the memory is filed under (the user's moved day when there is one). */
@@ -31,12 +32,15 @@ data class MarkdownExportEntry(
     val notePath: String get() = (folder + noteName).joinToString("/")
 }
 
+/** One photo or file of a memory and the name it gets next to the note. */
+data class ExportedFile(val file: MemoryFile, val name: String)
+
 /**
  * Plain Markdown + media export (ADR 0024): the exit hatch next to the encrypted backup. Pure formatting, no I/O.
  *
  * Each memory becomes `YYYY/MM/YYYY-MM-DD-HHmm-<slug>.md` with YAML front matter (date, space, type, place, event,
  * tags, edits) and the user's own text as the body; its photo or file is copied next to it under the same base
- * name. Dates are the ones the user sees: a day the user moved the memory to wins, the original save day goes in
+ * name, numbered (`_1`, `_2`) when there are several. Dates are the ones the user sees: a day the user moved the memory to wins, the original save day goes in
  * `saved`. The AI summary and receipt facts are kept in the front matter as derived extras; OCR text is left out
  * because the original file travels with the note.
  */
@@ -46,7 +50,7 @@ object MarkdownExport {
     private const val MAX_TITLE = 72
 
     /**
-     * Entries for [records] with file names unique per folder. [mediaExists] tells whether a memory's vault file is
+     * Entries for [records] with file names unique per folder. [mediaExists] tells whether a vault file is
      * still on disk; a missing one is noted in the front matter instead of linked. [links] are the memories linked
      * to each other (ADR 0028), by id; each note lists its own as relative links.
      */
@@ -54,7 +58,7 @@ object MarkdownExport {
         records: List<MemoryRecord>,
         today: LocalDate,
         links: Map<Long, List<Long>> = emptyMap(),
-        mediaExists: (MemoryRecord) -> Boolean = { it.raw.mediaRelPath != null }
+        mediaExists: (MemoryFile) -> Boolean = { true }
     ): List<MarkdownExportEntry> {
         val used = HashMap<String, MutableSet<String>>()
         // Every name first: a note can link to one that comes later.
@@ -66,7 +70,7 @@ object MarkdownExport {
         }
         return places.values.map { place ->
             val linked = links[place.record.raw.id].orEmpty().mapNotNull(places::get)
-            entry(place, linked, today, mediaExists(place.record))
+            entry(place, linked, today, mediaExists)
         }
     }
 
@@ -128,30 +132,32 @@ object MarkdownExport {
         place: NotePlace,
         linked: List<NotePlace>,
         today: LocalDate,
-        mediaPresent: Boolean
+        mediaExists: (MemoryFile) -> Boolean
     ): MarkdownExportEntry {
         val record = place.record
         val base = place.base
         val raw = record.raw
-        val mediaName = raw.mediaRelPath?.takeIf { mediaPresent }?.let {
-            val ext = raw.mediaExtension ?: raw.mediaName?.substringAfterLast('.', "")?.lowercase()?.ifEmpty { null }
-            if (ext != null) "$base.$ext" else base
+        val media = record.files.mapIndexedNotNull { index, file ->
+            if (!mediaExists(file)) return@mapIndexedNotNull null
+            val name = if (record.files.size == 1) base else "${base}_${index + 1}"
+            val ext = file.extension ?: file.name?.substringAfterLast('.', "")?.lowercase()?.ifEmpty { null }
+            ExportedFile(file, if (ext != null) "$name.$ext" else name)
         }
         val title = title(record)
         return MarkdownExportEntry(
             memoryId = raw.id,
             folder = place.folder,
             noteName = "$base.md",
-            markdown = frontMatter(record, mediaName, mediaPresent, today, linked.map { it.record.raw.code }) +
-                body(record, mediaName, linked.map { "- [${linkText(title(it.record))}](${relativePath(place, it)})" }),
-            mediaName = mediaName,
+            markdown = frontMatter(record, media, today, linked.map { it.record.raw.code }) +
+                body(record, media, linked.map { "- [${linkText(title(it.record))}](${relativePath(place, it)})" }),
+            media = media,
             title = title,
             stamp = "${raw.capturedDate} ${raw.capturedTime}"
         )
     }
 
     /** YAML front matter; only keys that have a value. */
-    fun frontMatter(record: MemoryRecord, mediaName: String?, mediaPresent: Boolean = true, today: LocalDate, linkedCodes: List<String> = emptyList()): String {
+    fun frontMatter(record: MemoryRecord, media: List<ExportedFile>, today: LocalDate, linkedCodes: List<String> = emptyList()): String {
         val raw = record.raw
         val derived = record.derived
         val y = YamlWriter()
@@ -187,22 +193,26 @@ object MarkdownExport {
             raw.editedAtIso?.let { y.string("edited", it.replace('T', ' ').take(16)) }
             y.string("original_text", raw.rawText)
         }
-        raw.mediaName?.let { y.string("file_name", it) }
-        if (mediaName != null) y.string("file", mediaName)
-        else if (raw.mediaRelPath != null && !mediaPresent) y.plain("file_missing", "true")
+        if (record.files.size < 2) {
+            raw.mediaName?.let { y.string("file_name", it) }
+            media.firstOrNull()?.let { y.string("file", it.name) }
+            if (record.files.isNotEmpty() && media.isEmpty()) y.plain("file_missing", "true")
+        } else {
+            record.files.mapNotNull { it.name }.takeIf { it.isNotEmpty() }?.let { y.list("file_names", it) }
+            if (media.isNotEmpty()) y.list("files", media.map { it.name })
+            (record.files.size - media.size).takeIf { it > 0 }?.let { y.plain("files_missing", it.toString()) }
+        }
         derived.summary?.let { AiSummaryText.collapse(it) }?.takeIf { it.isNotBlank() }?.let { y.string("ai_summary", it) }
         derived.structuredFacts?.takeIf { it.isNotBlank() }?.let { y.string("receipt", it) }
         return "---\n" + y.text() + "---\n"
     }
 
-    private fun body(record: MemoryRecord, mediaName: String?, linkedLines: List<String>): String {
+    private fun body(record: MemoryRecord, media: List<ExportedFile>, linkedLines: List<String>): String {
         val text = record.raw.text.trim().takeUnless { CapturePlaceholders.isPlaceholder(it) }.orEmpty()
         val parts = mutableListOf<String>()
         if (text.isNotEmpty()) parts += text
-        if (mediaName != null) {
-            val isImage = record.raw.kind != MemoryKind.FILE && record.raw.kind != MemoryKind.FACT
-            parts += if (isImage) "![${linkText(title(record))}]($mediaName)"
-            else "[${linkText(record.raw.mediaName ?: mediaName)}]($mediaName)"
+        for ((file, name) in media) {
+            parts += if (file.isImage) "![${linkText(title(record))}]($name)" else "[${linkText(file.name ?: name)}]($name)"
         }
         if (linkedLines.isNotEmpty()) parts += "## Linked\n\n" + linkedLines.joinToString("\n")
         return if (parts.isEmpty()) "" else "\n" + parts.joinToString("\n\n") + "\n"
@@ -217,7 +227,7 @@ object MarkdownExport {
             append("# $appName export\n\n")
             append("Exported $exportedAt · ${entries.size} memories · $mediaCount files.\n\n")
             append("Each memory is a Markdown file with its details in the front matter; ")
-            append("its photo or file sits next to it under the same name.\n")
+            append("its photos and files sit next to it under the same name.\n")
             var month: String? = null
             for (entry in entries) {
                 val m = entry.stamp.take(7)

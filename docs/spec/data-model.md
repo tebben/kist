@@ -1,4 +1,4 @@
-# Data Model & SQLite Schema (`kist.db` · v15)
+# Data Model & SQLite Schema (`kist.db` · v17)
 
 Implemented in `core/data/.../KistDatabaseHelper.kt`.
 
@@ -18,7 +18,7 @@ CREATE TABLE raw_memories (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,             -- 'FACT' | 'IMAGE' | 'FILE'; legacy explicit captures: 'PHOTO' | 'RECEIPT'
     raw_text TEXT NOT NULL,         -- untouched user note/caption
-    media_rel_path TEXT,            -- relative path inside filesDir/media/
+    media_rel_path TEXT,            -- first file as captured; since v17 memory_files says which files there are
     captured_at_iso TEXT NOT NULL,  -- 'YYYY-MM-DDTHH:mm:ss'
     captured_date TEXT NOT NULL,    -- 'YYYY-MM-DD'
     captured_time TEXT NOT NULL,    -- 'HH:mm'
@@ -26,6 +26,36 @@ CREATE TABLE raw_memories (
     media_name TEXT,                -- v4: original attachment file name, e.g. 'factuur-2026-1234.pdf'
     media_modified_iso TEXT         -- v12: last-modified time the sharing app reported for the file, if any
 );
+
+-- v17 (ADR 0030): every photo and file of a memory, the first one included; capture data
+CREATE TABLE memory_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    memory_id INTEGER NOT NULL REFERENCES raw_memories(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,      -- order the user sees; the first file decides the memory's type
+    kind TEXT NOT NULL,             -- 'IMAGE' | 'FILE'
+    media_rel_path TEXT NOT NULL,   -- relative path inside filesDir/media/
+    media_name TEXT,
+    media_modified_iso TEXT,
+    taken_at_iso TEXT,              -- the photo's own EXIF time; NULL for files from before v17
+    latitude REAL,                  -- the photo's own coordinates
+    longitude REAL,
+    added_at_iso TEXT NOT NULL
+);
+CREATE INDEX idx_files_memory ON memory_files(memory_id, position);
+
+-- v17: what was read from each file; derived and rebuildable
+CREATE TABLE memory_file_readings (
+    file_id INTEGER PRIMARY KEY REFERENCES memory_files(id) ON DELETE CASCADE,
+    ocr_text TEXT,
+    caption TEXT,                   -- the local AI's description of this photo
+    media_type TEXT,
+    media_sha256 TEXT,
+    ocr_model_id TEXT,
+    is_complete INTEGER NOT NULL DEFAULT 0, -- 1 once really read, even without text; 0 is read on the next first pass
+    pipeline_version INTEGER NOT NULL,
+    updated_at_iso TEXT NOT NULL
+);
+CREATE INDEX idx_readings_sha ON memory_file_readings(media_sha256);
 
 -- v3: user-authored text overlay; written only by explicit user edits, never by enrichment/re-index
 CREATE TABLE memory_user_edits (
@@ -132,9 +162,10 @@ CREATE TABLE memory_vectors (
     memory_id INTEGER NOT NULL REFERENCES raw_memories(id) ON DELETE CASCADE,
     model_id TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'TEXT', -- TEXT (the memory's words) or IMAGE (the photo's pixels)
+    file_id INTEGER NOT NULL DEFAULT 0, -- v17: the photo of an IMAGE vector; 0 for TEXT
     dimensions INTEGER NOT NULL,    -- 768 for EmbeddingGemma 2, 256 for the keyword-hash fallback
     vector_blob BLOB NOT NULL,      -- v11 (ADR 0020): compact symmetric int8 ('K','Q',1 + float32 scale + d bytes; legacy float32 readable)
-    PRIMARY KEY (memory_id, model_id, kind)
+    PRIMARY KEY (memory_id, model_id, kind, file_id)
 );
 CREATE INDEX idx_vectors_model_kind ON memory_vectors(model_id, kind);
 
@@ -172,7 +203,7 @@ CREATE TABLE chat_space_scopes (
 2. Re-indexing clears/updates `derived_enrichments`, `memory_vectors`, and `memory_fts`, then re-runs `EmbeddingEngine` / `OcrEngine` / `LlmEngine` over `raw_memories`.
 3. `memory_fts` rows are keyed `docid = memory_id` (v7). Word search scores every match with `FtsRanker` (BM25-style, from `matchinfo(memory_fts, 'pcnx')`) and keeps the best, since FTS4 has no ranking of its own. `memory_fts` is synchronized transactionally whenever a raw memory, user edit, or derived enrichment is inserted or updated.
 4. **User edits** go to `memory_user_edits`, never into `raw_memories`. Derived rows, vectors and `memory_fts.raw_text` are built from the effective text (`edited_text`, else `raw_text`). Saving the original text again (or blank text) deletes the edit row, reverting to the capture. See [ADR 0008](../decisions/0008-user-edit-overlay-and-deletion.md).
-5. **Deleting a memory** is the only path that removes a `raw_memories` row: it is user-initiated, cascades to `memory_user_edits`, `derived_enrichments` and `memory_vectors`, removes the `memory_fts` row, then deletes the `filesDir/media/` copy. IDs are `AUTOINCREMENT`, so `MEM·XXX` codes are never reused.
+5. **Deleting a memory** is the only path that removes a `raw_memories` row: it is user-initiated, cascades to `memory_user_edits`, `derived_enrichments` and `memory_vectors`, removes the `memory_fts` row, then deletes the `filesDir/media/` copy of every file. IDs are `AUTOINCREMENT`, so `MEM·XXX` codes are never reused.
 6. **Media types are derived, never captured** (ADR 0009). New images are stored as `kind = 'IMAGE'` and small PDF / text / Markdown files as `kind = 'FILE'` (copied to `filesDir/media/` with their extension). Enrichment detects `media_type` from EXIF, file format, dimensions and the read text (`MediaTypeDetector`) and rewrites it on every re-index; files are `TICKET`, `RECEIPT`, `RECIPE`, or `DOCUMENT`, and notes are plain (`NULL`) or `RECIPE`. The effective type is `MediaType.effective(raw, media_type)` (the user's overlay pick, else `MediaType.resolve(kind, media_type)`): legacy `RECEIPT` rows stay receipts, legacy `PHOTO` rows are re-detected like `IMAGE`.
 7. **Type corrections** live in `memory_user_types` and win over detection (`MemoryRecord.mediaType`). Choosing **AUTO** in the Inspector deletes the row. Like text edits, they survive **Re-index vault** (ADR 0010).
 8. **Duplicates are hints only.** `media_sha256` (same file) and `ReceiptIdentity` (same date, total, and compatible store) feed the Inspector and the Share sheet; Kist never merges or deletes anything by itself. Sums (Ask's spending answer, the Receipts total in Find) do count a purchase once: `ReceiptIdentity.distinctPurchases` folds the same file, and receipts that match unless both print a different time.
@@ -188,3 +219,4 @@ CREATE TABLE chat_space_scopes (
 18. **Placeholders are not searchable** (v15). A photo or file without a note stores `raw_text` such as `Captured image`; `memory_fts.raw_text` and the text vector leave that out and keep the file name. The v15 upgrade rewrites those full-text rows only; existing vectors follow when a memory is next re-indexed.
 19. **Links** (ADR 0028, v16) live in `memory_links`, one row per pair. `KistRepository.linkedMemories` reads them from either side; unlinking sets the row to `DISMISSED` instead of deleting it, and so does turning down a suggested link. Suggestions themselves (`LinkSuggester`) are never stored.
 20. **A failed read never replaces a good one.** An OCR engine that is loaded but fails throws `OcrFailedException`; the stored `ocr_text` stays and an `INDEX` failure is recorded. Every vector is stored under the model that made it (`TaggedVector`), so a fallback vector is never taken for one of EmbeddingGemma, and rows of the wrong width count as stale.
+21. **Several files per memory** (ADR 0030, v17). `memory_files` is the only list of a memory's files; records take `mediaRelPath` and `mediaName` from the first. Code that inserts a `raw_memories` row with media itself must insert its `memory_files` row too. Each file's reading is stored as soon as it is done, so an interrupted first read or AI pass goes on where it was. `derived_enrichments.ocr_text` is the merged text of all files; photo descriptions are indexed in `memory_fts.summary` and the text vector.

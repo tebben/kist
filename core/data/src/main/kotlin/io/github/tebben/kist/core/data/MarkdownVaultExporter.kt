@@ -77,8 +77,9 @@ class MarkdownVaultExporter(
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
     ): MarkdownExportResult {
         val records = loadRecords()
-        val files = records.associate { it.raw.id to mediaFile(it.raw.mediaRelPath)?.takeIf { f -> f.isFile } }
-        val entries = MarkdownExport.entries(records, today, loadLinks()) { files[it.raw.id] != null }
+        val all = records.flatMap { it.files }
+        val files = all.associate { it.relPath to mediaFile(it.relPath)?.takeIf { f -> f.isFile } }
+        val entries = MarkdownExport.entries(records, today, loadLinks()) { files[it.relPath] != null }
         val root = target.folder(folderName)
         try {
             val folders = HashMap<String, ExportFolder>()
@@ -99,10 +100,10 @@ class MarkdownVaultExporter(
                 val note = entry.markdown.toByteArray(Charsets.UTF_8)
                 dir.openFile(entry.noteName, MIME_MARKDOWN).use { it.write(note) }
                 bytes += note.size
-                val source = files[entry.memoryId]
-                val mediaName = entry.mediaName
-                if (mediaName != null && source != null) {
-                    dir.openFile(mediaName, mimeFor(mediaName)).use { out ->
+                for ((file, name) in entry.media) {
+                    currentCoroutineContext().ensureActive()
+                    val source = files[file.relPath] ?: continue
+                    dir.openFile(name, mimeFor(name)).use { out ->
                         source.inputStream().use { input -> bytes += input.copyTo(out) }
                     }
                     media++
@@ -112,7 +113,7 @@ class MarkdownVaultExporter(
             val index = MarkdownExport.index(entries, exportedAt, media, appName).toByteArray(Charsets.UTF_8)
             root.openFile(MarkdownExport.INDEX_NAME, MIME_MARKDOWN).use { it.write(index) }
             bytes += index.size
-            val missing = records.count { it.raw.mediaRelPath != null && files[it.raw.id] == null }
+            val missing = all.count { files[it.relPath] == null }
             return MarkdownExportResult(entries.size, media, missing, bytes)
         } catch (e: Throwable) {
             root.deleteQuietly()

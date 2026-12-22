@@ -228,10 +228,19 @@ data class MemoryRecord(
     /** Coordinates recorded at capture (EXIF or opt-in device location), if any. */
     val location: MemoryLocation? = null,
     /** Rebuildable place labels for [location]; see [PlaceLabels]. */
-    val place: MemoryPlace? = null
+    val place: MemoryPlace? = null,
+    /** Every photo and file in the user's order (ADR 0030); [RawMemory.mediaRelPath] and its name are the first one's. */
+    val files: List<MemoryFile> = MemoryFile.of(raw)
 ) {
     /** Effective type: the user's pick, otherwise detection (see [MediaType.resolve]); `null` for plain notes. */
     val mediaType: MediaType? get() = MediaType.effective(raw, derived.mediaType)
+
+    /** Names of all its files, for search; `null` when none has one. */
+    val fileNames: String?
+        get() = if (files.size < 2) raw.mediaName else files.mapNotNull { it.name }.distinct().joinToString(" ").ifEmpty { null }
+
+    /** Descriptions of the photos one by one, when there are several. */
+    val photoCaptions: List<String> get() = files.mapNotNull { it.reading?.caption }
 }
 
 /** Grounded reference linking an answer citation back to a raw memory. */

@@ -14,14 +14,16 @@ data class SpendingQuestion(
     val namesMoney: Boolean = true
 )
 
-/** One receipt reduced to what aggregation needs. */
+/** One receipt reduced to what aggregation needs. A memory with several receipts gives one each. */
 data class ReceiptSpend(
-    val record: MemoryRecord,
+    val receipt: ReceiptText,
     val store: String?,
     val cents: Long,
     val currency: String?,
     val date: LocalDate
-)
+) {
+    val record: MemoryRecord get() = receipt.record
+}
 
 /** Exact result over every matching receipt; [totals] has one entry per currency. */
 data class SpendingSummary(
@@ -71,16 +73,21 @@ object SpendingAnalyzer {
         return SpendingQuestion(question, PeriodParser.parseNamed(question, today), totalWords.containsMatchIn(question), namesMoney)
     }
 
-    /** Receipt amount, store, and date of [record]; `null` when it is not a receipt or has no total. */
-    fun fromRecord(record: MemoryRecord): ReceiptSpend? {
-        if (record.mediaType != MediaType.RECEIPT) return null
-        val facts = ReceiptFactExtractor.extract(record.derived.ocrText ?: return null)
+    /** Amount, store, and date of every receipt in [record]; empty when it is not a receipt or has no total. */
+    fun fromRecord(record: MemoryRecord): List<ReceiptSpend> {
+        if (record.mediaType != MediaType.RECEIPT) return emptyList()
+        return MemoryReceipts.of(record).mapNotNull(::spendOf)
+    }
+
+    private fun spendOf(receipt: ReceiptText): ReceiptSpend? {
+        val raw = receipt.record.raw
+        val facts = ReceiptFactExtractor.extract(receipt.text ?: return null)
         val cents = facts.totalCents ?: return null
         // A day the user picked wins over the printed one, as everywhere else.
-        val date = facts.isoDate?.takeUnless { record.raw.isRedated }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            ?: runCatching { LocalDate.parse(record.raw.capturedDate) }.getOrNull()
+        val date = facts.isoDate?.takeUnless { raw.isRedated }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: runCatching { LocalDate.parse(raw.capturedDate) }.getOrNull()
             ?: return null
-        return ReceiptSpend(record, facts.storeName, cents, facts.currency, date)
+        return ReceiptSpend(receipt, facts.storeName, cents, facts.currency, date)
     }
 
     /**
@@ -115,8 +122,8 @@ object SpendingAnalyzer {
             matching = matching.filter { mentionsAny(it, terms) }
             mentions += qualifier.words.joinToString(" ")
         }
-        val counted = ReceiptIdentity.distinctPurchases(matching.map { it.record }).map { it.raw.id }.toSet()
-        val (distinct, duplicates) = matching.sortedBy { it.date }.partition { it.record.raw.id in counted }
+        val kept = MemoryReceipts.distinct(matching.map { it.receipt })
+        val (distinct, duplicates) = matching.sortedBy { it.date }.partition { spend -> kept.any { it === spend.receipt } }
         // A receipt that prints no currency was paid in the one the others use here.
         val totals = distinct.groupBy { it.currency ?: EURO.takeIf { distinct.any { r -> r.currency == EURO } } }
             .mapValues { (_, rows) -> rows.sumOf { it.cents } }
@@ -193,7 +200,7 @@ object SpendingAnalyzer {
         val record = receipt.record
         val tokens = words(
             listOfNotNull(
-                record.raw.text, record.raw.mediaName, record.derived.ocrText, record.derived.summary,
+                record.raw.text, record.fileNames, receipt.receipt.text, record.derived.summary,
                 record.derived.tags.joinToString(" "), PlaceLabels.display(record)
             ).joinToString(" ")
         ).map(NameSpellingGuard::fold).toSet()

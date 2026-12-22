@@ -1,5 +1,6 @@
 package io.github.tebben.kist.ui.index
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
@@ -662,28 +663,44 @@ internal fun ChoiceDialog(title: String, options: List<String>, selected: Int, o
     }
 }
 
-/** Shares the note text, with the photo or file when there is one, through Android's share sheet. */
+/** Shares the note text, with all its photos and files, through Android's share sheet. */
 internal fun shareMemory(context: Context, record: MemoryRecord, mediaFile: File?) {
     val text = userNoteOf(record) ?: record.derived.summary.orEmpty()
-    val intent = Intent(Intent.ACTION_SEND)
-    if (mediaFile != null) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", mediaFile)
-        intent.type = when (mediaFile.extension.lowercase(Locale.ROOT)) {
-            "pdf" -> "application/pdf"
-            "txt" -> "text/plain"
-            "md" -> "text/markdown"
-            "png" -> "image/png"
-            "webp" -> "image/webp"
-            "gif" -> "image/gif"
-            "heic" -> "image/heic"
-            "avif" -> "image/avif"
-            else -> "image/jpeg"
-        }
-        intent.putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        if (text.isNotBlank()) intent.putExtra(Intent.EXTRA_TEXT, text)
-    } else {
+    val files = if (record.files.size < 2) listOfNotNull(mediaFile) else record.files.map { File(context.filesDir, it.relPath) }.filter { it.isFile }
+    val uris = files.map { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) }
+    val intent = Intent(if (uris.size > 1) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND)
+    if (uris.isEmpty()) {
         intent.type = "text/plain"
         intent.putExtra(Intent.EXTRA_TEXT, text)
+    } else {
+        intent.type = sharedType(files)
+        if (uris.size > 1) intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris)) else intent.putExtra(Intent.EXTRA_STREAM, uris.first())
+        // The share sheet hands on read access to what the clip lists.
+        intent.clipData = ClipData.newRawUri(null, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (text.isNotBlank()) intent.putExtra(Intent.EXTRA_TEXT, text)
     }
     runCatching { context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+/** The one type of [files], any picture type for different pictures, or any type for a mix of pictures and files. */
+internal fun sharedType(files: List<File>): String {
+    val types = files.map { mimeTypeOf(it) }.distinct()
+    return when {
+        types.size == 1 -> types.single()
+        types.all { it.startsWith("image/") } -> "image/*"
+        else -> "*/*"
+    }
+}
+
+private fun mimeTypeOf(file: File): String = when (file.extension.lowercase(Locale.ROOT)) {
+    "pdf" -> "application/pdf"
+    "txt" -> "text/plain"
+    "md" -> "text/markdown"
+    "png" -> "image/png"
+    "webp" -> "image/webp"
+    "gif" -> "image/gif"
+    "heic" -> "image/heic"
+    "avif" -> "image/avif"
+    else -> "image/jpeg"
 }

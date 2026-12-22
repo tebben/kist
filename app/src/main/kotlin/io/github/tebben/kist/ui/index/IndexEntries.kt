@@ -33,7 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.core.model.MoneyText
-import io.github.tebben.kist.core.engine.ReceiptIdentity
+import io.github.tebben.kist.core.engine.MemoryReceipts
+import io.github.tebben.kist.core.engine.ReceiptFactExtractor
 import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.engine.EventResolver
@@ -578,8 +579,10 @@ internal fun PosterWordmark(modifier: Modifier = Modifier, size: Float = 112f) {
 /** Receipt totals added up per currency, largest first: what a list of receipts comes to, each purchase once. */
 internal fun receiptSums(records: List<MemoryRecord>): List<Pair<String, Long>> {
     val sums = linkedMapOf<String, Long>()
-    ReceiptIdentity.distinctPurchases(records).forEach { record ->
-        val (label, whole, cents) = moneyParts(receiptTotal(record) ?: return@forEach)
+    MemoryReceipts.distinct(records.flatMap(MemoryReceipts::of)).forEach { receipt ->
+        val record = receipt.record
+        val total = if (record.files.size < 2) receiptTotal(record) else receipt.text?.let { ReceiptFactExtractor.extract(it).totalAmount }
+        val (label, whole, cents) = moneyParts(total ?: return@forEach)
         val units = whole.filter { it.isDigit() }.toLongOrNull() ?: return@forEach
         val part = cents?.filter { it.isDigit() }?.padEnd(2, '0')?.take(2)?.toLongOrNull() ?: 0L
         sums[label] = (sums[label] ?: 0L) + units * 100 + part

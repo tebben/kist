@@ -127,10 +127,12 @@ object DebugDemoSeeder {
             db.execSQL("DELETE FROM memory_user_edits")
             db.execSQL("DELETE FROM memory_user_types")
             db.execSQL("DELETE FROM derived_enrichments")
+            db.execSQL("DELETE FROM memory_file_readings")
+            db.execSQL("DELETE FROM memory_files")
             db.execSQL("DELETE FROM raw_memories")
             db.execSQL("DELETE FROM known_places")
             db.execSQL("DELETE FROM spaces WHERE id != 1")
-            db.execSQL("DELETE FROM sqlite_sequence WHERE name IN ('raw_memories', 'known_places')")
+            db.execSQL("DELETE FROM sqlite_sequence WHERE name IN ('raw_memories', 'known_places', 'memory_files')")
 
             val spaceIds = mutableMapOf("INBOX" to 1L)
             for (sp in spaces) {
@@ -204,6 +206,21 @@ object DebugDemoSeeder {
                         put("media_name", mediaName)
                     }
                 )
+
+                if (relPath != null) {
+                    db.insert(
+                        "memory_files",
+                        null,
+                        ContentValues().apply {
+                            put("memory_id", memId)
+                            put("position", 0)
+                            put("kind", if (entry.kind == MemoryKind.FILE) MemoryKind.FILE.name else MemoryKind.IMAGE.name)
+                            put("media_rel_path", relPath)
+                            put("media_name", mediaName)
+                            put("added_at_iso", capturedIso)
+                        }
+                    )
+                }
 
                 val eventDatesJson = entry.eventDaysOffset?.let { offset ->
                     val evDate = today.plusDays(offset.toLong())
