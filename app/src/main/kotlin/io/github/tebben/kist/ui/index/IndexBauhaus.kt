@@ -87,7 +87,10 @@ private val InkLight = NowLight.copy(ochre = Color(0xFF0D0D0C), blue = Color(0xF
 internal val IndexColors.tones: IndexBlocks get() = blocks ?: if (isDark) NowDark else NowLight
 
 /** The one uncoloured block: off-white on the dark page, black on the light one. */
-internal val IndexColors.paper: Color get() = if (isDark) InkDark.blue else InkLight.blue
+internal val IndexColors.paper: Color get() = if (isDark) Color(0xFFA9A79D) else InkLight.blue
+
+/** The band of a page that is not about one Space: grey, so a colour always means a Space. */
+internal val IndexColors.plainBand: Color get() = if (isDark) Color(0xFF3B3B38) else Color(0xFF4B4B47)
 
 internal fun mockColors(dark: Boolean): IndexColors = when (Mock.scheme) {
     MockScheme.CURRENT -> if (dark) IndexDark else IndexLight

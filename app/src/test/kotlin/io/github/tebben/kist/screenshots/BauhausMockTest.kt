@@ -36,7 +36,7 @@ open class BauhausMockTest {
 
     private fun settle() = repeat(6) { Thread.sleep(200); rule.mainClock.advanceTimeBy(500) }
 
-    private fun run(scheme: MockScheme) {
+    private fun run(scheme: MockScheme, soon: Boolean = false) {
         Mock.scheme = scheme
         fun shot(name: String) {
             settle()
@@ -44,7 +44,8 @@ open class BauhausMockTest {
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             settle()
-            shot("1_stream")
+            shot(if (soon) "1_stream_soon" else "1_stream")
+            if (soon) return
             rule.onAllNodesWithText("Concert Lucas Meijer", substring = true, useUnmergedTree = true).onLast().performClick()
             shot("5_event")
             Espresso.pressBack(); settle()
@@ -74,6 +75,12 @@ open class BauhausMockTest {
     @Test fun spines() = run(MockScheme.SPINES)
     @Test fun mixA() = run(MockScheme.MIX_A)
     @Test fun mixB() = run(MockScheme.MIX_B)
+    @Test fun soon() {
+        // The concert is tomorrow instead of the day after.
+        ApplicationProvider.getApplicationContext<KistApplication>().container.dbHelper.writableDatabase
+            .execSQL("UPDATE derived_enrichments SET event_dates = REPLACE(event_dates, '2026-12-18', '2026-12-17')")
+        run(MockScheme.MIX_A, soon = true)
+    }
     @Test fun type() = run(MockScheme.TYPE)
 }
 

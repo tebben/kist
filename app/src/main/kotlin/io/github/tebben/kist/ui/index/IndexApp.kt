@@ -811,7 +811,7 @@ private fun Wordmark(memoryCount: Int) {
 }
 
 /** The next dated thing among the loaded memories: `NEXT  Tandarts, controle   Tue 12-22 · 09:40`. */
-private data class NextUp(val title: String, val whenLabel: String)
+private data class NextUp(val title: String, val whenLabel: String, val soon: Boolean)
 
 private fun nextUp(memories: List<MemoryRecord>): NextUp? {
     val today = KistClock.today()
@@ -821,8 +821,9 @@ private fun nextUp(memories: List<MemoryRecord>): NextUp? {
     val (event, record) = next
     val start = event.start
     val day = start.date
-    val label = IxDates.day(day, today) + (start.time?.let { " · $it" } ?: "")
-    return NextUp(rowText(record, event, null).title, label)
+    val soon = Mock.mix && !day.isAfter(today.plusDays(1))
+    val label = (if (soon) countdownWords(day, today) else IxDates.day(day, today)) + (start.time?.let { " · $it" } ?: "")
+    return NextUp(rowText(record, event, null).title, label, soon)
 }
 
 private fun narrowLabel(space: String?, filter: VaultFilter?, place: String?): String =
@@ -927,7 +928,7 @@ private fun EntryList(
                 item(key = "wordmark") { Wordmark(memoryCount) }
                 if (next != null && narrowedTo == null) {
                     item(key = "next") {
-                        val solid = Mock.scheme == MockScheme.MIX_A
+                        val solid = next.soon
                         Row(
                             Modifier.fillMaxWidth().background(if (solid) c.accent else c.blocks?.red ?: c.strip).clickable(onClickLabel = "Open calendar", onClick = onOpenCalendar).padding(start = if (Mock.scheme == MockScheme.SPINES) 0.dp else 16.dp, end = 16.dp).padding(vertical = if (Mock.scheme == MockScheme.SPINES) 0.dp else 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
