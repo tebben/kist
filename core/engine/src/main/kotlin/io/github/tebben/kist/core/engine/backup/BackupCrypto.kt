@@ -12,6 +12,8 @@ sealed class BackupException(message: String, cause: Throwable? = null) : Except
     class UnsupportedVersion(version: Int) :
         BackupException("This backup was made by a newer Kist (format $version). Update Kist first.")
     class WrongPassphrase : BackupException("Wrong passphrase. Nothing was changed.")
+    class PartOfFolderBackup :
+        BackupException("This file is one part of a backup on Google Drive. Connect Google Drive in Kist to restore it.")
     class Corrupt(detail: String, cause: Throwable? = null) :
         BackupException("The backup is damaged or incomplete ($detail). Nothing was changed.", cause)
 }
@@ -30,6 +32,9 @@ class BackupKeys(val encryptionKey: ByteArray, val keyCheck: ByteArray)
 object BackupCrypto {
     const val KDF_PBKDF2_HMAC_SHA256: Int = 1
 
+    /** The file key comes from a folder backup's random key, not from a passphrase (ADR 0031). */
+    const val KDF_FOLDER_KEY: Int = 2
+
     /** OWASP 2023 guidance for PBKDF2-HMAC-SHA256; about a second on a Pixel 7 Pro. */
     const val DEFAULT_ITERATIONS: Int = 600_000
 
@@ -46,6 +51,9 @@ object BackupCrypto {
 
     private val ENCRYPTION_LABEL = "kist-backup v1 encryption".toByteArray(Charsets.US_ASCII)
     private val CHECK_LABEL = "kist-backup v1 key-check".toByteArray(Charsets.US_ASCII)
+
+    private val FOLDER_ENCRYPTION_LABEL = "kist-folder v1 encryption".toByteArray(Charsets.US_ASCII)
+    private val FOLDER_CHECK_LABEL = "kist-folder v1 key-check".toByteArray(Charsets.US_ASCII)
 
     /** Passphrase bytes as hashed: Unicode NFC, then UTF-8, so `é` typed two ways still matches. */
     fun passphraseBytes(passphrase: CharArray): ByteArray {
@@ -67,6 +75,18 @@ object BackupCrypto {
         } finally {
             password.fill(0)
         }
+    }
+
+    /**
+     * Keys of one file in a folder backup. [context] says what the file is, so a file renamed to another one's
+     * name fails instead of being restored in its place.
+     */
+    fun deriveFolderFileKeys(folderKey: ByteArray, salt: ByteArray, context: String): BackupKeys {
+        val suffix = salt + context.toByteArray(Charsets.UTF_8)
+        return BackupKeys(
+            encryptionKey = hmacSha256(folderKey, FOLDER_ENCRYPTION_LABEL + suffix),
+            keyCheck = hmacSha256(folderKey, FOLDER_CHECK_LABEL + suffix).copyOf(KEY_CHECK_BYTES)
+        )
     }
 
     fun keyCheckMatches(expected: ByteArray, actual: ByteArray): Boolean = MessageDigest.isEqual(expected, actual)
@@ -101,7 +121,7 @@ object BackupCrypto {
         return out
     }
 
-    private fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
+    internal fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(key, "HmacSHA256"))
         return mac.doFinal(data)

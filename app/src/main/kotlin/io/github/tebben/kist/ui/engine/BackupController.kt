@@ -5,7 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import io.github.tebben.kist.core.data.BackupHistoryEntry
 import io.github.tebben.kist.core.data.BackupProgress
+import io.github.tebben.kist.core.data.drive.DriveSignInCode
 import io.github.tebben.kist.core.data.RestorePreview
 import io.github.tebben.kist.core.data.VaultBackupManager
 import io.github.tebben.kist.core.engine.backup.BackupException
@@ -31,6 +33,17 @@ sealed interface BackupUiState {
     /** A backup file was picked; ask for its passphrase. */
     data class AskRestorePassphrase(val uri: Uri, val error: String? = null) : BackupUiState
 
+    /** Google waits for this code on its own page. */
+    data class DriveSignIn(val code: DriveSignInCode) : BackupUiState
+
+    /** Signed in. [existing]: there already is a backup, so ask for its passphrase instead of a new one. */
+    data class DrivePassphrase(val existing: Boolean, val error: String? = null) : BackupUiState
+
+    /** One backup from the list: restore it or delete it. */
+    data class OpenVersion(val entry: BackupHistoryEntry) : BackupUiState
+
+    data class DeleteVersion(val entry: BackupHistoryEntry) : BackupUiState
+
     /** [fraction] is `null` while the step has no measurable size (key stretching, snapshot, checks). */
     data class Working(val title: String, val step: String, val fraction: Float?) : BackupUiState
 
@@ -39,6 +52,32 @@ sealed interface BackupUiState {
     data class Done(val title: String, val message: String) : BackupUiState
 
     data class Failed(val title: String, val message: String) : BackupUiState
+}
+
+/** Turns [BackupProgress] into what the progress sheet shows. */
+internal class BackupSteps {
+    private var last: Pair<String, Int>? = null
+
+    /** `null` when nothing visible changed: copy progress arrives every 64 KiB, the sheet shows whole percents. */
+    fun next(title: String, progress: BackupProgress): BackupUiState.Working? {
+        val (step, fraction) = when (progress) {
+            BackupProgress.DerivingKey -> "STRETCHING PASSPHRASE" to null
+            BackupProgress.Snapshotting -> "SNAPSHOTTING DATABASE" to null
+            BackupProgress.Checking -> "CHECKING DATABASE" to null
+            is BackupProgress.Copying -> {
+                if (progress.totalBytes > 0) {
+                    val f = (progress.doneBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f)
+                    "${EuropeanFormat.formatBytes(progress.doneBytes)} / ${EuropeanFormat.formatBytes(progress.totalBytes)}" to f
+                } else {
+                    EuropeanFormat.formatBytes(progress.doneBytes) to null
+                }
+            }
+        }
+        val key = step.substringBefore(' ') to ((fraction ?: -1f) * 100).toInt()
+        if (progress is BackupProgress.Copying && key == last) return null
+        last = key
+        return BackupUiState.Working(title, step, fraction)
+    }
 }
 
 /**
@@ -145,6 +184,11 @@ class BackupController(
         }
     }
 
+    /** A version from Google Drive is staged; from here on it is the same as a restore from a file. */
+    fun offerRestore(preview: RestorePreview) {
+        _state.value = BackupUiState.ConfirmRestore(preview)
+    }
+
     fun confirmRestore(preview: RestorePreview) {
         _state.value = BackupUiState.Working("Restoring vault", "REPLACING VAULT", null)
         scope.launch {
@@ -165,27 +209,10 @@ class BackupController(
         }
     }
 
-    private var lastReported: Pair<String, Int>? = null
+    private val steps = BackupSteps()
 
     private fun report(title: String, progress: BackupProgress) {
-        val (step, fraction) = when (progress) {
-            BackupProgress.DerivingKey -> "STRETCHING PASSPHRASE" to null
-            BackupProgress.Snapshotting -> "SNAPSHOTTING DATABASE" to null
-            BackupProgress.Checking -> "CHECKING DATABASE" to null
-            is BackupProgress.Copying -> {
-                if (progress.totalBytes > 0) {
-                    val f = (progress.doneBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f)
-                    "${EuropeanFormat.formatBytes(progress.doneBytes)} / ${EuropeanFormat.formatBytes(progress.totalBytes)}" to f
-                } else {
-                    EuropeanFormat.formatBytes(progress.doneBytes) to null
-                }
-            }
-        }
-        // Copy progress arrives every 64 KiB; only publish whole-percent changes.
-        val key = step.substringBefore(' ') to ((fraction ?: -1f) * 100).toInt()
-        if (progress is BackupProgress.Copying && key == lastReported) return
-        lastReported = key
-        _state.value = BackupUiState.Working(title, step, fraction)
+        steps.next(title, progress)?.let { _state.value = it }
     }
 
     private fun querySize(uri: Uri): Long? = runCatching {

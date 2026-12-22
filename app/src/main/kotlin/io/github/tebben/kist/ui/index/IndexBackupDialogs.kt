@@ -37,6 +37,7 @@ import io.github.tebben.kist.core.engine.backup.BackupCrypto
 import io.github.tebben.kist.core.engine.backup.BackupManifest
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.ui.engine.BackupUiState
+import io.github.tebben.kist.ui.engine.DriveBackupController
 
 /**
  * The sheet for [state], if any: every step of a backup, a restore or a plain export comes up from the bottom as
@@ -49,13 +50,34 @@ fun BackupDialogs(
     onRestorePassphrase: (Uri, String) -> Unit,
     onConfirmRestore: (RestorePreview) -> Unit,
     onDismiss: () -> Unit,
-    currentAppId: String
+    currentAppId: String,
+    drive: DriveBackupController? = null
 ) {
     when (state) {
         BackupUiState.Idle -> Unit
         BackupUiState.AskExportPassphrase -> IxDialog(onDismiss) { ExportPassphraseContent(onExportPassphrase, onDismiss) }
         is BackupUiState.AskRestorePassphrase -> IxDialog(onDismiss) {
             RestorePassphraseContent(state.error, { onRestorePassphrase(state.uri, it) }, onDismiss)
+        }
+        is BackupUiState.DriveSignIn -> IxDialog(onDismiss) {
+            ConnectDriveContent(state.code.userCode, { drive?.openGoogle(state.code) }, onDismiss)
+        }
+        is BackupUiState.DrivePassphrase -> IxDialog(onDismiss) {
+            val onConfirm = { passphrase: String -> drive?.setUp(state.existing, passphrase) ?: Unit }
+            if (state.existing) {
+                RestorePassphraseContent(
+                    state.error, onConfirm, onDismiss,
+                    "There already is a Kist backup on this Google Drive. Enter its passphrase to go on with it."
+                )
+            } else {
+                ExportPassphraseContent(onConfirm, onDismiss, confirm = "Start backup")
+            }
+        }
+        is BackupUiState.OpenVersion -> IxDialog(onDismiss) {
+            VersionContent(state.entry, { drive?.restore(state.entry) }, { drive?.askDelete(state.entry) }, onDismiss)
+        }
+        is BackupUiState.DeleteVersion -> IxDialog(onDismiss) {
+            DeleteVersionContent(state.entry, { drive?.delete(state.entry) }, onDismiss)
         }
         // Work in progress cannot be dismissed: neither Back nor a tap outside closes it.
         is BackupUiState.Working -> IxDialog(onDismiss = {}) { BackupWorkingContent(state) }
@@ -76,7 +98,7 @@ fun BackupDialogs(
 
 /** Choosing the passphrase of a new backup, twice. The bodies are separate so screenshots can render them in place. */
 @Composable
-internal fun ExportPassphraseContent(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun ExportPassphraseContent(onConfirm: (String) -> Unit, onDismiss: () -> Unit, confirm: String = "Choose file") {
     val c = LocalIndexColors.current
     var first by remember { mutableStateOf("") }
     var second by remember { mutableStateOf("") }
@@ -104,17 +126,22 @@ internal fun ExportPassphraseContent(onConfirm: (String) -> Unit, onDismiss: () 
         modifier = Modifier.padding(top = 8.dp),
         color = if (mismatch) c.accentInk else c.ink3
     )
-    SheetKeys("Choose file", enabled = longEnough && matches, onConfirm = { onConfirm(first) }, onDismiss = onDismiss)
+    SheetKeys(confirm, enabled = longEnough && matches, onConfirm = { onConfirm(first) }, onDismiss = onDismiss)
 }
 
 /** Entering the passphrase of a backup that is being restored; [error] is what went wrong the last time. */
 @Composable
-internal fun RestorePassphraseContent(error: String?, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun RestorePassphraseContent(
+    error: String?,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+    text: String = "Enter the passphrase you chose when you made this backup. Kist checks the whole file before it changes anything."
+) {
     val c = LocalIndexColors.current
     var value by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
     SheetTitle("Unlock the backup")
-    SheetText("Enter the passphrase you chose when you made this backup. Kist checks the whole file before it changes anything.")
+    SheetText(text)
     PassphraseLabel("Passphrase", visible) { visible = !visible }
     PassphraseField(value, { value = it }, visible, "Passphrase")
     // A whole sentence, so it is set as one and not in capitals.
@@ -148,7 +175,7 @@ internal fun ConfirmRestoreContent(
         }
     )
     if (missingMediaCount > 0) {
-        SheetWarning("$missingMediaCount memories in this backup point to files that are not in it. Their text is kept.")
+        SheetWarning("${countWords(missingMediaCount, "photo or file", "photos or files")} could not be read from this backup. The text of those memories is kept.")
     }
     // Replacing the vault is not the orange everyday action: it is set in ink, like every other delete.
     SheetKeys("Restore", enabled = true, onConfirm = onConfirm, onDismiss = onDismiss, style = IxKeyStyle.FILLED)
@@ -181,12 +208,12 @@ internal fun BackupMessageContent(title: String, message: String, isError: Boole
 // --- parts ---
 
 @Composable
-private fun SheetTitle(text: String) {
+internal fun SheetTitle(text: String) {
     Text(text, style = Ix.heavy(26f, -0.03f), color = LocalIndexColors.current.ink)
 }
 
 @Composable
-private fun SheetText(text: String) {
+internal fun SheetText(text: String) {
     Text(text, style = Ix.body, color = LocalIndexColors.current.ink2, modifier = Modifier.padding(top = 8.dp))
 }
 
@@ -238,7 +265,7 @@ private fun PassphraseField(value: String, onValueChange: (String) -> Unit, visi
 
 /** Cancel and the one action, side by side at the foot of the sheet. */
 @Composable
-private fun SheetKeys(confirm: String, enabled: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit, style: IxKeyStyle = IxKeyStyle.PRIMARY) {
+internal fun SheetKeys(confirm: String, enabled: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit, style: IxKeyStyle = IxKeyStyle.PRIMARY) {
     Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         IxKey("Cancel", onDismiss, Modifier.weight(1f))
         IxKey(confirm, onConfirm, Modifier.weight(1.4f), style = if (enabled) style else IxKeyStyle.OFF)

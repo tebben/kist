@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -23,6 +25,14 @@ val appVersionCode = appVersionName
         major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt()
     }
 
+// Google's client id for the Drive backup. It belongs to whoever builds the app, so it is not in the repository; without
+// it everything works except signing in to Google Drive.
+val localProperties = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use(::load)
+}
+
+fun googleValue(name: String): String = "\"" + localProperties.getProperty(name, "").trim().replace("\"", "") + "\""
+
 android {
     namespace = "io.github.tebben.kist"
     compileSdk = 36
@@ -33,6 +43,8 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
+        buildConfigField("String", "GOOGLE_CLIENT_ID", googleValue("kist.google.clientId"))
+        buildConfigField("String", "GOOGLE_CLIENT_SECRET", googleValue("kist.google.clientSecret"))
     }
 
     buildTypes {

@@ -19,7 +19,7 @@ Drop in quick facts, dining notes, tickets, recipes, receipts, and photos. Every
 - **Immutable raw vs. rebuildable derived layer:** original text, media, timestamps, coordinates, and user edits are never overwritten; OCR, summaries, tags, and vectors live in versioned derived tables that rebuild cleanly via **Re-index vault**.
 - **Hybrid recall:** combines SQLite FTS4 (BM25), EmbeddingGemma 2 text and photo pixel vectors (3-way RRF), deterministic `DateMath` and exact receipt spending, and grounded multi-turn Gemma 4 answers with tappable source slots.
 - **Index interface:** a Swiss typographic, brutalist layout: one bar at the bottom (a writing line, and under it **Save**, **Find**, **Calendar** and **Map**), large page titles, rules instead of boxes, orange only for the action and what is coming up, dates as `Tue 22 Dec`, 24-hour times and a decimal comma (ADR 0027).
-- **Offline places & encrypted backup:** bundled GeoNames town index and user-named Known Places, plus local encrypted `.kistbackup` export and restore.
+- **Offline places & encrypted backup:** bundled GeoNames town index and user-named Known Places, plus encrypted backup: one `.kistbackup` file, or daily to your own Google Drive.
 
 ## On-device models
 
@@ -43,6 +43,8 @@ docs/             ADRs (decisions/), specs (spec/), rules/, design/
 ## Building & installing
 
 Prerequisites: **JDK 21**, Android SDK (`local.properties` or `ANDROID_HOME`), and [`just`](https://github.com/casey/just) (all recipes call [`scripts/`](scripts/) directly; overrides live in [`scripts/lib.sh`](scripts/lib.sh)). Run `just` to list every recipe.
+
+**Google Drive backup (optional, ADR 0031):** signing in needs a Google client id of your own. In the [Google Cloud console](https://console.cloud.google.com/), create a project, enable the Google Drive API, publish the app under Google Auth Platform (left on "Testing", the sign-in ends after 7 days), and create a client of the type *TVs and Limited Input devices*. Put its values in `local.properties` as `kist.google.clientId` and `kist.google.clientSecret`. Without them everything else works.
 
 ```bash
 just test              # JVM unit tests & golden RAG recall eval

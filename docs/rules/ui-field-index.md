@@ -24,7 +24,7 @@ The interface is **Index** ([ADR 0027](../decisions/0027-index-interface.md), wi
 ## v1 Scope & Formatting Rules
 
 - **NO voice/microphone button** anywhere in v1.
-- **NO cloud backup/sync UI** anywhere in v1. The encrypted backup file (Settings → Backup and export, ADR 0014) and the plain Markdown export (ADR 0024) are local files the user saves through the system picker; Kist never talks to a cloud service or syncs.
+- **NO sync UI, and one cloud only:** the opt-in backup to the user's own Google Drive (Settings → Backup and export, ADR 0031), encrypted on the phone. It always shows whether it runs by itself, when it last ran, and for each backup whether it was automatic or made by hand. The encrypted backup file (ADR 0014) and the plain Markdown export (ADR 0024) are local files the user saves through the system picker.
 - **European & metric formats everywhere:**
   - Dates in the interface: day month year with the month as a word, through `IxDates` (`Tue 22 Dec`, `22 Dec 2026`). Never month-day or year-month-day on screen. Storage, exports and file names keep ISO 8601 (`YYYY-MM-DD`).
   - Times: 24-hour (`HH:mm`, e.g. `20:15`).

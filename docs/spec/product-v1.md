@@ -28,13 +28,13 @@ Give one primary user (Pixel 7 Pro) a zero-friction, 100% local pocket archive f
    - Renders the conversation as pages of type (ADR 0027): the question as a heading, the answer as reading text with a visible working state, sources numbered `01`, `02`, **New question** to reset the conversation, and **Save as note** to keep an answer as a memory.
 5. **Settings (ADR 0027):**
    - **Settings** opens from the foot of the Find page and is grouped: Look, On-device AI, Places, Reminders, Privacy, Backup and export. The bar shows a short status word while Kist works.
-   - **On-device AI** manages the model catalog (`Gemma 4 E2B`, `Gemma 4 E4B`, `EmbeddingGemma 2`, `PaddleOCR Mobile`), vault storage stats, **Update search vectors**, **Re-index vault**, **Enrichment Queue**, **Summary language**, **Places**, **App lock**, and local encrypted **Backup** (`.kistbackup` export/restore, ADR 0014) plus a plain **Markdown + media export** to a picked folder (ADR 0024).
+   - **On-device AI** manages the model catalog (`Gemma 4 E2B`, `Gemma 4 E4B`, `EmbeddingGemma 2`, `PaddleOCR Mobile`), vault storage stats, **Update search vectors**, **Re-index vault**, **Enrichment Queue**, **Summary language**, **Places**, **App lock**, and local encrypted **Backup** (`.kistbackup` export/restore, ADR 0014), the opt-in encrypted **Google Drive** backup (daily and by hand, ADR 0031) plus a plain **Markdown + media export** to a picked folder (ADR 0024).
 
 ---
 
 ## Explicit v1 Exclusions (Out of Scope)
 
 - Hold-to-talk / voice notes / microphone UI.
-- Cloud backup or 2-way sync (the user-saved local encrypted `.kistbackup` export of ADR 0014 is offline/manual).
+- 2-way sync, or a backup anyone but the user can read (the opt-in Google Drive backup of ADR 0031 is encrypted on the phone).
 - Multi-user accounts or cloud fallback inference.
 - Large multi-hundred-page PDF ingestion workflows.

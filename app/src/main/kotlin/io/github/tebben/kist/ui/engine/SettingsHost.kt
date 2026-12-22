@@ -30,6 +30,7 @@ internal fun SettingsHost(
     val backupRestoreLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> container.backupController.onRestoreFilePicked(uri) }
+    val driveState by container.driveBackupController.state.collectAsState()
     val plainExportState by container.plainExportController.state.collectAsState()
     val plainExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -56,6 +57,15 @@ internal fun SettingsHost(
         onConfirmRestore = container.backupController::confirmRestore,
         onDismiss = container.backupController::dismiss,
         currentAppId = context.packageName
+    )
+    BackupDialogs(
+        state = driveState,
+        onExportPassphrase = {},
+        onRestorePassphrase = { _, _ -> },
+        onConfirmRestore = {},
+        onDismiss = container.driveBackupController::dismiss,
+        currentAppId = context.packageName,
+        drive = container.driveBackupController
     )
     BackupDialogs(
         state = plainExportState,
