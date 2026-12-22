@@ -30,6 +30,17 @@ internal class MemoryFileStore(private val dbHelper: KistDatabaseHelper) {
             put("added_at_iso", nowIso())
         })
 
+    /** Takes a file off its memory, with what was read from it (by cascade) and its search vectors. */
+    fun delete(db: SQLiteDatabase, fileId: Long) {
+        val arg = arrayOf(fileId.toString())
+        db.delete(KistDatabaseHelper.VECTOR_TABLE, "file_id = ?", arg)
+        db.delete("memory_files", "id = ?", arg)
+    }
+
+    fun move(db: SQLiteDatabase, fileId: Long, position: Int) {
+        db.update("memory_files", ContentValues().apply { put("position", position) }, "id = ?", arrayOf(fileId.toString()))
+    }
+
     /**
      * Files of [memoryIds] (every memory when `null`) in the user's order. Memories with several files get each
      * file's reading too.

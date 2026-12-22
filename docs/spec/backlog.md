@@ -71,8 +71,7 @@ Builds directly on `ReceiptFactExtractor` and `SpendingAnalyzer`:
 ## 3. Capture, Living Memories & Triage
 
 ### 8. Multi-Attachment Memories (`L`)
-Storage and reading are done (ADR 0030): `KistRepository.captureMemory` takes up to 20 files. Still to build:
-- **Adding and showing:** multi-select in `PickPhotoWithLocation` and the file picker, repeated camera shots, a count on the list photo, swiping on the memory page and in the viewer, and add / remove / reorder in Edit. A plain note that gets a photo keeps `raw_memories.kind = 'FACT'`, so the SQL filters on `r.kind` must use the first file's kind.
+Storage, reading, adding and showing are done (ADR 0030): several picks and camera shots in one draft, a swipe page, and add / remove / reorder in Edit. Still to build:
 - **Sharing in:** **One memory** (default) or **N separate** on `ACTION_SEND_MULTIPLE`, and splitting a memory afterwards.
 - **Search and Ask per photo:** say which photo matched and give Ask the best photo and its description. Run `just eval` before and after.
 

@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.tebben.kist.core.data.EnrichmentQueue
+import io.github.tebben.kist.core.data.FileSlot
+import io.github.tebben.kist.core.data.FilesEditResult
 import io.github.tebben.kist.core.data.KistRepository
 import io.github.tebben.kist.core.engine.LinkReason
 import io.github.tebben.kist.core.model.DateSuggestion
@@ -195,12 +197,12 @@ internal class InspectorState(
     }
 
     /**
-     * Saves the edit page as one change. The quick overlay writes (Space, day, event, type, text) go first, so the
-     * page and the lists show all of them at once; then one re-index for a new text or type (it may wait for a
+     * Saves the edit page as one change. The quick overlay writes (Space, day, event, type, text, files) go first, so the
+     * page and the lists show all of them at once; then one re-index for a new text, type or file (it may wait for a
      * running AI pass), then the AI pass again. The open page and the lists are re-read from the database after
      * every step ([refresh]), never set from a step's own result, so a slower step can't show an older state.
      */
-    fun save(record: MemoryRecord, changes: MemoryChanges) {
+    fun save(record: MemoryRecord, changes: MemoryChanges, onFilesSaved: (FilesEditResult) -> Unit = {}) {
         if (changes.isEmpty) return
         val memoryId = record.raw.id
         scope.launch {
@@ -213,6 +215,8 @@ internal class InspectorState(
             }
             changes.type?.let { repository.setUserMediaType(memoryId, it.type, it.keepAsNote, reindex = false) }
             changes.text?.let { repository.editMemoryText(memoryId, it, reindex = false) }
+            // After the text: the last file can only go when there are words.
+            changes.files?.let { onFilesSaved(repository.editMemoryFiles(memoryId, it)) }
             refresh()
             if (changes.reindexes) {
                 repository.reindexEdited(memoryId)
@@ -256,12 +260,14 @@ internal data class MemoryChanges(
     val spaceId: Long? = null,
     val type: TypeChange? = null,
     val day: LocalDate? = null,
-    val event: EventChange? = null
+    val event: EventChange? = null,
+    /** Every file the memory should have, in order. */
+    val files: List<FileSlot>? = null
 ) {
     val isEmpty: Boolean get() = this == MemoryChanges()
 
-    /** A new text or type rebuilds the derived rows and the AI caption. */
-    val reindexes: Boolean get() = text != null || type != null
+    /** A new text, type or list of files rebuilds the derived rows and the AI caption. */
+    val reindexes: Boolean get() = text != null || type != null || files != null
 }
 
 /** The type the user picked (`null`: back to detection), or [keepAsNote] for a note that is not a recipe. */

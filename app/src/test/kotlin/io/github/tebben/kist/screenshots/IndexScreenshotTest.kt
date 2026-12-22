@@ -348,7 +348,7 @@ open class IndexScreenshotTest {
         status = status,
         draftText = draft,
         onDraftTextChange = {},
-        draftMediaUri = null,
+        draftMedia = emptyList<android.net.Uri>(),
         onRemoveMedia = {},
         onCamera = {},
         onPhotos = {},

@@ -42,4 +42,8 @@ the memory instead of to the file.
   ADR 0025. They are searchable by text and image before that.
 - A receipt behind a first file of another type is not counted as spending until the user sets the type to receipt.
 - A backup made by v17 cannot be restored by an older Kist, as with every schema change. Older backups upgrade on restore.
-- The interface for adding, showing and sharing several files follows in its own changes.
+- Files can be added, removed and reordered later. A note that gets a photo then counts as a photo, and a photo memory
+  whose last file is removed becomes a note, provided it has words. `raw_memories` keeps what was captured. A type the
+  user picked is kept, except that only a picture can count as a photo or screenshot, and only a note as a plain note.
+- Removing a file deletes its vault copy, its reading and its vectors at once.
+- Sharing several files in from other apps follows in its own change.

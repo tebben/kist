@@ -7,20 +7,20 @@ import android.os.ext.SdkExtensions
 import android.provider.MediaStore
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import io.github.tebben.kist.core.model.MemoryFile
 
 /**
- * The system photo picker, asking it to keep GPS tags in the picked photo (ADR 0013).
+ * The system photo picker for one or more photos, asking it to keep GPS tags in the picked photo (ADR 0013).
  *
  * By default the picker hands apps a copy with location stripped, whatever permissions the app holds, so
  * photos added with **img** never got a place. Newer pickers (Android 13+ with SDK extension 23, updated through
  * Google Play system updates) accept a request for location; the picker may ask the user, and their answer is
  * final. Older pickers ignore the extra and keep stripping, which is no worse than before.
  */
-class PickPhotoWithLocation : ActivityResultContracts.PickVisualMedia() {
+class PickPhotosWithLocation : ActivityResultContracts.PickMultipleVisualMedia(MemoryFile.MAX_PER_MEMORY) {
 
     override fun createIntent(context: Context, input: PickVisualMediaRequest): Intent =
         requestLocation(super.createIntent(context, input), platformPickerSupportsLocation())
-
 
     companion object {
         /** `MediaStore.EXTRA_REQUEST_LOCATION_METADATA_ACCESS`, newer than the compile SDK's android.jar. */
