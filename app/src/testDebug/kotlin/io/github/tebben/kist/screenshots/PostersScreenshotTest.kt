@@ -42,6 +42,8 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.MainActivity
 import io.github.tebben.kist.core.model.SpaceColorPalette
+import io.github.tebben.kist.core.engine.EventResolver
+import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.debug.DebugDemoSeeder
 import io.github.tebben.kist.ui.components.ThumbnailCache
 import io.github.tebben.kist.ui.index.BandHeading
@@ -115,6 +117,26 @@ open class PostersScreenshotTest {
             composeRule.onNode(hasSetTextAction()).performImeAction()
             settle()
             shot("05_ask")
+        }
+    }
+
+    /** With no event ahead the Next strip stays, in grey, and still opens Calendar. */
+    @Test
+    fun saveWithoutUpcomingEvents() {
+        DebugDemoSeeder.seed(app)
+        runBlocking {
+            val repository = app.container.repository
+            val today = KistClock.today()
+            repository.listAllMemories()
+                .filter { EventResolver.resolve(it, today)?.isUpcoming(today) == true }
+                .forEach { repository.deleteMemory(it.raw.id) }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            settle()
+            shot("01b_save_nothing_planned")
+            composeRule.onNodeWithText("Nothing planned").performClick()
+            settle()
+            composeRule.onNodeWithText("Nothing planned").assertDoesNotExist()
         }
     }
 
