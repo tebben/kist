@@ -202,6 +202,7 @@ internal fun MemoryPage(
     // The page swallows touches on its empty parts, so nothing under it (the bar's writing line) can be hit.
     Column(modifier.fillMaxSize().background(c.bg).clickable(interactionSource = null, indication = null) {}) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            val media: @Composable () -> Unit = {
             if (isImage) {
                 // The photo runs edge to edge, like a plate in a book; the line under it is its caption.
                 Box(Modifier.fillMaxWidth().height(300.dp).background(c.sunk).clickable(onClickLabel = "View photo", onClick = onOpenMedia)) {
@@ -221,6 +222,9 @@ internal fun MemoryPage(
                     IxIcon(IxGlyph.FORWARD, c.ink, 16.dp)
                 }
             }
+            }
+            val headFirst = Mock.scheme == MockScheme.MIX_A
+            if (!headFirst) media()
             val headline = when {
                 parts?.title != null -> if (event != null && !shown.plain) shown.title else parts.title
                 parts != null -> null
@@ -269,14 +273,19 @@ internal fun MemoryPage(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)
                 )
             }
+                if (headFirst && parts == null && shown.plain && !shown.reading) {
+                    Text(shown.title, style = Ix.title.copy(fontSize = 19.sp, lineHeight = 25.sp), color = c.ink, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+                    IxLabel("Described by Kist", modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+                }
             }
             val blocks = c.blocks
             if (Mock.spines) {
-                Spine(c.tones.space(record.space.colorHex), { SpineWord(record.space.name, it, 34f) }, Modifier.padding(top = if (mediaFile != null && !isImage) 14.dp else 0.dp)) {
+                Spine(c.tones.space(record.space.colorHex), { SpineWord(record.space.name, it, 34f) }, Modifier.padding(top = if (mediaFile != null && !isImage && !headFirst) 14.dp else 0.dp)) {
                     if (Mock.mix) head() else CompositionLocalProvider(LocalIndexColors provides c.copy(hair = Color.Transparent)) { head() }
                     Box(Modifier.height(14.dp))
                 }
-            } else if (blocks != null || Mock.scheme == MockScheme.SPACES) OnBlock(if (Mock.scheme == MockScheme.INK) blocks!!.blue else c.tones.space(record.space.colorHex), Modifier.padding(top = if (mediaFile != null && !isImage) 14.dp else 0.dp), hairlines = false) { head(); Box(Modifier.height(if (headline != null) 18.dp else 6.dp)) } else head()
+            } else if (blocks != null || Mock.scheme == MockScheme.SPACES) OnBlock(if (Mock.scheme == MockScheme.INK) blocks!!.blue else c.tones.space(record.space.colorHex), Modifier.padding(top = if (mediaFile != null && !isImage && !headFirst) 14.dp else 0.dp), hairlines = false) { head(); Box(Modifier.height(if (headline != null) 18.dp else 6.dp)) } else head()
+            if (headFirst) media()
             when {
                 // Your own words, as you wrote them.
                 parts != null -> {
@@ -297,6 +306,7 @@ internal fun MemoryPage(
                     }
                 }
                 // Nothing from you yet: what Kist made of it, said to be Kist's, with a way to name it yourself.
+                shown.plain && headFirst -> {}
                 shown.plain -> {
                     IxLabel("Described by Kist", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
                     Text(shown.title, style = Ix.reading.copy(fontSize = 18.sp, lineHeight = 27.sp), color = c.ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp))

@@ -51,6 +51,9 @@ open class BauhausMockTest {
             rule.onAllNodesWithText("Weekly groceries", substring = true, useUnmergedTree = true).onFirst().performClick()
             settle(); settle(); shot("6_receipt")
             Espresso.pressBack(); settle()
+            rule.onAllNodesWithText("Fresh double espresso", substring = true, useUnmergedTree = true).onFirst().performClick()
+            settle(); shot("7_photo")
+            Espresso.pressBack(); settle()
             val list = rule.onAllNodes(hasScrollToNodeAction()).onFirst()
             list.performScrollToNode(hasText("NOV"))
             list.performTouchInput { swipeUp(startY = height * 0.8f, endY = height * (if (scheme == MockScheme.TYPE) 0.62f else 0.42f), durationMillis = 1200) }
