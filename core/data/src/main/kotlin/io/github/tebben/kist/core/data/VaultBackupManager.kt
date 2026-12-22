@@ -13,6 +13,7 @@ import io.github.tebben.kist.core.engine.backup.BackupManifest
 import io.github.tebben.kist.core.engine.backup.EncryptedBackupInputStream
 import io.github.tebben.kist.core.engine.backup.EncryptedBackupOutputStream
 import io.github.tebben.kist.core.engine.backup.StagedBackup
+import io.github.tebben.kist.core.model.KistClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -90,23 +91,8 @@ class VaultBackupManager(
         onProgress: (BackupProgress) -> Unit = {}
     ): ExportResult = mutex.withLock {
         withContext(Dispatchers.IO) {
-            snapshotDir.deleteRecursively()
-            snapshotDir.mkdirs()
-            try {
-                onProgress(BackupProgress.Snapshotting)
-                val snapshot = snapshotDatabase(File(snapshotDir, KistDatabaseHelper.DATABASE_NAME))
-                val (dbVersion, memoryCount) = readDatabaseFacts(snapshot)
-                val media = mediaDir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
-                val manifest = BackupManifest(
-                    createdAtIso = LocalDateTime.now().withNano(0).toString(),
-                    sourceAppId = appContext.packageName,
-                    sourceAppVersion = appVersion,
-                    databaseVersion = dbVersion,
-                    memoryCount = memoryCount,
-                    mediaCount = media.size,
-                    mediaBytes = media.sumOf { it.length() }
-                )
-                val total = snapshot.length() + manifest.mediaBytes
+            withSnapshot(onProgress) { snapshot ->
+                val total = snapshot.database.length() + snapshot.manifest.mediaBytes
                 var done = 0L
                 val tick: (Long) -> Unit = { n ->
                     done += n
@@ -117,14 +103,12 @@ class VaultBackupManager(
                 val counting = CountingOutputStream(out)
                 val encrypted = EncryptedBackupOutputStream.open(counting, passphrase, iterations = iterations)
                 BackupArchiveWriter(encrypted).use { writer ->
-                    writer.writeManifest(manifest)
-                    writer.writeSettings(readSettings())
-                    writer.writeDatabase(snapshot, tick)
-                    media.forEach { writer.writeMedia(it, tick) }
+                    writer.writeManifest(snapshot.manifest)
+                    writer.writeSettings(snapshot.settings)
+                    writer.writeDatabase(snapshot.database, tick)
+                    snapshot.media.forEach { writer.writeMedia(it, tick) }
                 }
-                ExportResult(manifest, counting.count)
-            } finally {
-                snapshotDir.deleteRecursively()
+                ExportResult(snapshot.manifest, counting.count)
             }
         }
     }
@@ -141,26 +125,66 @@ class VaultBackupManager(
         onProgress: (BackupProgress) -> Unit = {}
     ): RestorePreview = mutex.withLock {
         withContext(Dispatchers.IO) {
-            stagingDir.deleteRecursively()
-            stagingDir.mkdirs()
-            try {
-                onProgress(BackupProgress.DerivingKey)
-                val staged = input.use { raw ->
+            onProgress(BackupProgress.DerivingKey)
+            stage(onProgress) { dir ->
+                input.use { raw ->
                     val counting = CountingInputStream(raw)
                     EncryptedBackupInputStream.open(counting, passphrase).use { decrypted ->
-                        BackupArchiveReader.extract(decrypted, stagingDir) {
+                        BackupArchiveReader.extract(decrypted, dir) {
                             onProgress(BackupProgress.Copying(counting.count, totalBytes ?: -1L))
                         }
                     }
                 }
-                onProgress(BackupProgress.Checking)
-                val missing = checkStagedDatabase(staged)
-                val current = runCatching { readDatabaseFacts(dbHelper.readableDatabase).second }.getOrDefault(0)
-                RestorePreview(staged.manifest, current, missing, staged)
-            } catch (e: Throwable) {
-                stagingDir.deleteRecursively()
-                throw e
             }
+        }
+    }
+
+    /** Runs [block] with no other backup, restore or automatic backup at work ([FolderBackupManager] shares this lock). */
+    internal suspend fun <T> exclusive(block: suspend () -> T): T = mutex.withLock { withContext(Dispatchers.IO) { block() } }
+
+    /** Lets [fill] unpack a backup into the staging folder, then checks it. Call with the lock held. */
+    internal suspend fun stage(onProgress: (BackupProgress) -> Unit, fill: suspend (File) -> StagedBackup): RestorePreview {
+        stagingDir.deleteRecursively()
+        stagingDir.mkdirs()
+        try {
+            val staged = fill(stagingDir)
+            onProgress(BackupProgress.Checking)
+            val missing = checkStagedDatabase(staged)
+            val current = runCatching { readDatabaseFacts(dbHelper.readableDatabase).second }.getOrDefault(0)
+            return RestorePreview(staged.manifest, current, missing, staged)
+        } catch (e: Throwable) {
+            stagingDir.deleteRecursively()
+            throw e
+        }
+    }
+
+    /** What one backup is made from; [settings] and [manifest] describe the same moment as [database]. */
+    internal class VaultSnapshot(val database: File, val media: List<File>, val settings: Properties, val manifest: BackupManifest)
+
+    /**
+     * Snapshots the vault into the cache for the length of [block]. The media is listed after the database, so every
+     * file the snapshot names is in the list. Call with the lock held.
+     */
+    internal suspend fun <T> withSnapshot(onProgress: (BackupProgress) -> Unit, block: suspend (VaultSnapshot) -> T): T {
+        snapshotDir.deleteRecursively()
+        snapshotDir.mkdirs()
+        try {
+            onProgress(BackupProgress.Snapshotting)
+            val database = snapshotDatabase(File(snapshotDir, KistDatabaseHelper.DATABASE_NAME))
+            val (dbVersion, memoryCount) = readDatabaseFacts(database)
+            val media = mediaDir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
+            val manifest = BackupManifest(
+                createdAtIso = KistClock.now().withNano(0).toString(),
+                sourceAppId = appContext.packageName,
+                sourceAppVersion = appVersion,
+                databaseVersion = dbVersion,
+                memoryCount = memoryCount,
+                mediaCount = media.size,
+                mediaBytes = media.sumOf { it.length() }
+            )
+            return block(VaultSnapshot(database, media, readSettings(), manifest))
+        } finally {
+            snapshotDir.deleteRecursively()
         }
     }
 
@@ -448,7 +472,10 @@ class VaultBackupManager(
         private const val SNAPSHOT_DIR = "backup-snapshot"
         private const val COMMITTED_MARKER = "COMMITTED"
 
-        /** Unique work that touches the database; [cancelBackgroundWork] stops all of it before a restore. */
+        /**
+         * Unique work that touches the database; [cancelBackgroundWork] stops all of it before a restore. Not
+         * [FolderBackupWorker]: it waits on the same lock as a restore, and cancelling it would end its schedule.
+         */
         val VAULT_WORK_NAMES = listOf(
             EnrichmentWorker.UNIQUE_WORK_NAME,
             HeavyEnrichmentWorker.UNIQUE_WORK_NAME,

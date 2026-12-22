@@ -46,6 +46,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
+import io.github.tebben.kist.core.data.BackupFolderUnreachable
+import io.github.tebben.kist.core.data.FolderBackupManager
+import io.github.tebben.kist.core.data.FolderBackupStatus
+import io.github.tebben.kist.core.data.FolderVersion
 import io.github.tebben.kist.core.engine.backup.BackupManifest
 import io.github.tebben.kist.core.model.DefaultSpaces
 import io.github.tebben.kist.core.model.KnownPlace
@@ -53,7 +57,11 @@ import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.SpaceColorPalette
 import io.github.tebben.kist.core.model.VaultFilter
 import io.github.tebben.kist.ui.engine.BackupUiState
+import io.github.tebben.kist.ui.index.AutomaticBackup
 import io.github.tebben.kist.ui.index.BackupMessageContent
+import io.github.tebben.kist.ui.index.PageHeader
+import io.github.tebben.kist.ui.index.PickVersionContent
+import io.github.tebben.kist.ui.index.SetBody
 import io.github.tebben.kist.ui.index.BackupWorkingContent
 import io.github.tebben.kist.ui.index.BarPage
 import io.github.tebben.kist.ui.index.ConfirmRestoreContent
@@ -280,6 +288,47 @@ open class IndexScreenshotTest {
     @Test
     fun backupDone() = renderSheet("14_backup_done") {
         BackupMessageContent("Backup saved", "1 284 memories and 412 files are in kist-backup-2026-12-16.kistbackup.", isError = false, onDismiss = {})
+    }
+
+    @Test
+    fun automaticBackupOff() = renderIndex("17_auto_backup_off") { AutomaticBackupPage(status = null) }
+
+    @Test
+    fun automaticBackupOn() = renderIndex("17b_auto_backup_on") { AutomaticBackupPage(automaticBackup) }
+
+    @Test
+    fun automaticBackupFailed() = renderIndex("17c_auto_backup_failed") {
+        AutomaticBackupPage(automaticBackup.copy(problem = FolderBackupManager.problemText(BackupFolderUnreachable())))
+    }
+
+    private val automaticBackup = FolderBackupStatus(
+        folderUri = "content://folder",
+        folderName = "Documents/Kist",
+        lastVersionIso = "2026-12-15T03:15:00",
+        lastCheckedIso = "2026-12-16T03:15:00",
+        memoryCount = 1284,
+        fileCount = 412
+    )
+
+    @Composable
+    private fun AutomaticBackupPage(status: FolderBackupStatus?) {
+        Column(Modifier.fillMaxSize().background(LocalIndexColors.current.bg)) {
+            PageHeader("", "Backup and export", {})
+            IxRule()
+            SetBody(Modifier.padding(top = 14.dp)) { AutomaticBackup(status, busy = false, {}, {}, {}, {}) }
+        }
+    }
+
+    @Test
+    fun pickBackupVersion() = renderSheet("18_pick_version") {
+        val days = listOf("2026-12-16T03:15:00", "2026-12-15T03:15:00", "2026-12-14T04:02:00", "2026-12-06T03:15:00")
+        PickVersionContent(
+            versions = days.mapIndexed { index, at ->
+                FolderVersion(at, BackupManifest(1, at, "io.github.tebben.kist", "0.1.0", 17, 1284 - index * 6, 412 - index * 2, 734_003_200L - index * 4_000_000L))
+            },
+            onPick = {},
+            onDismiss = {}
+        )
     }
 
     /** Find with a used vault: eight Spaces and every type stand on the page with the bar, without scrolling. */

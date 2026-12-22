@@ -123,6 +123,37 @@ class EncryptedBackupOutputStream private constructor(
                 keys.encryptionKey.fill(0)
             }
         }
+
+        /** Writes one file of a folder backup under its [folderKey]; no passphrase, so a nightly run can do it. */
+        fun openWithFolderKey(
+            out: OutputStream,
+            folderKey: ByteArray,
+            context: String,
+            random: SecureRandom = SecureRandom()
+        ): EncryptedBackupOutputStream {
+            val salt = ByteArray(BackupCrypto.SALT_BYTES).also(random::nextBytes)
+            val keys = BackupCrypto.deriveFolderFileKeys(folderKey, salt, context)
+            val header = BackupHeader(
+                kdfId = BackupCrypto.KDF_FOLDER_KEY,
+                iterations = 0,
+                salt = salt,
+                chunkSize = BackupHeader.DEFAULT_CHUNK_SIZE,
+                noncePrefix = ByteArray(BackupHeader.NONCE_PREFIX_BYTES).also(random::nextBytes),
+                keyCheck = keys.keyCheck
+            )
+            return try {
+                EncryptedBackupOutputStream(out, header, keys.encryptionKey)
+            } finally {
+                keys.encryptionKey.fill(0)
+            }
+        }
+
+        /** Size of the encrypted file for [plainBytes] of content, at the default chunk size. */
+        fun encryptedSize(plainBytes: Long): Long {
+            val chunk = BackupHeader.DEFAULT_CHUNK_SIZE.toLong()
+            val chunks = maxOf(1L, (plainBytes + chunk - 1) / chunk)
+            return BackupHeader.SIZE + plainBytes + chunks * TAG_BYTES
+        }
     }
 }
 
@@ -224,9 +255,25 @@ class EncryptedBackupInputStream private constructor(
          */
         fun open(input: InputStream, passphrase: CharArray): EncryptedBackupInputStream {
             val header = BackupHeader.read(input)
+            if (header.kdfId == BackupCrypto.KDF_FOLDER_KEY) throw BackupException.PartOfFolderBackup()
             val keys = BackupCrypto.deriveKeys(passphrase, header.salt, header.iterations)
             try {
                 if (!BackupCrypto.keyCheckMatches(header.keyCheck, keys.keyCheck)) throw BackupException.WrongPassphrase()
+                return EncryptedBackupInputStream(input, header, keys.encryptionKey)
+            } finally {
+                keys.encryptionKey.fill(0)
+            }
+        }
+
+        /** Opens one file of a folder backup; fails as damaged when it is not the file [context] names. */
+        fun openWithFolderKey(input: InputStream, folderKey: ByteArray, context: String): EncryptedBackupInputStream {
+            val header = BackupHeader.read(input)
+            if (header.kdfId != BackupCrypto.KDF_FOLDER_KEY) throw BackupException.Corrupt("not part of this folder backup")
+            val keys = BackupCrypto.deriveFolderFileKeys(folderKey, header.salt, context)
+            try {
+                if (!BackupCrypto.keyCheckMatches(header.keyCheck, keys.keyCheck)) {
+                    throw BackupException.Corrupt("not part of this folder backup")
+                }
                 return EncryptedBackupInputStream(input, header, keys.encryptionKey)
             } finally {
                 keys.encryptionKey.fill(0)

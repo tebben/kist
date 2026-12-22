@@ -79,6 +79,9 @@ object BackupArchive {
         return name.takeIf { MEDIA_NAME.matches(it) && ".." !in it }
     }
 
+    /** The files a folder-backup version refers to; never in a single-file backup. */
+    const val FILE_INDEX_ENTRY = "files.tsv"
+
     fun isAllowedEntry(entryName: String): Boolean =
         entryName == MANIFEST_ENTRY || entryName == SETTINGS_ENTRY || entryName == DATABASE_ENTRY ||
             mediaFileName(entryName) != null
@@ -93,6 +96,9 @@ class BackupArchiveWriter(out: OutputStream) : AutoCloseable {
 
     fun writeSettings(settings: Properties) = writeProperties(BackupArchive.SETTINGS_ENTRY, settings)
 
+    fun writeFileIndex(files: List<BackupFileRef>) =
+        writeBytes(BackupArchive.FILE_INDEX_ENTRY, BackupFileRef.encode(files))
+
     fun writeDatabase(file: File, onBytes: (Long) -> Unit = {}) =
         writeFile(BackupArchive.DATABASE_ENTRY, file, Deflater.DEFAULT_COMPRESSION, onBytes)
 
@@ -104,7 +110,10 @@ class BackupArchiveWriter(out: OutputStream) : AutoCloseable {
     }
 
     private fun writeProperties(name: String, props: Properties) {
-        val bytes = ByteArrayOutputStream().also { props.store(it, null) }.toByteArray()
+        writeBytes(name, ByteArrayOutputStream().also { props.store(it, null) }.toByteArray())
+    }
+
+    private fun writeBytes(name: String, bytes: ByteArray) {
         zip.setLevel(Deflater.DEFAULT_COMPRESSION)
         zip.putNextEntry(ZipEntry(name))
         zip.write(bytes)
@@ -197,7 +206,60 @@ object BackupArchiveReader {
         return StagedBackup(m, settings, databaseFile, mediaDir, mediaFiles)
     }
 
-    private fun readProperties(zip: ZipInputStream): Properties {
+    /**
+     * Unpacks one version of a folder backup into [stagingDir]: everything but the media, which the caller adds
+     * from the shared files the index names.
+     */
+    fun extractVersion(input: InputStream, stagingDir: File, onBytes: (Long) -> Unit = {}): Pair<StagedBackup, List<BackupFileRef>> {
+        val mediaDir = File(stagingDir, "media").apply { mkdirs() }
+        val databaseFile = File(stagingDir, "kist.db")
+        var manifest: BackupManifest? = null
+        var files: List<BackupFileRef>? = null
+        var settings = Properties()
+        var sawDatabase = false
+        readingArchive {
+            val zip = ZipInputStream(input)
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                when ((zip.nextEntry ?: break).name) {
+                    BackupArchive.MANIFEST_ENTRY -> manifest = BackupManifest.fromProperties(readProperties(zip))
+                    BackupArchive.FILE_INDEX_ENTRY -> files = BackupFileRef.decode(readBytes(zip, MAX_INDEX_BYTES))
+                    BackupArchive.SETTINGS_ENTRY -> settings = readProperties(zip)
+                    BackupArchive.DATABASE_ENTRY -> {
+                        copy(zip, databaseFile, buffer, onBytes)
+                        sawDatabase = true
+                    }
+                    else -> throw BackupException.Corrupt("unexpected entry")
+                }
+                zip.closeEntry()
+            }
+            while (input.read(buffer) != -1) Unit
+        }
+        val m = manifest ?: throw BackupException.Corrupt("no manifest")
+        val index = files ?: throw BackupException.Corrupt("no file list")
+        if (!sawDatabase) throw BackupException.Corrupt("no database")
+        return StagedBackup(m, settings, databaseFile, mediaDir, index.size) to index
+    }
+
+    /** Only the manifest and file list, which lead every version, so listing versions never reads a whole one. */
+    fun readVersionHead(input: InputStream): Pair<BackupManifest, List<BackupFileRef>> = readingArchive {
+        val zip = ZipInputStream(input)
+        if (zip.nextEntry?.name != BackupArchive.MANIFEST_ENTRY) throw BackupException.Corrupt("no manifest")
+        val manifest = BackupManifest.fromProperties(readProperties(zip))
+        if (zip.nextEntry?.name != BackupArchive.FILE_INDEX_ENTRY) throw BackupException.Corrupt("no file list")
+        manifest to BackupFileRef.decode(readBytes(zip, MAX_INDEX_BYTES))
+    }
+
+    private inline fun <T> readingArchive(block: () -> T): T = try {
+        block()
+    } catch (e: ZipException) {
+        throw BackupException.Corrupt("archive is malformed", e)
+    }
+
+    private fun readProperties(zip: ZipInputStream): Properties =
+        Properties().apply { load(ByteArrayInputStream(readBytes(zip, MAX_PROPERTIES_BYTES))) }
+
+    private fun readBytes(zip: ZipInputStream, limit: Int): ByteArray {
         // Not readNBytes: that is API 33+ on Android.
         val out = ByteArrayOutputStream()
         val chunk = ByteArray(4096)
@@ -205,9 +267,9 @@ object BackupArchiveReader {
             val n = zip.read(chunk)
             if (n == -1) break
             out.write(chunk, 0, n)
-            if (out.size() > MAX_PROPERTIES_BYTES) throw BackupException.Corrupt("properties too large")
+            if (out.size() > limit) throw BackupException.Corrupt("entry too large")
         }
-        return Properties().apply { load(ByteArrayInputStream(out.toByteArray())) }
+        return out.toByteArray()
     }
 
     private fun copy(zip: ZipInputStream, target: File, buffer: ByteArray, onBytes: (Long) -> Unit) {
@@ -222,4 +284,5 @@ object BackupArchiveReader {
     }
 
     private const val MAX_PROPERTIES_BYTES = 64 * 1024
+    private const val MAX_INDEX_BYTES = 64 * 1024 * 1024
 }

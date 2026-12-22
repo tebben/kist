@@ -1,9 +1,7 @@
 package io.github.tebben.kist.ui.index
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -12,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,10 +24,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tebben.kist.BuildConfig
 import io.github.tebben.kist.KistContainer
-import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.lock.LockTimeout
 import io.github.tebben.kist.ui.KistAppState
-import io.github.tebben.kist.ui.engine.BackupUiState
+import io.github.tebben.kist.ui.engine.isOverdue
 import io.github.tebben.kist.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 
@@ -47,7 +43,7 @@ private enum class SetGroup(val title: String) {
  * Settings in the Index look: six groups in plain words, each with what it is set to now. A group opens as its own
  * page.
  *
- * [onRestoreBackup] and [onPlainExport] open the system pickers, which the caller owns together with the backup
+ * [onRestoreBackup], [onBackupFolder], [onRestoreFolder] and [onPlainExport] open the system pickers, which the caller owns together with the backup
  * dialogs so those stay up when Settings is closed mid-backup.
  */
 @Composable
@@ -55,6 +51,8 @@ internal fun IndexSettingsScreen(
     container: KistContainer,
     state: KistAppState,
     onRestoreBackup: () -> Unit,
+    onBackupFolder: () -> Unit,
+    onRestoreFolder: () -> Unit,
     onPlainExport: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -69,6 +67,7 @@ internal fun IndexSettingsScreen(
         val themeMode by container.themeMode.collectAsState()
         val lockState by container.appLock.state.collectAsState()
         val lastBackup by container.backupController.lastBackup.collectAsState()
+        val folderBackup by container.folderBackupController.status.collectAsState()
         val places = rememberPlacesBinding(container, onPlacesChanged = { state.scope.launch { state.refresh() } })
         val reminders = rememberRemindersBinding(container)
 
@@ -98,8 +97,8 @@ internal fun IndexSettingsScreen(
                                 ),
                                 Triple(
                                     SetGroup.BACKUP,
-                                    lastBackup?.let { "Last backup ${isoStampWords(it.atIso.take(10))}" } ?: "No backup yet",
-                                    false
+                                    backupStatusWords(folderBackup, lastBackup?.atIso),
+                                    folderBackup?.let { it.problem != null || it.isOverdue() } ?: false
                                 )
                             )
                             rows.forEachIndexed { index, (item, status, alert) ->
@@ -119,7 +118,7 @@ internal fun IndexSettingsScreen(
                         SetGroup.PLACES -> PlacesSettings(places)
                         SetGroup.REMINDERS -> RemindersSettings(reminders)
                         SetGroup.PRIVACY -> PrivacySettings(container)
-                        SetGroup.BACKUP -> BackupSettings(container, onRestoreBackup, onPlainExport)
+                        SetGroup.BACKUP -> BackupSettings(container, onRestoreBackup, onBackupFolder, onRestoreFolder, onPlainExport)
                     }
                 }
             }
@@ -174,67 +173,5 @@ private fun PrivacySettings(container: KistContainer) {
             "The camera, the pickers and the viewers always get 5 min." +
                 if (BuildConfig.DEBUG) " Dev build: off by default." else ""
         )
-    }
-}
-
-@Composable
-private fun BackupSettings(container: KistContainer, onRestoreBackup: () -> Unit, onPlainExport: () -> Unit) {
-    val backupState by container.backupController.state.collectAsState()
-    val plainState by container.plainExportController.state.collectAsState()
-    val lastBackup by container.backupController.lastBackup.collectAsState()
-    val lastPlain by container.plainExportController.lastExport.collectAsState()
-    val backupBusy = backupState is BackupUiState.Working
-    val anyBusy = backupBusy || plainState is BackupUiState.Working
-
-    SetBody(Modifier.padding(top = 14.dp)) {
-        Text("Encrypted backup", style = Ix.title, color = LocalIndexColors.current.ink)
-        SetNote(
-            "One file with every memory, photo, file, place and your edits, locked with a passphrase. Save it off " +
-                "this phone: a computer, a USB stick, a drive of your own. Models stay out; download or import them again."
-        )
-        Column {
-            SetFact("Last backup", lastBackup?.let { isoStampWords(it.atIso) } ?: "Not yet")
-            lastBackup?.let {
-                SetFact("It held", "${countWords(it.memoryCount, "memory", "memories")} · ${EuropeanFormat.formatBytes(it.bytes)}")
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IxKey(
-                "Make a backup",
-                container.backupController::startExport,
-                Modifier.weight(1f),
-                style = if (backupBusy) IxKeyStyle.OFF else IxKeyStyle.PRIMARY
-            )
-            IxKey(
-                "Restore one",
-                onRestoreBackup,
-                Modifier.weight(1f),
-                style = if (backupBusy) IxKeyStyle.OFF else IxKeyStyle.OUTLINE
-            )
-        }
-        SetNote("Lose the passphrase and the backup is lost (AES-256-GCM). Restoring replaces what is in Kist now, after it asks.")
-
-        SetSubhead("Plain export")
-        SetNote(
-            "Every memory as a Markdown file with its date, Space, type, place and tags, and its photo or file next " +
-                "to it. Opens in any notes app or text editor. Kist cannot read it back; use the backup for that."
-        )
-        Column {
-            SetFact("Last export", lastPlain?.let { isoStampWords(it.atIso) } ?: "Not yet")
-            lastPlain?.let {
-                SetFact(
-                    "It held",
-                    "${countWords(it.memoryCount, "memory", "memories")} · ${countWords(it.mediaCount, "file")} · ${EuropeanFormat.formatBytes(it.bytes)}"
-                )
-            }
-        }
-        IxKey(
-            "Export to a folder",
-            onPlainExport,
-            Modifier.fillMaxWidth(),
-            icon = IxGlyph.FILE,
-            style = if (anyBusy) IxKeyStyle.OFF else IxKeyStyle.OUTLINE
-        )
-        SetNote("The export is not encrypted: anyone who can open the folder can read it.")
     }
 }

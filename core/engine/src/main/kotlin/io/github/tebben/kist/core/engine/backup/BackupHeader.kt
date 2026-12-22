@@ -12,8 +12,8 @@ import java.nio.ByteBuffer
  * offset size  field
  *  0      8    magic "KISTBKUP"
  *  8      2    format version (1)
- * 10      1    KDF id (1 = PBKDF2-HMAC-SHA256)
- * 11      4    KDF iterations
+ * 10      1    KDF id (1 = PBKDF2-HMAC-SHA256, 2 = folder key, ADR 0031)
+ * 11      4    KDF iterations (0 for a folder key)
  * 15     16    salt
  * 31      4    chunk size (plaintext bytes per AES-GCM chunk)
  * 35      7    nonce prefix
@@ -84,9 +84,10 @@ data class BackupHeader(
                 val version = data.readUnsignedShort()
                 if (version != FORMAT_VERSION) throw BackupException.UnsupportedVersion(version)
                 val kdfId = data.readUnsignedByte()
-                if (kdfId != BackupCrypto.KDF_PBKDF2_HMAC_SHA256) throw BackupException.UnsupportedVersion(version)
+                if (kdfId != BackupCrypto.KDF_PBKDF2_HMAC_SHA256 && kdfId != BackupCrypto.KDF_FOLDER_KEY) throw BackupException.UnsupportedVersion(version)
                 val iterations = data.readInt()
-                if (iterations !in BackupCrypto.MIN_ITERATIONS..BackupCrypto.MAX_ITERATIONS) {
+                val allowed = if (kdfId == BackupCrypto.KDF_FOLDER_KEY) 0..0 else BackupCrypto.MIN_ITERATIONS..BackupCrypto.MAX_ITERATIONS
+                if (iterations !in allowed) {
                     throw BackupException.Corrupt("bad key-derivation settings")
                 }
                 val salt = ByteArray(BackupCrypto.SALT_BYTES).also { data.readFully(it) }

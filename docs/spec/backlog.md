@@ -125,11 +125,10 @@ Keep the K·01 / OP-1 identity, but remove places where chrome fights usability:
 
 ## 5. Reliability, Privacy, Performance & Portability
 
-### 16. Scheduled Automatic Local Backups (`M`)
-`VaultBackupManager` (`core/data/.../VaultBackupManager.kt`) supports consistent `VACUUM INTO` snapshots and atomic authenticated restore, but both encrypted `.kistbackup` and plain Markdown exports (ADR 0024) are manual only.
-- Let the user pick a persistent SAF folder once (usable with Syncthing, Nextcloud, or an SD card — keeping zero cloud SDKs in Kist).
-- Run a periodic charging + idle `WorkManager` job keeping the last `N` rolling encrypted backups (plus an optional incremental Markdown mirror).
-- Display the age of the last backup in Settings (the Backup and export row already shows the last backup day).
+### 16. Scheduled Automatic Local Backups (built, ADR 0031)
+Daily encrypted backup to a picked folder, incremental, with versions. Possible follow-ups:
+- An optional incremental Markdown mirror next to it.
+- Changing the passphrase without starting a new folder (only `key.kistkey` has to be sealed again).
 
 ### 17. Fix Refresh-Loop Scaling & `NEXT` Ticker Blind Spot (`S–M`)
 Two concrete scaling bugs visible today:

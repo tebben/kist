@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,6 +35,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import io.github.tebben.kist.core.data.FolderRestoreSource
+import io.github.tebben.kist.core.data.FolderVersion
 import io.github.tebben.kist.core.data.RestorePreview
 import io.github.tebben.kist.core.engine.backup.BackupCrypto
 import io.github.tebben.kist.core.engine.backup.BackupManifest
@@ -49,13 +54,23 @@ fun BackupDialogs(
     onRestorePassphrase: (Uri, String) -> Unit,
     onConfirmRestore: (RestorePreview) -> Unit,
     onDismiss: () -> Unit,
-    currentAppId: String
+    currentAppId: String,
+    onFolderPassphrase: (BackupUiState.AskFolderPassphrase, String) -> Unit = { _, _ -> },
+    onVersion: (FolderRestoreSource, FolderVersion) -> Unit = { _, _ -> }
 ) {
     when (state) {
         BackupUiState.Idle -> Unit
         BackupUiState.AskExportPassphrase -> IxDialog(onDismiss) { ExportPassphraseContent(onExportPassphrase, onDismiss) }
         is BackupUiState.AskRestorePassphrase -> IxDialog(onDismiss) {
             RestorePassphraseContent(state.error, { onRestorePassphrase(state.uri, it) }, onDismiss)
+        }
+        is BackupUiState.AskFolderPassphrase -> IxDialog(onDismiss) {
+            val onConfirm = { passphrase: String -> onFolderPassphrase(state, passphrase) }
+            if (state.existing) RestorePassphraseContent(state.error, onConfirm, onDismiss, folderText(state.forRestore))
+            else ExportPassphraseContent(onConfirm, onDismiss, confirm = "Start backup")
+        }
+        is BackupUiState.PickVersion -> IxDialog(onDismiss) {
+            PickVersionContent(state.source.versions, { onVersion(state.source, it) }, onDismiss)
         }
         // Work in progress cannot be dismissed: neither Back nor a tap outside closes it.
         is BackupUiState.Working -> IxDialog(onDismiss = {}) { BackupWorkingContent(state) }
@@ -76,7 +91,7 @@ fun BackupDialogs(
 
 /** Choosing the passphrase of a new backup, twice. The bodies are separate so screenshots can render them in place. */
 @Composable
-internal fun ExportPassphraseContent(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun ExportPassphraseContent(onConfirm: (String) -> Unit, onDismiss: () -> Unit, confirm: String = "Choose file") {
     val c = LocalIndexColors.current
     var first by remember { mutableStateOf("") }
     var second by remember { mutableStateOf("") }
@@ -104,22 +119,53 @@ internal fun ExportPassphraseContent(onConfirm: (String) -> Unit, onDismiss: () 
         modifier = Modifier.padding(top = 8.dp),
         color = if (mismatch) c.accentInk else c.ink3
     )
-    SheetKeys("Choose file", enabled = longEnough && matches, onConfirm = { onConfirm(first) }, onDismiss = onDismiss)
+    SheetKeys(confirm, enabled = longEnough && matches, onConfirm = { onConfirm(first) }, onDismiss = onDismiss)
 }
 
 /** Entering the passphrase of a backup that is being restored; [error] is what went wrong the last time. */
 @Composable
-internal fun RestorePassphraseContent(error: String?, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun RestorePassphraseContent(
+    error: String?,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+    text: String = "Enter the passphrase you chose when you made this backup. Kist checks the whole file before it changes anything."
+) {
     val c = LocalIndexColors.current
     var value by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
     SheetTitle("Unlock the backup")
-    SheetText("Enter the passphrase you chose when you made this backup. Kist checks the whole file before it changes anything.")
+    SheetText(text)
     PassphraseLabel("Passphrase", visible) { visible = !visible }
     PassphraseField(value, { value = it }, visible, "Passphrase")
     // A whole sentence, so it is set as one and not in capitals.
     if (error != null) Text(error, style = Ix.body.copy(fontWeight = FontWeight(600)), color = c.accentInk, modifier = Modifier.padding(top = 8.dp))
     SheetKeys("Unlock", enabled = value.isNotEmpty(), onConfirm = { onConfirm(value) }, onDismiss = onDismiss)
+}
+
+private fun folderText(forRestore: Boolean): String =
+    if (forRestore) "Enter the passphrase of the backup in this folder. You choose a version next."
+    else "This folder already has a Kist backup. Enter its passphrase to carry on with it. Nothing in it is lost."
+
+/** The versions in a backup folder, newest first; tapping one opens it. */
+@Composable
+internal fun PickVersionContent(versions: List<FolderVersion>, onPick: (FolderVersion) -> Unit, onDismiss: () -> Unit) {
+    SheetTitle("Choose a version")
+    SheetText("Kist opens and checks it first, and asks before it replaces anything.")
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+        versions.forEachIndexed { index, version ->
+            if (index > 0) IxRule(thick = 1.dp, color = LocalIndexColors.current.hair)
+            val manifest = version.manifest
+            Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(version) }.padding(vertical = 11.dp)) {
+                Text(isoStampWords(manifest.createdAtIso), style = Ix.title, color = LocalIndexColors.current.ink)
+                IxLabel(
+                    "${countWords(manifest.memoryCount, "memory", "memories")} · ${countWords(manifest.mediaCount, "file")} · " +
+                        EuropeanFormat.formatBytes(manifest.mediaBytes),
+                    Modifier.padding(top = 3.dp)
+                )
+            }
+        }
+    }
+    IxKey("Cancel", onDismiss, Modifier.fillMaxWidth().padding(top = 16.dp))
 }
 
 /** The last question before a restore: what is in the backup, and what it replaces here. */
