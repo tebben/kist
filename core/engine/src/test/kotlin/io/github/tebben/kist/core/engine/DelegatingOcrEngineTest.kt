@@ -23,6 +23,7 @@ class DelegatingOcrEngineTest {
             override suspend fun recognizeText(imagePath: String): String {
                 if (throwOnNextCall) {
                     throwOnNextCall = false
+                    primaryReady = false
                     throw IllegalStateException("Evicted mid-inference")
                 }
                 return "COOLBLUE\nTOTAAL EUR 649,00"
@@ -58,10 +59,23 @@ class DelegatingOcrEngineTest {
         assertEquals(2, touchCount)
 
         throwOnNextCall = true
+        shouldLoad = false
         assertEquals("", delegating.recognizeText("/tmp/receipt.jpg"))
 
         delegating.unload()
         assertFalse(fakePrimary.isReady)
         assertEquals(StubOcrEngine.DEFAULT_MODEL_ID, delegating.modelId)
+    }
+
+    @Test
+    fun `a loaded engine that fails says so instead of reading nothing`() = runBlocking {
+        val broken = object : OcrEngine {
+            override val modelId = ModelCatalog.PADDLE_OCR_ID
+            override val isReady = true
+            override suspend fun recognizeText(imagePath: String): String = throw IllegalStateException("tensor error")
+            override suspend fun unload() = Unit
+        }
+        val failure = runCatching { DelegatingOcrEngine(broken, StubOcrEngine(), ensurePrimaryLoaded = { true }).read("/tmp/a.jpg") }
+        assertTrue(failure.exceptionOrNull() is OcrFailedException)
     }
 }

@@ -72,8 +72,21 @@ interface EmbeddingEngine {
     val indexModelId: String
         get() = modelId
 
+    /** Width of [indexModelId]'s vectors; like it, this does not flip to the fallback's while the model is cold. */
+    val indexDimensions: Int
+        get() = dimensions
+
     suspend fun embedDocument(text: String): FloatArray
     suspend fun embedQuery(query: String): FloatArray
+
+    /**
+     * [embedDocument] with the model that made the vector. Store vectors under this id, never under [modelId]: an
+     * engine with a fallback can answer a single call with it while the real model stays loaded.
+     */
+    suspend fun embedDocumentTagged(text: String): TaggedVector = TaggedVector(embedDocument(text), modelId)
+
+    /** [embedQuery] with the model that made the vector. */
+    suspend fun embedQueryTagged(query: String): TaggedVector = TaggedVector(embedQuery(query), modelId)
     suspend fun unload() = Unit
 
     /**
@@ -90,12 +103,25 @@ interface EmbeddingEngine {
     suspend fun embedImage(imagePath: String): FloatArray? = null
 }
 
+/** A vector and the model it came from. */
+class TaggedVector(val values: FloatArray, val modelId: String)
+
+/** What an [OcrEngine] read and which model read it. */
+data class OcrText(val text: String, val modelId: String)
+
+/** Reading the image failed (out of memory, a runtime error). Not the same as an image without text, which reads as "". */
+class OcrFailedException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
 /** On-device image text OCR engine (e.g. PaddleOCR Mobile via ONNX/NCNN). */
 interface OcrEngine {
     val modelId: String
     val isReady: Boolean
 
+    /** The text in the image, "" when it has none. Throws [OcrFailedException] when the reading itself failed. */
     suspend fun recognizeText(imagePath: String): String
+
+    /** [recognizeText] with the model that read it, which an engine with a fallback decides per call. */
+    suspend fun read(imagePath: String): OcrText = OcrText(recognizeText(imagePath), modelId)
     suspend fun unload() = Unit
 }
 

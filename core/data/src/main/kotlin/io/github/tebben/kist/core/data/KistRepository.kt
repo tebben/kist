@@ -142,8 +142,8 @@ class KistRepository(
      * Instant capture (< 100 ms): persists raw data and initial search entry, then queues enrichment.
      *
      * With a [mediaUri] the kind is decided here, never by the user: images become [MemoryKind.IMAGE], small
-     * PDF / text / Markdown files [MemoryKind.FILE]. An unsupported attachment is dropped; when there is no text
-     * either, nothing is saved and `null` is returned.
+     * PDF / text / Markdown files [MemoryKind.FILE]. When the attachment is unsupported or cannot be copied, nothing is
+     * saved and `null` is returned, text or not: the caller still has both and tells the user.
      */
     suspend fun captureQuickMemory(
         rawText: String,
@@ -158,6 +158,7 @@ class KistRepository(
                 mediaManager.copyUriToVault(uri, attachment.extension)?.let { relPath -> attachment to relPath }
             }
         }
+        if (mediaUri != null && stored == null) return@withContext null
         val relPath = stored?.second
         val kind = stored?.first?.kind ?: MemoryKind.FACT
         if (kind == MemoryKind.FACT && rawText.isBlank()) return@withContext null
@@ -332,8 +333,8 @@ class KistRepository(
      * and the Gemma caption prompt.
      *
      * The caller holds [passLock]. The models run without [writeLock], so the user can edit or delete the memory
-     * meanwhile; the commit takes it and reads the memory again first. Deleted, or its text, type, day or place
-     * changed: the result is dropped (that edit runs its own pass). A Space the user picked meanwhile is kept.
+     * meanwhile; the commit takes it and reads the memory again first. Deleted, or its text or
+     * type changed: the result is dropped (that edit runs its own pass). A Space, day or place set meanwhile is kept.
      */
     private suspend fun enrichMemoryLocked(memoryId: Long, runOcr: Boolean, runLlm: Boolean): Boolean {
         val current = writeLock.withLock {
@@ -359,7 +360,12 @@ class KistRepository(
         // Only a real reading is authoritative (blank means "no text"); with just the OCR stub, keep whatever an
         // earlier real pass stored.
         val authoritative = fresh?.authoritative == true
-        val ocrText = if (authoritative) fresh?.text?.takeIf { it.isNotBlank() } else current.derived.ocrText
+        // A failed reading keeps the stored text too; the pages that did work only fill a gap.
+        val ocrText = if (authoritative) {
+            fresh?.text?.takeIf { it.isNotBlank() }
+        } else {
+            current.derived.ocrText ?: fresh?.text?.takeIf { fresh.failure != null && it.isNotBlank() }
+        }
         val ocrModelId = if (authoritative) fresh?.ocrModelId else previousOcrModelId(current.derived.modelId)
 
         val detectedType = when {
@@ -454,25 +460,27 @@ class KistRepository(
                 ocrText = ocrText
             )
         )
-        val vector = embeddingEngine.embedDocument(vectorInput)
-        // Read after embedding: the call may have warmed the real model, so this names the model that
-        // actually produced [vector] rather than the fallback that was active beforehand.
-        val vectorModelId = embeddingEngine.modelId
+        val vector = embeddingEngine.embedDocumentTagged(vectorInput)
+        val vectorModelId = vector.modelId
         val derivedModelId = listOfNotNull(vectorModelId, ocrModelId, llm?.modelId)
             .joinToString(MODEL_ID_SEPARATOR)
         // ADR 0016: a model that reads images also embeds the photo itself, once per model (the pixels never
         // change, so an AI-only pass only fills a gap). The vector names the model that actually produced it.
         val imageVector = imageFile
             ?.takeIf { embeddingEngine.supportsImages }
-            ?.takeIf { runOcr || !vectors.has(memoryId, embeddingEngine.indexModelId, VectorKind.IMAGE) }
-            ?.let { embeddingEngine.embedImage(it.absolutePath) }
-        val imageModelId = embeddingEngine.modelId
+            ?.takeIf { runOcr || !vectors.has(memoryId, embeddingEngine.indexModelId, embeddingEngine.indexDimensions, VectorKind.IMAGE) }
+            ?.let { imageVectorOf(it) }
+        val imageModelId = embeddingEngine.indexModelId
 
-        return writeLock.withLock {
+        var placeMoved = false
+        val written = writeLock.withLock {
             commitPassLocked(memoryId, current) { latest ->
                 // A Space the user picked while the models ran wins over the routed one.
                 val userSpace = latest.derived.isSpaceUserLocked
-                val spaceId = if (userSpace) latest.derived.spaceId else routedSpaceId
+                // Nor can it be routed to a Space deleted meanwhile.
+                val spaceId = if (userSpace || recordReader.spaces().none { it.id == routedSpaceId }) latest.derived.spaceId else routedSpaceId
+                val placeNow = PlaceLabels.searchable(latest)
+                placeMoved = placeNow != placeText
                 val tags = if (spaceId == routedSpaceId) {
                     routedTags
                 } else {
@@ -501,7 +509,7 @@ class KistRepository(
                     }
                     db.replaceOrThrow("derived_enrichments", null, derivedValues)
 
-                    vectors.write(db, memoryId, vectorModelId, VectorKind.TEXT, vector)
+                    vectors.write(db, memoryId, vectorModelId, VectorKind.TEXT, vector.values)
                     imageVector?.let { vectors.write(db, memoryId, imageModelId, VectorKind.IMAGE, it) }
 
                     FtsIndex.upsertRow(
@@ -512,20 +520,34 @@ class KistRepository(
                         summary = summary.orEmpty(),
                         structuredFacts = structuredFacts.orEmpty(),
                         tags = tags.joinToString(" "),
-                        exifLocation = placeText.orEmpty()
+                        exifLocation = placeNow.orEmpty()
                     )
-                    failures.clear(db, memoryId, listOfNotNull(EnrichmentStage.INDEX.takeIf { runOcr }, EnrichmentStage.AI.takeIf { llm != null }))
+                    failures.clear(db, memoryId, listOfNotNull(EnrichmentStage.INDEX.takeIf { runOcr && fresh?.failure == null }, EnrichmentStage.AI.takeIf { llm != null }))
                     db.setTransactionSuccessful()
                 } finally {
                     db.endTransaction()
                 }
             }
         }
+        if (written) {
+            fresh?.failure?.let {
+                failures.record(memoryId, EnrichmentStage.INDEX, it)
+                notifyChanged()
+            }
+            // The place it was read with changed while the models ran; the words are right, the vector is not yet.
+            if (placeMoved) reindexPlaceVector(memoryId)
+        }
+        return written
     }
+
+    /** The image's own vector, `null` when it could not be made now, or empty when the file is no image at all. */
+    private suspend fun imageVectorOf(file: File): FloatArray? =
+        embeddingEngine.embedImage(file.absolutePath)
+            ?: FloatArray(0).takeUnless { MediaBitmapDecoder.canDecode(file) }
 
     /**
      * Runs [write] with the memory as stored now, unless it was deleted or what the pass read from it (text, type,
-     * file, place) changed since [snapshot]: the edit that changed it runs its own pass. A day moved meanwhile only
+     * file) changed since [snapshot]: the edit that changed it runs its own pass. A day moved meanwhile only
      * dates the receipt facts, so those follow it here. Caller holds [writeLock]. Returns whether it wrote.
      */
     private suspend inline fun commitPassLocked(
@@ -543,9 +565,9 @@ class KistRepository(
         return true
     }
 
-    /** What a pass reads from the memory itself and no later write repairs; not the user's Space, event or day. */
+    /** What a pass reads from the memory itself and no later write repairs; not the user's Space, event or day, nor its place. */
     private fun passInputs(record: MemoryRecord): List<Any?> = with(record.raw) {
-        listOf(text, mediaName, mediaRelPath, userMediaType, userKeepsNote, PlaceLabels.searchable(record))
+        listOf(text, mediaName, mediaRelPath, userMediaType, userKeepsNote)
     }
 
     // region Location and places (ADR 0013)
@@ -593,33 +615,48 @@ class KistRepository(
     ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
 
     /**
-     * Re-embeds [record] and rewrites its FTS row after its place text changed, without touching
-     * `derived_enrichments` (OCR, AI summary and Space stay as they are). Not-yet-indexed memories are skipped:
-     * their first enrichment reads the place anyway.
+     * Resolves [memoryId]'s place and rewrites its search words at once; when the searchable place text changed the
+     * vector follows, with [writeLock] free while the model runs. `derived_enrichments` stays as it is, and a memory
+     * not indexed yet is left to its first pass, which reads the place anyway. [change] writes to the place first and
+     * returns `false` to stop. Caller holds [passLock].
      */
-    private suspend fun refreshPlaceIndexLocked(record: MemoryRecord) {
-        if (record.derived.status == EnrichmentStatus.PENDING) return
-        val placeText = PlaceLabels.searchable(record)
-        val vector = embeddingEngine.embedDocument(storedVectorInput(record, placeText))
-        val db = dbHelper.writableDatabase
-        db.beginTransaction()
-        try {
-            vectors.write(db, record.raw.id, embeddingEngine.modelId, VectorKind.TEXT, vector)
-            FtsIndex.rewriteRow(db, record, placeText = placeText.orEmpty())
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+    private suspend fun updatePlace(
+        memoryId: Long,
+        knownPlaces: List<KnownPlace>? = null,
+        change: (before: MemoryRecord) -> Boolean = { true }
+    ): MemoryRecord? {
+        var moved = false
+        val after = writeLock.withLock {
+            val before = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
+            if (!change(before)) return@withLock before
+            val after = resolvePlaceLocked(getRecordsByIds(listOf(memoryId)).first(), knownPlaces)
+            val placeText = PlaceLabels.searchable(after)
+            moved = after.derived.status != EnrichmentStatus.PENDING &&
+                (PlaceLabels.searchable(before) != placeText || before.place == null)
+            if (moved) FtsIndex.rewriteRow(dbHelper.writableDatabase, after, placeText = placeText.orEmpty())
+            after
         }
+        if (moved) reindexPlaceVector(memoryId)
+        return after
     }
 
-    /** Resolves [record]'s place and re-indexes it when the searchable place text changed. */
-    private suspend fun updatePlaceLocked(memoryId: Long, knownPlaces: List<KnownPlace>? = null): MemoryRecord? {
-        val before = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return null
-        val after = resolvePlaceLocked(before, knownPlaces)
-        if (PlaceLabels.searchable(before) != PlaceLabels.searchable(after) || before.place == null) {
-            refreshPlaceIndexLocked(after)
+    /**
+     * Embeds [memoryId] again from what is stored. An edit that lands while the model runs is embedded instead, so an
+     * older text never overwrites a newer one. Caller holds [passLock], not [writeLock].
+     */
+    private suspend fun reindexPlaceVector(memoryId: Long) {
+        var record = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return
+        repeat(MAX_VECTOR_RETRIES) {
+            val input = storedVectorInput(record)
+            val vector = embeddingEngine.embedDocumentTagged(input)
+            val newer = writeLock.withLock {
+                val latest = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return
+                if (storedVectorInput(latest) != input) return@withLock latest
+                vectors.write(dbHelper.writableDatabase, memoryId, vector.modelId, VectorKind.TEXT, vector.values)
+                null
+            } ?: return
+            record = newer
         }
-        return after
     }
 
     /**
@@ -628,15 +665,13 @@ class KistRepository(
      */
     suspend fun attachDeviceLocation(memoryId: Long, location: MemoryLocation): MemoryRecord? =
         withContext(ioDispatcher) {
-            passLock.withLock { writeLock.withLock {
-                val inserted = placeStore.insertLocation(
-                    dbHelper.writableDatabase,
-                    memoryId,
-                    location.copy(source = LocationSource.DEVICE)
-                )
-                if (inserted) updatePlaceLocked(memoryId).also { notifyChanged() }
-                else getRecordsByIds(listOf(memoryId)).firstOrNull()
-            } }
+            passLock.withLock {
+                var inserted = false
+                updatePlace(memoryId) {
+                    inserted = placeStore.insertLocation(dbHelper.writableDatabase, memoryId, location.copy(source = LocationSource.DEVICE))
+                    inserted
+                }.also { if (inserted) notifyChanged() }
+            }
         }
 
     /**
@@ -663,15 +698,14 @@ class KistRepository(
             currentCoroutineContext().ensureActive()
             val copy = mediaManager.resolveMediaFile(relPath) ?: return@mapNotNull null
             val (lat, lon) = mediaManager.originalLocationByName(name, copy) ?: return@mapNotNull null
-            passLock.withLock { writeLock.withLock {
-                val inserted = placeStore.insertLocation(
-                    dbHelper.writableDatabase,
-                    id,
-                    MemoryLocation(lat, lon, source = LocationSource.EXIF)
-                )
-                if (inserted) updatePlaceLocked(id)
+            passLock.withLock {
+                var inserted = false
+                updatePlace(id) {
+                    inserted = placeStore.insertLocation(dbHelper.writableDatabase, id, MemoryLocation(lat, lon, source = LocationSource.EXIF))
+                    inserted
+                }
                 id.takeIf { inserted }
-            } }
+            }
         }.also { if (it.isNotEmpty()) notifyChanged() }
     }
 
@@ -685,7 +719,7 @@ class KistRepository(
         val known = placeStore.knownPlaces()
         ids.forEach { id ->
             currentCoroutineContext().ensureActive()
-            passLock.withLock { writeLock.withLock { updatePlaceLocked(id, known) } }
+            passLock.withLock { updatePlace(id, known) }
         }
         if (ids.isNotEmpty()) notifyChanged()
         ids.size
@@ -703,22 +737,21 @@ class KistRepository(
      * it is not asked again) and re-indexes the memory so search finds the street name.
      */
     suspend fun storeGeocodedLabel(memoryId: Long, label: String?): MemoryRecord? = withContext(ioDispatcher) {
-        passLock.withLock { writeLock.withLock {
-            val before = resolvePlaceLocked(getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null)
-            val place = before.place ?: return@withLock before
-            if (place.knownPlaceId != null) return@withLock before
-            placeStore.upsertPlace(
-                memoryId = memoryId,
-                knownPlaceId = null,
-                offlineLabel = place.offlineLabel,
-                geocoderLabel = label?.trim()?.ifEmpty { null },
-                geocodedAtIso = PlaceStore.nowIso()
-            )
-            val after = getRecordsByIds(listOf(memoryId)).firstOrNull() ?: return@withLock null
-            if (PlaceLabels.searchable(before) != PlaceLabels.searchable(after)) refreshPlaceIndexLocked(after)
-            notifyChanged()
-            after
-        } }
+        passLock.withLock {
+            updatePlace(memoryId) { before ->
+                val place = resolvePlaceLocked(before).place
+                if (place != null && place.knownPlaceId == null) {
+                    placeStore.upsertPlace(
+                        memoryId = memoryId,
+                        knownPlaceId = null,
+                        offlineLabel = place.offlineLabel,
+                        geocoderLabel = label?.trim()?.ifEmpty { null },
+                        geocodedAtIso = PlaceStore.nowIso()
+                    )
+                }
+                true
+            }.also { notifyChanged() }
+        }
     }
 
     suspend fun placeStats(): PlaceStats = withContext(ioDispatcher) { placeStore.stats() }
@@ -798,23 +831,25 @@ class KistRepository(
      */
     suspend fun updateSearchVectors(onProgress: (Int, Int) -> Unit = { _, _ -> }): Int = withContext(ioDispatcher) {
         // Warm the model first, so the model id below is the real one rather than the cold fallback.
-        embeddingEngine.embedQuery("warm-up")
         val modelId = embeddingEngine.indexModelId
-        if (embeddingEngine.modelId != modelId) return@withContext 0
+        if (embeddingEngine.embedQueryTagged("warm-up").modelId != modelId) return@withContext 0
+        val dimensions = embeddingEngine.indexDimensions
         val withImages = embeddingEngine.supportsImages
-        val ids = vectors.staleIds(modelId, withImages)
+        val ids = vectors.staleIds(modelId, dimensions, withImages)
         var done = 0
         var updated = 0
         for (id in ids) {
             currentCoroutineContext().ensureActive()
             passLock.withLock {
                 val record = getRecordsByIds(listOf(id)).firstOrNull() ?: return@withLock
-                val needsText = !vectors.has(id, modelId, VectorKind.TEXT)
-                val text = if (needsText) embeddingEngine.embedDocument(storedVectorInput(record)) else null
+                val needsText = !vectors.has(id, modelId, dimensions, VectorKind.TEXT)
+                val text = if (needsText) embeddingEngine.embedDocumentTagged(storedVectorInput(record)) else null
                 val imageFile = mediaManager.resolveMediaFile(record.raw.mediaRelPath)
-                    ?.takeIf { withImages && record.raw.kind in IMAGE_KINDS && !vectors.has(id, modelId, VectorKind.IMAGE) }
-                val image = imageFile?.let { embeddingEngine.embedImage(it.absolutePath) }
-                // The model was evicted mid-run and the fallback answered: stop instead of storing hash vectors.
+                    ?.takeIf { withImages && record.raw.kind in IMAGE_KINDS && !vectors.has(id, modelId, dimensions, VectorKind.IMAGE) }
+                val image = imageFile?.let { imageVectorOf(it) }
+                // The model was evicted mid-run and the fallback answered: stop instead of storing hash vectors. When
+                // the loaded model only failed on this one memory, skip it.
+                if (text != null && text.modelId != modelId && embeddingEngine.modelId == modelId) return@withLock
                 if (embeddingEngine.modelId != modelId) {
                     if (updated > 0) notifyChanged()
                     return@withContext updated
@@ -826,7 +861,7 @@ class KistRepository(
                     val db = dbHelper.writableDatabase
                     db.beginTransaction()
                     try {
-                        text?.let { vectors.write(db, id, modelId, VectorKind.TEXT, it) }
+                        text?.let { vectors.write(db, id, modelId, VectorKind.TEXT, it.values) }
                         image?.let { vectors.write(db, id, modelId, VectorKind.IMAGE, it) }
                         db.setTransactionSuccessful()
                     } finally {
@@ -1018,6 +1053,7 @@ class KistRepository(
      * time), `null` marks it "not an event". Raw text and derived dates stay as they are.
      */
     suspend fun setUserEvent(memoryId: Long, start: EventDate?): MemoryRecord? = withContext(ioDispatcher) { writeLock.withLock {
+        if (getRecordsByIds(listOf(memoryId)).isEmpty()) return@withLock null
         dbHelper.writableDatabase.replaceOrThrow("memory_user_events", null, ContentValues().apply {
             put("memory_id", memoryId)
             put("status", if (start == null) MemoryRecordReader.USER_EVENT_NONE else MemoryRecordReader.USER_EVENT_SET)
@@ -1390,25 +1426,27 @@ class KistRepository(
      */
     suspend fun enrichPendingLlmMemories(): Int = withContext(ioDispatcher) {
         if (llmEnricher?.isAvailable != true) return@withContext 0
-        val attempted = mutableSetOf<Long>()
+        val attempted = mutableSetOf<Pair<Long, String>>()
         var enriched = 0
-        // Re-query so memories captured while this pass runs are swept too; each id is tried once.
+        // Re-query so memories captured or edited while this pass runs are swept too; each is tried once as it stands
+        // (an edit re-indexes it, which moves its `updated_at_iso` on).
         while (true) {
-            val ids = queryLlmBacklogIds().filterNot { it in attempted }
-            if (ids.isEmpty()) break
-            attempted += ids
-            enriched += runLlmPass(ids)
+            val next = queryLlmBacklog().filterNot { it in attempted }
+            if (next.isEmpty()) break
+            attempted += next
+            enriched += runLlmPass(next.map { it.first })
         }
         enriched
     }
 
-    private fun queryLlmBacklogIds(): List<Long> {
-        val ids = mutableListOf<Long>()
+    /** Id and last change of every memory the AI still has to describe. */
+    private fun queryLlmBacklog(): List<Pair<Long, String>> {
+        val ids = mutableListOf<Pair<Long, String>>()
         dbHelper.readableDatabase.rawQuery(
-            "SELECT memory_id FROM derived_enrichments WHERE status IN (?, ?) ORDER BY memory_id DESC",
+            "SELECT memory_id, updated_at_iso FROM derived_enrichments WHERE status IN (?, ?) ORDER BY memory_id DESC",
             arrayOf(EnrichmentStatus.INDEXED.name, EnrichmentStatus.OCR_INDEXED.name)
         ).use { c ->
-            while (c.moveToNext()) ids += c.getLong(0)
+            while (c.moveToNext()) ids += c.getLong(0) to c.getString(1)
         }
         return ids
     }
@@ -1553,7 +1591,7 @@ class KistRepository(
         // app restart or idle eviction the real model is cold and [EmbeddingEngine.modelId] reports the
         // fallback, which made every vector look stale.
         val activeModelId = embeddingEngine.indexModelId
-        val staleCount = vectors.staleIds(activeModelId, embeddingEngine.supportsImages).size
+        val staleCount = vectors.staleIds(activeModelId, embeddingEngine.indexDimensions, embeddingEngine.supportsImages).size
         // Images whose derived model_id lacks the real OCR model: never read, or read only by the stub.
         // Files are excluded: most carry a text layer and never need OCR.
         val pendingImageOcrCount = db.rawQuery(
@@ -1653,6 +1691,9 @@ class KistRepository(
     companion object {
         /** Nearest memories looked at for a suggested link; anything further away is below the minimum score. */
         private const val LINK_SCORE_HITS = 200
+
+        /** Edits landing one after another while the model runs; past this the last edit's own pass embeds it. */
+        private const val MAX_VECTOR_RETRIES = 3
         private const val MODEL_ID_SEPARATOR = " + "
         private val IMAGE_KINDS = VectorStore.IMAGE_KINDS
         private const val OCR_MODEL_PREFIX = "paddleocr"

@@ -50,6 +50,13 @@ object MediaBitmapDecoder {
         scaled
     }.getOrNull()
 
+    /** Whether [file] is a picture this phone can open; reads only its header. */
+    fun canDecode(file: File): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        return bounds.outWidth > 0 && bounds.outHeight > 0
+    }
+
     private fun readOrientation(file: File): Int = runCatching {
         ExifInterface(file.absolutePath)
             .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)

@@ -1,5 +1,8 @@
 package io.github.tebben.kist.core.model
 
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -37,6 +40,17 @@ object EuropeanFormat {
         val euros = absCents / 100
         val rem = (absCents % 100).toString().padStart(2, '0')
         return "${sign}€ $euros,$rem"
+    }
+
+    /** A date as the interface writes it: `22 Dec 2026`. */
+    fun formatDay(date: LocalDate): String =
+        "${date.dayOfMonth} ${date.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${date.year}"
+
+    private val isoDay = Regex("""\b((?:19|20)\d\d)-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b""")
+
+    /** Rewrites ISO dates inside running text: `2026-12-03` becomes `3 Dec 2026`. */
+    fun datesInText(text: String): String = isoDay.replace(text) { m ->
+        runCatching { formatDay(LocalDate.parse(m.value)) }.getOrDefault(m.value)
     }
 
     /** Formats a duration in milliseconds as seconds with one comma decimal (e.g., `6031` -> `6,0 s`). */

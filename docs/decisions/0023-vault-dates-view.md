@@ -39,3 +39,7 @@ a receipt's purchase date was as much an "upcoming" date as a concert.
   pairs with DATE since the 2026-12-19 inspector tidy-up). `EventResolver.resolve` applies the fix, `detect` gives the unfixed reading.
 - Ask reads corrected dates: the grounded prompt and the extractive fallback list the user's date first.
 - Relative-day reading can misfire on a note that merely mentions a weekday; the correction row is the fix.
+- Amended 2026-12-22: the user's own words decide what a day without a year means (`EventTense`). "Afgelopen zaterdag"
+  and "elke dinsdag" are no event, "het concert was op 3 december" is the last 3 December, and "over 3 dagen" is a day
+  while "in 3 dagen" is a duration. A price (`12.50 euro`) is never read as a time. The Calendar shows every event,
+  whatever Find is narrowed to, and Save's *Next* line looks at the whole archive.

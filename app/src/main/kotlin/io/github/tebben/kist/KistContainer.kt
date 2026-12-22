@@ -2,7 +2,9 @@ package io.github.tebben.kist
 
 import android.app.UiModeManager
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import android.os.Build
+import android.util.Log
 import io.github.tebben.kist.core.data.EnrichmentQueue
 import io.github.tebben.kist.core.data.GeocodeWorker
 import io.github.tebben.kist.core.data.LocationSettings
@@ -51,6 +53,7 @@ import io.github.tebben.kist.ui.components.ThumbnailCache
 import io.github.tebben.kist.ui.engine.BackupController
 import io.github.tebben.kist.ui.engine.PlainExportController
 import io.github.tebben.kist.ui.theme.ThemeMode
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -66,8 +69,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import io.github.tebben.kist.reminders.ReminderScheduler
+import io.github.tebben.kist.ui.ASK_SESSION_FILE
 import io.github.tebben.kist.reminders.ReminderSettings
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -77,7 +82,18 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class KistContainer(context: Context) {
     val appContext: Context = context.applicationContext
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Failing storage (a full disk) ends the work that hit it, not the app; anything else is still a crash. */
+    private val storageFailures = CoroutineExceptionHandler { _, e ->
+        if (e is SQLiteException || e is IOException) {
+            Log.w("KistContainer", "Background work failed", e)
+        } else {
+            Thread.currentThread().let { it.uncaughtExceptionHandler?.uncaughtException(it, e) }
+        }
+    }
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + storageFailures)
+
+    /** Writes started from a screen that must finish even when that screen goes away; on the main thread, as its state is. */
+    val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + storageFailures)
 
     val dbHelper = KistDatabaseHelper(appContext)
 
@@ -216,7 +232,7 @@ class KistContainer(context: Context) {
         // Only EmbeddingGemma 2 vectors carry meaning across languages; the hash fallback would misjudge echoes.
         semanticEcho = SemanticEchoGuard(
             embed = { text ->
-                embeddingEngine.embedDocument(text).takeIf { embeddingGemma2Engine.isReady }
+                embeddingEngine.embedDocumentTagged(text).takeIf { it.modelId == embeddingGemma2Engine.modelId }?.values
             }
         )
     )
@@ -322,6 +338,8 @@ class KistContainer(context: Context) {
         onBeforeRestart = {
             thumbnailStore.clear()
             ThumbnailCache.clear()
+            // Its answers cite memories by number, and those numbers now belong to the restored archive.
+            File(appContext.filesDir, ASK_SESSION_FILE).delete()
         }
     )
 

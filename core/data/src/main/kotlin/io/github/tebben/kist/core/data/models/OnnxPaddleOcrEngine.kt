@@ -15,6 +15,7 @@ import io.github.tebben.kist.core.engine.ModelCatalog
 import io.github.tebben.kist.core.engine.OcrOrientationPolicy
 import io.github.tebben.kist.core.engine.OcrQuad
 import io.github.tebben.kist.core.engine.OcrEngine
+import io.github.tebben.kist.core.engine.OcrFailedException
 import io.github.tebben.kist.core.engine.PaddleOcrConfig
 import io.github.tebben.kist.core.engine.PaddleOcrConfigParser
 import io.github.tebben.kist.core.engine.RecognitionBatcher
@@ -156,7 +157,11 @@ class OnnxPaddleOcrEngine(
             val decoder = ctcDecoder ?: throw IllegalStateException("PaddleOCR decoder is not loaded")
 
             val startMs = System.currentTimeMillis()
-            val bitmap = PaddleOcrImagePrep.loadOrientedBitmap(imagePath) ?: return@withContext ""
+            val bitmap = try {
+                PaddleOcrImagePrep.loadOrientedBitmap(imagePath) ?: return@withContext ""
+            } catch (_: OutOfMemoryError) {
+                throw OcrFailedException("Not enough memory to open the image")
+            }
             try {
                 val env = OrtEnvironment.getEnvironment()
                 var read = readImage(env, det, rec, config, decoder, bitmap)
@@ -184,14 +189,11 @@ class OnnxPaddleOcrEngine(
                 )
                 DbNetPostProcessor.assembleLines(read.boxes)
             } catch (e: OrtException) {
-                Log.w(LOG_TAG, "PaddleOCR ONNX inference failed: ${e.message}")
-                ""
+                throw OcrFailedException("PaddleOCR failed: ${e.message}", e)
             } catch (e: IOException) {
-                Log.w(LOG_TAG, "PaddleOCR image read failed: ${e.message}")
-                ""
+                throw OcrFailedException("The image could not be read: ${e.message}", e)
             } catch (_: OutOfMemoryError) {
-                Log.w(LOG_TAG, "PaddleOCR OOM while processing image")
-                ""
+                throw OcrFailedException("Not enough memory to read the image")
             } finally {
                 bitmap.recycle()
             }

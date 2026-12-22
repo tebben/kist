@@ -1,7 +1,9 @@
 package io.github.tebben.kist.ui.index
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -157,9 +159,9 @@ private fun IndexAppContent(
     var page by rememberSaveable { mutableStateOf(IxPage.LIST) }
     var mode by rememberSaveable { mutableStateOf(BarMode.SAVE) }
     var draftText by rememberSaveable { mutableStateOf("") }
-    var draftMediaUri by remember { mutableStateOf<Uri?>(null) }
+    var draftMediaUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
-    var showSettings by remember { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     var showUnplaced by remember { mutableStateOf(false) }
     var viewerMemory by remember { mutableStateOf<MemoryRecord?>(null) }
     var spaceEditor by remember { mutableStateOf<SpaceEdit?>(null) }
@@ -231,9 +233,9 @@ private fun IndexAppContent(
         )
     }
     LaunchedEffect(vault.view) { if (vault.view == VaultView.DATES) vault.loadDates() }
+    LaunchedEffect(vault.isMapView, vault.mapFollowsSearch) { if (vault.isMapView) vault.loadMap() }
     LaunchedEffect(vault.isMapView) {
         if (vault.isMapView) {
-            vault.loadMap()
             findPhone()
         } else {
             vault.mapFocusId = null
@@ -311,9 +313,18 @@ private fun IndexAppContent(
         draftMediaUri = null
         dismissKeyboard()
         scope.launch {
-            val inserted = container.repository.captureQuickMemory(rawText = textSnapshot, mediaUri = uriSnapshot, scheduleAsyncEnrichment = true)
+            val inserted = try {
+                container.repository.captureQuickMemory(rawText = textSnapshot, mediaUri = uriSnapshot, scheduleAsyncEnrichment = true)
+            } catch (e: SQLiteException) {
+                Log.w("IndexApp", "Capture failed", e)
+                null
+            }
             if (inserted == null) {
-                Toast.makeText(context, "Unsupported file type", Toast.LENGTH_SHORT).show()
+                // Back in the bar as it was, in front of anything typed since.
+                draftText = listOf(textSnapshot, draftText).filter { it.isNotBlank() }.joinToString("\n")
+                if (draftMediaUri == null) draftMediaUri = uriSnapshot
+                val reason = if (uriSnapshot != null) "Kist could not read this attachment. Nothing was saved." else "Could not save. Is the phone's storage full?"
+                Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
                 return@launch
             }
             container.repository.streamPositionOf(inserted.raw.id)?.let { position ->
@@ -346,6 +357,8 @@ private fun IndexAppContent(
     val finding = mode == BarMode.FIND
     val narrowed = vault.spaceId != null || vault.filter != null || vault.knownPlaceId != null
     val searching = finding && vault.query.isNotBlank()
+
+    fun narrowedLabel() = narrowLabel(state.spaces.firstOrNull { it.id == vault.spaceId }?.name, vault.filter, state.knownPlaces.firstOrNull { it.id == vault.knownPlaceId }?.name)
 
     fun selectMode(next: BarMode) {
         // Coming back from Calendar or Map, a page is as you left it; only a second tap on it acts on it.
@@ -380,7 +393,10 @@ private fun IndexAppContent(
             }
             BarPage.MAP -> {
                 dismissKeyboard()
-                if (page != IxPage.MAP) refreshPhoneLocation()
+                if (page != IxPage.MAP) {
+                    refreshPhoneLocation()
+                    vault.mapFollowsSearch = true
+                }
                 page = IxPage.MAP
             }
         }
@@ -388,7 +404,8 @@ private fun IndexAppContent(
 
     fun askNow(question: String) {
         val trimmed = question.trim()
-        if (trimmed.isEmpty()) return
+        // One question at a time: while Kist answers, the next one stays in the field.
+        if (trimmed.isEmpty() || ask.isQuerying) return
         rememberSearch(trimmed)
         dismissKeyboard()
         vault.query = ""
@@ -462,13 +479,18 @@ private fun IndexAppContent(
                 IxPage.MAP -> Column(Modifier.fillMaxSize().background(c.bg)) {
                     PageHeader("", "Map", onBack = {})
                     IxRule()
+                    // Find's search narrows the pins too; say so, or memories seem to be missing.
+                    if (vault.mapFollowsSearch && (searching || narrowed)) {
+                        val label = listOf(vault.query.trim().takeIf { it.isNotEmpty() }?.let { "“$it”" }.orEmpty(), narrowedLabel()).filter { it.isNotEmpty() }.joinToString(" · ")
+                        NarrowStrip(label, onClear = { vault.mapFollowsSearch = false })
+                    }
                     val offline by container.offlineAreas.state.collectAsStateWithLifecycle()
                     val paletteColors = LocalMapColors.current
                     VaultMapPane(
                         data = vault.mapData,
                         knownPlaces = state.knownPlaces,
                         base = MapBase(useTiles = mapSettings.onlineTiles || mapSettings.hasSavedAreas, online = mapSettings.onlineTiles),
-                        fitKey = vault.searchKey,
+                        fitKey = vault.mapKey,
                         onOpenMemory = { inspector.inspected = it },
                         onShowList = { showUnplaced = true },
                         resolveMediaFile = container::mediaFileFor,
@@ -495,7 +517,7 @@ private fun IndexAppContent(
                 }
 
                 IxPage.LIST -> Column(Modifier.fillMaxSize().background(c.bg)) {
-                    val counts by produceState<IndexCounts?>(initialValue = null, key1 = state.vaultStats.memoryCount, key2 = state.spaces, key3 = finding) {
+                    val counts by produceState<IndexCounts?>(initialValue = null, key1 = state.dataVersion, key2 = finding) {
                         if (finding) value = withContext(Dispatchers.Default) {
                             val all = container.repository.listAllMemories()
                             val today = KistClock.today()
@@ -511,7 +533,7 @@ private fun IndexAppContent(
                         when {
                             finding && (searching || narrowed) -> FindResults(
                                 query = vault.query,
-                                browsing = if (narrowed) narrowLabel(state.spaces.firstOrNull { it.id == vault.spaceId }?.name, vault.filter, state.knownPlaces.firstOrNull { it.id == vault.knownPlaceId }?.name) else null,
+                                browsing = if (narrowed) narrowedLabel() else null,
                                 onClearBrowse = {
                                     vault.spaceId = null
                                     vault.filter = null
@@ -519,8 +541,9 @@ private fun IndexAppContent(
                                 },
                                 canLoadMore = !searching && vault.result.records.size >= vault.limit,
                                 onLoadMore = { vault.limit = StreamPaging.nextLimit(vault.limit) },
-                                records = vault.result.records,
-                                searching = vault.isSearching,
+                                // While typing, the last hits stay; a type or Space just picked starts empty, not with another list.
+                                records = if (vault.isResultCurrent || searching) vault.result.records else emptyList(),
+                                searching = vault.isSearching || !vault.isResultCurrent,
                                 filter = vault.filter,
                                 onSelectFilter = { vault.filter = it },
                                 onOpen = ::openMemory,
@@ -532,7 +555,7 @@ private fun IndexAppContent(
                             finding && conversation -> AnswerThread(
                                 answers = ask.answers,
                                 pending = ask.pendingAsk,
-                                onOpenSource = inspector::open,
+                                onOpenSource = { id -> inspector.open(id) { Toast.makeText(context, "That memory has been deleted", Toast.LENGTH_SHORT).show() } },
                                 onSave = ask::saveAnswer
                             )
                             finding -> FindHome(
@@ -552,11 +575,12 @@ private fun IndexAppContent(
                                 },
                                 onBrowse = { type -> vault.filter = type }
                             )
+                            !state.isLoaded -> Unit
                             else -> EntryList(
                                 records = state.streamMemories,
                                 narrowedTo = null,
                                 onClearNarrow = {},
-                                next = nextUp(state.streamMemories),
+                                next = state.nextEvent?.let(::nextUp),
                                 onOpenCalendar = {
                                     vault.showDates(KistClock.today())
                                     page = IxPage.CALENDAR
@@ -810,23 +834,39 @@ private fun Wordmark(memoryCount: Int) {
     }
 }
 
-/** The next dated thing among the loaded memories: `NEXT  Tandarts, controle   Tue 12-22 · 09:40`. */
+/** The next dated thing in the archive: `NEXT  Tandarts, controle   Tue 12-22 · 09:40`. */
 private data class NextUp(val title: String, val whenLabel: String)
 
-private fun nextUp(memories: List<MemoryRecord>): NextUp? {
+/** The memory of [memories] whose event comes first from [today] on. */
+internal fun nextEventIn(memories: List<MemoryRecord>, today: LocalDate): MemoryRecord? =
+    memories.mapNotNull { record -> entryEvent(record, today)?.takeIf { it.isUpcoming(today) }?.let { it to record } }
+        .minByOrNull { it.first.start }?.second
+
+private fun nextUp(record: MemoryRecord): NextUp? {
     val today = KistClock.today()
-    val next = memories
-        .mapNotNull { record -> entryEvent(record, today)?.takeIf { it.isUpcoming(today) }?.let { it to record } }
-        .minByOrNull { it.first.start } ?: return null
-    val (event, record) = next
-    val start = event.start
-    val day = start.date
-    val label = IxDates.day(day, today) + (start.time?.let { " · $it" } ?: "")
+    val event = entryEvent(record, today)?.takeIf { it.isUpcoming(today) } ?: return null
+    val label = IxDates.day(event.start.date, today) + (event.start.time?.let { " · $it" } ?: "")
     return NextUp(rowText(record, event, null).title, label)
 }
 
 private fun narrowLabel(space: String?, filter: VaultFilter?, place: String?): String =
     listOfNotNull(space, filter?.let(::filterWord), place?.let { "at $it" }).joinToString(" · ")
+
+/** Says what a page is narrowed to, with the way back to everything. */
+@Composable
+private fun NarrowStrip(label: String, onClear: () -> Unit) {
+    val c = LocalIndexColors.current
+    Row(
+        Modifier.fillMaxWidth().background(c.strip).clickable(onClickLabel = "Show everything", onClick = onClear).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("ONLY", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = c.accent)
+        Text(label, style = Ix.title.copy(fontSize = 15.5.sp), color = c.onStrip, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("SHOW ALL", style = Ix.label, color = c.onStrip)
+        IxIcon(IxGlyph.CLOSE, c.onStrip, 14.dp)
+    }
+}
 
 /** The one list: entries under heavy day headings, newest first, with the next dated thing pinned on top. */
 @Composable
@@ -867,16 +907,7 @@ private fun EntryList(
     }
     Column(Modifier.fillMaxSize()) {
         if (narrowedTo != null) {
-            Row(
-                Modifier.fillMaxWidth().background(c.strip).clickable(onClickLabel = "Show everything", onClick = onClearNarrow).padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("ONLY", style = Ix.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = c.accent)
-                Text(narrowedTo, style = Ix.title.copy(fontSize = 15.5.sp), color = c.onStrip, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("SHOW ALL", style = Ix.label, color = c.onStrip)
-                IxIcon(IxGlyph.CLOSE, c.onStrip, 14.dp)
-            }
+            NarrowStrip(narrowedTo, onClearNarrow)
         }
         if (records.isEmpty()) {
             if (empty) {
