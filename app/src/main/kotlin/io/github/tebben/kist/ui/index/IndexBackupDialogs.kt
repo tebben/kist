@@ -12,13 +12,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,13 +32,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import io.github.tebben.kist.core.data.FolderRestoreSource
-import io.github.tebben.kist.core.data.FolderVersion
 import io.github.tebben.kist.core.data.RestorePreview
 import io.github.tebben.kist.core.engine.backup.BackupCrypto
 import io.github.tebben.kist.core.engine.backup.BackupManifest
 import io.github.tebben.kist.core.model.EuropeanFormat
 import io.github.tebben.kist.ui.engine.BackupUiState
+import io.github.tebben.kist.ui.engine.DriveBackupController
 
 /**
  * The sheet for [state], if any: every step of a backup, a restore or a plain export comes up from the bottom as
@@ -55,8 +51,7 @@ fun BackupDialogs(
     onConfirmRestore: (RestorePreview) -> Unit,
     onDismiss: () -> Unit,
     currentAppId: String,
-    onFolderPassphrase: (BackupUiState.AskFolderPassphrase, String) -> Unit = { _, _ -> },
-    onVersion: (FolderRestoreSource, FolderVersion) -> Unit = { _, _ -> }
+    drive: DriveBackupController? = null
 ) {
     when (state) {
         BackupUiState.Idle -> Unit
@@ -64,13 +59,25 @@ fun BackupDialogs(
         is BackupUiState.AskRestorePassphrase -> IxDialog(onDismiss) {
             RestorePassphraseContent(state.error, { onRestorePassphrase(state.uri, it) }, onDismiss)
         }
-        is BackupUiState.AskFolderPassphrase -> IxDialog(onDismiss) {
-            val onConfirm = { passphrase: String -> onFolderPassphrase(state, passphrase) }
-            if (state.existing) RestorePassphraseContent(state.error, onConfirm, onDismiss, folderText(state.forRestore))
-            else ExportPassphraseContent(onConfirm, onDismiss, confirm = "Start backup")
+        is BackupUiState.DriveSignIn -> IxDialog(onDismiss) {
+            ConnectDriveContent(state.code.userCode, { drive?.openGoogle(state.code) }, onDismiss)
         }
-        is BackupUiState.PickVersion -> IxDialog(onDismiss) {
-            PickVersionContent(state.source.versions, { onVersion(state.source, it) }, onDismiss)
+        is BackupUiState.DrivePassphrase -> IxDialog(onDismiss) {
+            val onConfirm = { passphrase: String -> drive?.setUp(state.existing, passphrase) ?: Unit }
+            if (state.existing) {
+                RestorePassphraseContent(
+                    state.error, onConfirm, onDismiss,
+                    "There already is a Kist backup on this Google Drive. Enter its passphrase to go on with it."
+                )
+            } else {
+                ExportPassphraseContent(onConfirm, onDismiss, confirm = "Start backup")
+            }
+        }
+        is BackupUiState.OpenVersion -> IxDialog(onDismiss) {
+            VersionContent(state.entry, { drive?.restore(state.entry) }, { drive?.askDelete(state.entry) }, onDismiss)
+        }
+        is BackupUiState.DeleteVersion -> IxDialog(onDismiss) {
+            DeleteVersionContent(state.entry, { drive?.delete(state.entry) }, onDismiss)
         }
         // Work in progress cannot be dismissed: neither Back nor a tap outside closes it.
         is BackupUiState.Working -> IxDialog(onDismiss = {}) { BackupWorkingContent(state) }
@@ -142,32 +149,6 @@ internal fun RestorePassphraseContent(
     SheetKeys("Unlock", enabled = value.isNotEmpty(), onConfirm = { onConfirm(value) }, onDismiss = onDismiss)
 }
 
-private fun folderText(forRestore: Boolean): String =
-    if (forRestore) "Enter the passphrase of the backup in this folder. You choose a version next."
-    else "This folder already has a Kist backup. Enter its passphrase to carry on with it. Nothing in it is lost."
-
-/** The versions in a backup folder, newest first; tapping one opens it. */
-@Composable
-internal fun PickVersionContent(versions: List<FolderVersion>, onPick: (FolderVersion) -> Unit, onDismiss: () -> Unit) {
-    SheetTitle("Choose a version")
-    SheetText("Kist opens and checks it first, and asks before it replaces anything.")
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-        versions.forEachIndexed { index, version ->
-            if (index > 0) IxRule(thick = 1.dp, color = LocalIndexColors.current.hair)
-            val manifest = version.manifest
-            Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(version) }.padding(vertical = 11.dp)) {
-                Text(isoStampWords(manifest.createdAtIso), style = Ix.title, color = LocalIndexColors.current.ink)
-                IxLabel(
-                    "${countWords(manifest.memoryCount, "memory", "memories")} · ${countWords(manifest.mediaCount, "file")} · " +
-                        EuropeanFormat.formatBytes(manifest.mediaBytes),
-                    Modifier.padding(top = 3.dp)
-                )
-            }
-        }
-    }
-    IxKey("Cancel", onDismiss, Modifier.fillMaxWidth().padding(top = 16.dp))
-}
-
 /** The last question before a restore: what is in the backup, and what it replaces here. */
 @Composable
 internal fun ConfirmRestoreContent(
@@ -227,12 +208,12 @@ internal fun BackupMessageContent(title: String, message: String, isError: Boole
 // --- parts ---
 
 @Composable
-private fun SheetTitle(text: String) {
+internal fun SheetTitle(text: String) {
     Text(text, style = Ix.heavy(26f, -0.03f), color = LocalIndexColors.current.ink)
 }
 
 @Composable
-private fun SheetText(text: String) {
+internal fun SheetText(text: String) {
     Text(text, style = Ix.body, color = LocalIndexColors.current.ink2, modifier = Modifier.padding(top = 8.dp))
 }
 
@@ -284,7 +265,7 @@ private fun PassphraseField(value: String, onValueChange: (String) -> Unit, visi
 
 /** Cancel and the one action, side by side at the foot of the sheet. */
 @Composable
-private fun SheetKeys(confirm: String, enabled: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit, style: IxKeyStyle = IxKeyStyle.PRIMARY) {
+internal fun SheetKeys(confirm: String, enabled: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit, style: IxKeyStyle = IxKeyStyle.PRIMARY) {
     Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         IxKey("Cancel", onDismiss, Modifier.weight(1f))
         IxKey(confirm, onConfirm, Modifier.weight(1.4f), style = if (enabled) style else IxKeyStyle.OFF)

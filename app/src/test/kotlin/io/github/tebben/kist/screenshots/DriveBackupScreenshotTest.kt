@@ -19,8 +19,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import io.github.tebben.kist.KistApplication
-import io.github.tebben.kist.ui.index.BackupEntry
-import io.github.tebben.kist.ui.index.BackupOrigin
+import io.github.tebben.kist.core.data.BackupHistoryEntry
+import io.github.tebben.kist.core.data.BackupProgress
+import io.github.tebben.kist.core.data.FolderBackupManager
+import io.github.tebben.kist.core.data.FolderBackupStatus
+import io.github.tebben.kist.core.data.RunningBackup
+import io.github.tebben.kist.core.data.drive.DriveSignedOut
+import io.github.tebben.kist.ui.engine.LastBackupInfo
+import io.github.tebben.kist.ui.index.DeleteVersionContent
+import io.github.tebben.kist.ui.index.VersionContent
+import io.github.tebben.kist.ui.index.driveBackupUi
 import io.github.tebben.kist.ui.index.ConnectDriveContent
 import io.github.tebben.kist.ui.index.DriveBackupPage
 import io.github.tebben.kist.ui.index.DriveBackupUi
@@ -46,19 +54,23 @@ import org.robolectric.annotation.GraphicsMode
 class DriveBackupScreenshotTest(private val theme: String) {
     private val app: KistApplication = ApplicationProvider.getApplicationContext()
 
-    private val active = DriveBackupUi(
-        account = "you@gmail.com",
-        on = true,
-        last = "Today, 03:15",
-        next = "Tonight, on Wi-Fi while charging",
-        entries = listOf(
-            BackupEntry("1", "Today, 03:15", BackupOrigin.AUTOMATIC, "3 new photos · 4,1 MB"),
-            BackupEntry("2", "Yesterday, 21:40", BackupOrigin.BY_HAND, "12 new photos · 38 MB"),
-            BackupEntry("3", "Yesterday, 03:15", BackupOrigin.AUTOMATIC, "Only notes · 1,2 MB"),
-            BackupEntry("4", "Mon 14 Dec, 20:05", BackupOrigin.FILE, "Everything · 734 MB"),
-            BackupEntry("5", "Mon 14 Dec, 03:15", BackupOrigin.AUTOMATIC, "1 new photo · 2,6 MB")
+    private fun version(at: String, byHand: Boolean, newFiles: Int, bytes: Long) =
+        BackupHistoryEntry(at, at, byHand, memoryCount = 1284, fileCount = 412, newFiles = newFiles, newBytes = bytes)
+
+    private val status = FolderBackupStatus(
+        automatic = true,
+        lastRunIso = "2026-12-16T03:15:00",
+        history = listOf(
+            version("2026-12-16T03:15:00", false, 3, 4_100_000),
+            version("2026-12-15T21:40:00", true, 12, 38_000_000),
+            version("2026-12-15T03:15:00", false, 0, 1_200_000),
+            version("2026-12-14T03:15:00", false, 1, 2_600_000)
         )
     )
+    private val file = LastBackupInfo("2026-12-14T20:05:00", 1280, 734_000_000)
+
+    private fun ui(status: FolderBackupStatus = this.status, running: RunningBackup? = null) =
+        driveBackupUi(status, "you@gmail.com", running, file)
 
     private fun shot(name: String, content: @Composable () -> Unit) {
         shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
@@ -79,32 +91,42 @@ class DriveBackupScreenshotTest(private val theme: String) {
         Column(Modifier.fillMaxSize().background(LocalIndexColors.current.bg)) {
             PageHeader("", "Backup and export", {})
             IxRule()
-            SetBody(Modifier.padding(top = 14.dp)) { DriveBackupPage(state, {}, {}, {}, {}, {}) }
+            SetBody(Modifier.padding(top = 14.dp)) { DriveBackupPage(state, {}, {}, {}, {}, {}, {}) }
         }
     }
 
     @Test fun off() = page("19_drive_off", null)
 
-    @Test fun active() = page("19b_drive_active", active)
+    @Test fun active() = page("19b_drive_active", ui())
 
-    @Test fun running() = page("19c_drive_running", active.copy(running = "By hand · photo 5 of 12 · 41 %" to 0.41f))
+    @Test fun running() = page("19c_drive_running", ui(running = RunningBackup(true, BackupProgress.Copying(16_400_000, 40_000_000))))
 
     @Test fun problem() = page(
         "19d_drive_problem",
-        active.copy(
-            last = "Mon 14 Dec, 03:15",
-            next = "After you sign in",
-            problem = "Google signed Kist out, so nothing was backed up for 2 days." to "Sign in again",
-            entries = active.entries.takeLast(1)
+        ui(
+            status.copy(
+                lastRunIso = "2026-12-14T03:15:00",
+                signedOut = true,
+                problem = FolderBackupManager.problemText(DriveSignedOut()),
+                history = status.history.takeLast(1)
+            )
         )
     )
 
-    @Test fun connect() = shot("19e_drive_connect") {
+    @Test fun byHandOnly() = page("19f_drive_switched_off", ui(status.copy(automatic = false)))
+
+    @Test fun openVersion() = sheet("19g_drive_version") { VersionContent(status.history[1], {}, {}, {}) }
+
+    @Test fun deleteVersion() = sheet("19h_drive_delete") { DeleteVersionContent(status.history[1], {}, {}) }
+
+    @Test fun connect() = sheet("19e_drive_connect") { ConnectDriveContent("GQVQ-JKEC", {}, {}) }
+
+    private fun sheet(name: String, content: @Composable () -> Unit) = shot(name) {
         val c = LocalIndexColors.current
         Box(Modifier.fillMaxSize().background(c.sunk), contentAlignment = Alignment.BottomCenter) {
             Column(Modifier.fillMaxWidth().background(c.bg)) {
                 IxRule(thick = c.ruleThick + 1.dp)
-                Column(Modifier.fillMaxWidth().padding(18.dp)) { ConnectDriveContent("GQVQ-JKEC", {}, {}) }
+                Column(Modifier.fillMaxWidth().padding(18.dp)) { content() }
             }
         }
     }

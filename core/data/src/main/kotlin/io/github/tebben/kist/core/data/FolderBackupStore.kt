@@ -1,6 +1,7 @@
 package io.github.tebben.kist.core.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -54,89 +55,132 @@ class KeystoreSecretWrapper(private val alias: String = "kist-folder-backup") : 
     }
 }
 
-/** What Settings shows about the automatic backup; `null` in [FolderBackupStore.status] while it is off. */
-data class FolderBackupStatus(
-    val folderUri: String,
-    val folderName: String,
-    /** When the newest version was written. */
-    val lastVersionIso: String? = null,
-    /** When a run last finished well, also when nothing had changed. */
-    val lastCheckedIso: String? = null,
-    val memoryCount: Int = 0,
-    val fileCount: Int = 0,
-    /** Why the last run failed, as a sentence; `null` after a good one. */
-    val problem: String? = null
+/** One version in the list of backups. */
+data class BackupHistoryEntry(
+    val name: String,
+    val atIso: String,
+    val byHand: Boolean,
+    val memoryCount: Int,
+    val fileCount: Int,
+    val newFiles: Int,
+    /** What this version added: its own size and that of its new files. */
+    val newBytes: Long
 )
 
-/** Where the automatic backup goes and how the last run went. Belongs to this phone, so it never travels in a backup. */
+/** What Settings shows about the backup; `null` in [FolderBackupStore.status] while there is none. */
+data class FolderBackupStatus(
+    /** Runs by itself once a day; off, the user can still back up by hand. */
+    val automatic: Boolean,
+    /** When a run last finished well, also when nothing had changed. */
+    val lastRunIso: String? = null,
+    /** Why the last run failed, as a sentence; `null` after a good one. */
+    val problem: String? = null,
+    /** The user has to sign in again before anything can run. */
+    val signedOut: Boolean = false,
+    /** Newest first, as last seen in the folder. */
+    val history: List<BackupHistoryEntry> = emptyList()
+)
+
+/** The backup's key and how the last run went. Belongs to this phone, so it never travels in a backup. */
 class FolderBackupStore(context: Context, private val secrets: SecretWrapper = KeystoreSecretWrapper()) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val _status = MutableStateFlow(read())
     val status: StateFlow<FolderBackupStatus?> = _status.asStateFlow()
 
-    /** @property insideKistFolder the user picked Kist's own backup folder, not the folder around it. */
-    internal class Setup(val folderUri: String, val insideKistFolder: Boolean, val folderKey: ByteArray, val sealedKey: ByteArray)
+    internal class Setup(val folderKey: ByteArray, val sealedKey: ByteArray)
 
     internal fun setup(): Setup? {
-        val uri = prefs.getString(KEY_URI, null) ?: return null
         val wrapped = prefs.getString(KEY_WRAPPED, null) ?: return null
         val sealed = prefs.getString(KEY_SEALED, null) ?: return null
-        return Setup(uri, prefs.getBoolean(KEY_INSIDE, false), secrets.unwrap(decode(wrapped)), decode(sealed))
+        return Setup(secrets.unwrap(decode(wrapped)), decode(sealed))
     }
 
-    internal fun save(setup: Setup, folderName: String) {
+    internal fun save(setup: Setup) {
         val wrapped = secrets.wrap(setup.folderKey)
         prefs.edit().clear()
-            .putString(KEY_URI, setup.folderUri)
-            .putString(KEY_NAME, folderName)
-            .putBoolean(KEY_INSIDE, setup.insideKistFolder)
             .putString(KEY_WRAPPED, encode(wrapped))
             .putString(KEY_SEALED, encode(setup.sealedKey))
+            .putBoolean(KEY_AUTOMATIC, true)
             .apply()
-        _status.value = read()
+        publish()
     }
+
+    fun setAutomatic(on: Boolean) = change { putBoolean(KEY_AUTOMATIC, on) }
 
     /** Fingerprint and file name of the newest version, to tell when nothing changed since. */
     internal val lastFingerprint: String? get() = prefs.getString(KEY_FINGERPRINT, null)
     internal val lastVersionName: String? get() = prefs.getString(KEY_VERSION, null)
 
-    internal fun versionWritten(name: String, fingerprint: String, atIso: String, memories: Int, files: Int) {
-        prefs.edit()
-            .putString(KEY_VERSION, name)
-            .putString(KEY_FINGERPRINT, fingerprint)
-            .putString(KEY_VERSION_AT, atIso)
-            .putInt(KEY_MEMORIES, memories)
-            .putInt(KEY_FILES, files)
-            .apply()
+    internal fun versionWritten(name: String, fingerprint: String) = change {
+        putString(KEY_VERSION, name)
+        putString(KEY_FINGERPRINT, fingerprint)
+        remove(KEY_NEW_FILES)
+        remove(KEY_NEW_BYTES)
     }
 
-    internal fun finished(atIso: String) {
-        prefs.edit().putString(KEY_CHECKED_AT, atIso).remove(KEY_PROBLEM).apply()
-        _status.value = read()
+    /** Files stored since the newest version, counted across runs that were stopped. */
+    internal val newFiles: Pair<Int, Long> get() = prefs.getInt(KEY_NEW_FILES, 0) to prefs.getLong(KEY_NEW_BYTES, 0)
+
+    internal fun fileStored(bytes: Long) {
+        val (count, sum) = newFiles
+        prefs.edit().putInt(KEY_NEW_FILES, count + 1).putLong(KEY_NEW_BYTES, sum + bytes).apply()
     }
 
-    internal fun failed(problem: String) {
-        // Turned off while the run was going: nothing to report on.
-        if (!prefs.contains(KEY_URI)) return
-        prefs.edit().putString(KEY_PROBLEM, problem).apply()
-        _status.value = read()
+    internal fun setHistory(entries: List<BackupHistoryEntry>) = change {
+        putString(KEY_HISTORY, entries.joinToString("\n") {
+            listOf(it.name, it.atIso, it.byHand, it.memoryCount, it.fileCount, it.newFiles, it.newBytes).joinToString("\t")
+        })
+    }
+
+    internal fun finished(atIso: String) = change {
+        putString(KEY_RUN_AT, atIso)
+        remove(KEY_PROBLEM)
+        remove(KEY_SIGNED_OUT)
+    }
+
+    internal fun failed(problem: String, signedOut: Boolean) = change {
+        putString(KEY_PROBLEM, problem)
+        putBoolean(KEY_SIGNED_OUT, signedOut)
+    }
+
+    /** The user signed in again, so the old problem no longer holds. */
+    fun solved() = change {
+        remove(KEY_PROBLEM)
+        remove(KEY_SIGNED_OUT)
     }
 
     internal fun clear() {
         prefs.edit().clear().apply()
-        _status.value = null
+        publish()
+    }
+
+    /** Nothing is kept once the backup was disconnected, even by a run that was still going. */
+    private fun change(edit: SharedPreferences.Editor.() -> Unit) {
+        if (!prefs.contains(KEY_WRAPPED)) return
+        prefs.edit().apply(edit).apply()
+        publish()
+    }
+
+    private fun publish() {
+        _status.value = read()
     }
 
     private fun read(): FolderBackupStatus? {
-        val uri = prefs.getString(KEY_URI, null) ?: return null
+        if (!prefs.contains(KEY_WRAPPED)) return null
         return FolderBackupStatus(
-            folderUri = uri,
-            folderName = prefs.getString(KEY_NAME, null).orEmpty(),
-            lastVersionIso = prefs.getString(KEY_VERSION_AT, null),
-            lastCheckedIso = prefs.getString(KEY_CHECKED_AT, null),
-            memoryCount = prefs.getInt(KEY_MEMORIES, 0),
-            fileCount = prefs.getInt(KEY_FILES, 0),
-            problem = prefs.getString(KEY_PROBLEM, null)
+            automatic = prefs.getBoolean(KEY_AUTOMATIC, false),
+            lastRunIso = prefs.getString(KEY_RUN_AT, null),
+            problem = prefs.getString(KEY_PROBLEM, null),
+            signedOut = prefs.getBoolean(KEY_SIGNED_OUT, false),
+            history = prefs.getString(KEY_HISTORY, null).orEmpty().lineSequence().mapNotNull(::readEntry).toList()
+        )
+    }
+
+    private fun readEntry(line: String): BackupHistoryEntry? {
+        val f = line.split('\t')
+        if (f.size != 7) return null
+        return BackupHistoryEntry(
+            f[0], f[1], f[2].toBoolean(), f[3].toIntOrNull() ?: 0, f[4].toIntOrNull() ?: 0, f[5].toIntOrNull() ?: 0, f[6].toLongOrNull() ?: 0
         )
     }
 
@@ -145,17 +189,16 @@ class FolderBackupStore(context: Context, private val secrets: SecretWrapper = K
 
     private companion object {
         const val PREFS_NAME = "kist_folder_backup"
-        const val KEY_URI = "folder_uri"
-        const val KEY_NAME = "folder_name"
-        const val KEY_INSIDE = "inside_kist_folder"
         const val KEY_WRAPPED = "wrapped_key"
         const val KEY_SEALED = "sealed_key"
+        const val KEY_AUTOMATIC = "automatic"
         const val KEY_VERSION = "last_version"
-        const val KEY_VERSION_AT = "last_version_at"
         const val KEY_FINGERPRINT = "last_fingerprint"
-        const val KEY_CHECKED_AT = "last_checked_at"
-        const val KEY_MEMORIES = "last_memories"
-        const val KEY_FILES = "last_files"
+        const val KEY_NEW_FILES = "new_files"
+        const val KEY_NEW_BYTES = "new_bytes"
+        const val KEY_HISTORY = "history"
+        const val KEY_RUN_AT = "last_run_at"
         const val KEY_PROBLEM = "problem"
+        const val KEY_SIGNED_OUT = "signed_out"
     }
 }

@@ -20,6 +20,7 @@ import io.github.tebben.kist.core.data.MarkdownVaultExporter
 import io.github.tebben.kist.core.data.FolderBackupManager
 import io.github.tebben.kist.core.data.FolderBackupStore
 import io.github.tebben.kist.core.data.FolderBackupWorker
+import io.github.tebben.kist.core.data.KeystoreSecretWrapper
 import io.github.tebben.kist.core.data.VaultBackupManager
 import io.github.tebben.kist.core.data.models.HuggingFaceModelDownloader
 import io.github.tebben.kist.core.data.models.LiteRtEmbeddingGemma2Engine
@@ -54,7 +55,10 @@ import io.github.tebben.kist.location.DeviceLocator
 import io.github.tebben.kist.lock.DeviceAuth
 import io.github.tebben.kist.ui.components.ThumbnailCache
 import io.github.tebben.kist.ui.engine.BackupController
-import io.github.tebben.kist.ui.engine.FolderBackupController
+import io.github.tebben.kist.core.data.drive.DriveAuth
+import io.github.tebben.kist.core.data.drive.DriveBackupFolder
+import io.github.tebben.kist.core.data.drive.DriveClient
+import io.github.tebben.kist.ui.engine.DriveBackupController
 import io.github.tebben.kist.ui.engine.PlainExportController
 import io.github.tebben.kist.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -349,12 +353,21 @@ class KistContainer(context: Context) {
 
     val folderBackupStore = FolderBackupStore(appContext)
 
-    /** The automatic backup to a folder (ADR 0031); [FolderBackupWorker] runs it once a day. */
-    val folderBackupManager = FolderBackupManager(appContext, backupManager, folderBackupStore)
-    val folderBackupController = FolderBackupController(
+    private val driveAuth = DriveAuth(
+        context = appContext,
+        clientId = BuildConfig.GOOGLE_CLIENT_ID,
+        clientSecret = BuildConfig.GOOGLE_CLIENT_SECRET,
+        secrets = KeystoreSecretWrapper("kist-google-drive")
+    )
+    private val driveClient = DriveClient(driveAuth)
+
+    /** The backup to Google Drive (ADR 0031); [FolderBackupWorker] runs it. */
+    val folderBackupManager = FolderBackupManager(appContext, backupManager, folderBackupStore) { DriveBackupFolder(driveClient) }
+    val driveBackupController = DriveBackupController(
         context = appContext,
         manager = folderBackupManager,
         store = folderBackupStore,
+        auth = driveAuth,
         scope = appScope,
         onRestoreReady = backupController::offerRestore
     )

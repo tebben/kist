@@ -27,7 +27,7 @@ open class KistApplication : Application(), KistRepositoryProvider, PlaceService
         // Names new, migrated and imported locations offline; a no-op once everything is resolved.
         PlaceResolveWorker.enqueue(this)
         // Android drops the schedule in some cases (cleared work, a restored phone); keeps the one that is there.
-        if (container.folderBackupStore.status.value != null) FolderBackupWorker.schedule(this)
+        if (container.folderBackupStore.status.value?.automatic == true) FolderBackupWorker.schedule(this)
     }
 
     override fun onTrimMemory(level: Int) {

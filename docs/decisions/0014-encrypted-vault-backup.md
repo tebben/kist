@@ -30,7 +30,7 @@ Rejected alternatives:
 ## Consequences
 
 - The passphrase cannot be recovered. A lost passphrase means a lost backup; the UI says so at every export.
-- Backups are one-way snapshots: no sync. Scheduled, incremental backups came later as a separate folder format (ADR 0031). A restore replaces the whole vault, it does not merge.
+- Backups are one-way snapshots: no sync. Scheduled, incremental backups came later as a separate format on Google Drive (ADR 0031). A restore replaces the whole vault, it does not merge.
 - Models must be downloaded or imported again after restoring on a new phone; if the embedding model differs, Local Engine shows the stale index and **Re-index vault** fixes it.
 - A backup made by a newer Kist (database or archive version) is refused with an "update Kist first" message.
 - The v1 rule "no cloud backup/sync UI" still holds: this is a local file export, and the user picks where the file goes.

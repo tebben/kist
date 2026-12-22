@@ -124,10 +124,10 @@ Keep the K·01 / OP-1 identity, but remove places where chrome fights usability:
 
 ## 5. Reliability, Privacy, Performance & Portability
 
-### 16. Scheduled Automatic Local Backups (built, ADR 0031)
-Daily encrypted backup to a picked folder, incremental, with versions. Possible follow-ups:
-- An optional incremental Markdown mirror next to it.
-- Changing the passphrase without starting a new folder (only `key.kistkey` has to be sealed again).
+### 16. Scheduled Automatic Backups (built, ADR 0031)
+Daily and by-hand encrypted backup to the user's Google Drive, incremental, with versions. Possible follow-ups:
+- Proton Drive, once its SDK is ready for other apps; or WebDAV. Either is one more `BackupFolder`.
+- Changing the passphrase (only `key.kistkey` has to be sealed again).
 
 ### 17. Fix Refresh-Loop Scaling & `NEXT` Ticker Blind Spot (`S–M`)
 Two concrete scaling bugs visible today:

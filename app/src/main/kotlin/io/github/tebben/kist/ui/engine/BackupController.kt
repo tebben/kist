@@ -5,8 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import io.github.tebben.kist.core.data.BackupHistoryEntry
 import io.github.tebben.kist.core.data.BackupProgress
-import io.github.tebben.kist.core.data.FolderRestoreSource
+import io.github.tebben.kist.core.data.drive.DriveSignInCode
 import io.github.tebben.kist.core.data.RestorePreview
 import io.github.tebben.kist.core.data.VaultBackupManager
 import io.github.tebben.kist.core.engine.backup.BackupException
@@ -32,19 +33,16 @@ sealed interface BackupUiState {
     /** A backup file was picked; ask for its passphrase. */
     data class AskRestorePassphrase(val uri: Uri, val error: String? = null) : BackupUiState
 
-    /**
-     * A folder was picked. [existing]: it holds a backup, so ask for its passphrase instead of a new one.
-     * [forRestore]: to go back to a version in it, not to back up there.
-     */
-    data class AskFolderPassphrase(
-        val uri: Uri,
-        val existing: Boolean,
-        val error: String? = null,
-        val forRestore: Boolean = false
-    ) : BackupUiState
+    /** Google waits for this code on its own page. */
+    data class DriveSignIn(val code: DriveSignInCode) : BackupUiState
 
-    /** An unlocked backup folder; choose which version to restore. */
-    data class PickVersion(val source: FolderRestoreSource) : BackupUiState
+    /** Signed in. [existing]: there already is a backup, so ask for its passphrase instead of a new one. */
+    data class DrivePassphrase(val existing: Boolean, val error: String? = null) : BackupUiState
+
+    /** One backup from the list: restore it or delete it. */
+    data class OpenVersion(val entry: BackupHistoryEntry) : BackupUiState
+
+    data class DeleteVersion(val entry: BackupHistoryEntry) : BackupUiState
 
     /** [fraction] is `null` while the step has no measurable size (key stretching, snapshot, checks). */
     data class Working(val title: String, val step: String, val fraction: Float?) : BackupUiState
@@ -186,7 +184,7 @@ class BackupController(
         }
     }
 
-    /** A version from a backup folder is staged; from here on it is the same as a restore from a file. */
+    /** A version from Google Drive is staged; from here on it is the same as a restore from a file. */
     fun offerRestore(preview: RestorePreview) {
         _state.value = BackupUiState.ConfirmRestore(preview)
     }

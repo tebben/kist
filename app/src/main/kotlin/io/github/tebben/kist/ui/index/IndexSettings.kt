@@ -26,7 +26,6 @@ import io.github.tebben.kist.BuildConfig
 import io.github.tebben.kist.KistContainer
 import io.github.tebben.kist.lock.LockTimeout
 import io.github.tebben.kist.ui.KistAppState
-import io.github.tebben.kist.ui.engine.isOverdue
 import io.github.tebben.kist.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 
@@ -43,7 +42,7 @@ private enum class SetGroup(val title: String) {
  * Settings in the Index look: six groups in plain words, each with what it is set to now. A group opens as its own
  * page.
  *
- * [onRestoreBackup], [onBackupFolder], [onRestoreFolder] and [onPlainExport] open the system pickers, which the caller owns together with the backup
+ * [onRestoreBackup] and [onPlainExport] open the system pickers, which the caller owns together with the backup
  * dialogs so those stay up when Settings is closed mid-backup.
  */
 @Composable
@@ -51,8 +50,6 @@ internal fun IndexSettingsScreen(
     container: KistContainer,
     state: KistAppState,
     onRestoreBackup: () -> Unit,
-    onBackupFolder: () -> Unit,
-    onRestoreFolder: () -> Unit,
     onPlainExport: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -67,7 +64,7 @@ internal fun IndexSettingsScreen(
         val themeMode by container.themeMode.collectAsState()
         val lockState by container.appLock.state.collectAsState()
         val lastBackup by container.backupController.lastBackup.collectAsState()
-        val folderBackup by container.folderBackupController.status.collectAsState()
+        val driveBackup by container.driveBackupController.status.collectAsState()
         val places = rememberPlacesBinding(container, onPlacesChanged = { state.scope.launch { state.refresh() } })
         val reminders = rememberRemindersBinding(container)
 
@@ -97,8 +94,8 @@ internal fun IndexSettingsScreen(
                                 ),
                                 Triple(
                                     SetGroup.BACKUP,
-                                    backupStatusWords(folderBackup, lastBackup?.atIso),
-                                    folderBackup?.let { it.problem != null || it.isOverdue() } ?: false
+                                    backupStatusWords(driveBackup, lastBackup?.atIso),
+                                    driveBackup?.let { it.problem != null || it.isOverdue() } ?: false
                                 )
                             )
                             rows.forEachIndexed { index, (item, status, alert) ->
@@ -118,7 +115,7 @@ internal fun IndexSettingsScreen(
                         SetGroup.PLACES -> PlacesSettings(places)
                         SetGroup.REMINDERS -> RemindersSettings(reminders)
                         SetGroup.PRIVACY -> PrivacySettings(container)
-                        SetGroup.BACKUP -> BackupSettings(container, onRestoreBackup, onBackupFolder, onRestoreFolder, onPlainExport)
+                        SetGroup.BACKUP -> BackupSettings(container, onRestoreBackup, onPlainExport)
                     }
                 }
             }

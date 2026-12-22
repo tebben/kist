@@ -8,7 +8,6 @@ import androidx.work.WorkManager
 import io.github.tebben.kist.KistApplication
 import io.github.tebben.kist.core.data.BackupFolder
 import io.github.tebben.kist.core.data.BackupFolderTaken
-import io.github.tebben.kist.core.data.BackupFolderUnreachable
 import io.github.tebben.kist.core.data.FileBackupFolder
 import io.github.tebben.kist.core.data.FolderBackupManager
 import io.github.tebben.kist.core.data.FolderBackupStore
@@ -16,6 +15,11 @@ import io.github.tebben.kist.core.data.KistDatabaseHelper
 import io.github.tebben.kist.core.data.PlaceResolveWorker
 import io.github.tebben.kist.core.data.SecretWrapper
 import io.github.tebben.kist.core.data.VaultBackupManager
+import io.github.tebben.kist.core.data.drive.DriveAuth
+import io.github.tebben.kist.core.data.drive.DriveBackupFolder
+import io.github.tebben.kist.core.data.drive.DriveClient
+import io.github.tebben.kist.core.data.drive.DriveEndpoints
+import io.github.tebben.kist.core.data.drive.DriveSignedOut
 import io.github.tebben.kist.core.engine.backup.BackupException
 import io.github.tebben.kist.core.model.KistClock
 import io.github.tebben.kist.screenshots.ScreenshotKistApplication
@@ -82,8 +86,8 @@ class FolderBackupManagerTest {
     @After
     fun tearDown() = KistClock.use(pinned)
 
-    private fun manager(open: (String) -> BackupFolder = { FileBackupFolder(File(it)) }) =
-        FolderBackupManager(context, vault, store, iterations = 1_000, openTree = open)
+    private fun manager(open: () -> BackupFolder = { FileBackupFolder(tree) }) =
+        FolderBackupManager(context, vault, store, iterations = 1_000, openRoot = open)
 
     private fun addMemory(text: String, media: String? = null, bytes: ByteArray = text.toByteArray()) {
         media?.let { File(mediaDir, it).writeBytes(bytes) }
@@ -111,13 +115,13 @@ class FolderBackupManagerTest {
         .rawQuery("SELECT raw_text FROM raw_memories ORDER BY id", null)
         .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
 
-    private fun turnOn() = runBlocking { manager.setUp(tree.path, "Documents/Kist", pass) }
-    private fun run() = runBlocking { manager.run() }
+    private fun turnOn() = runBlocking { manager.setUp(pass) }
+    private fun run(byHand: Boolean = false) = runBlocking { manager.run(byHand) }
     private fun nextDay() = KistClock.use(Clock.offset(KistClock.clock, Duration.ofDays(1)))
 
     private fun restore(index: Int = 0) = runBlocking {
-        val source = manager.openForRestore(tree.path, pass)
-        vault.commitRestore(manager.prepareRestore(source, source.versions[index]))
+        manager.refresh()
+        vault.commitRestore(manager.prepareRestore(store.status.value!!.history[index].name))
     }
 
     @Test
@@ -137,7 +141,7 @@ class FolderBackupManagerTest {
         assertEquals(2, storedFiles.size)
         assertEquals(1_000_000, first.lastModified())
         assertEquals(2, versions.size)
-        assertEquals("2026-12-17T10:30", store.status.value?.lastVersionIso)
+        assertEquals("2026-12-17T10:30", store.status.value?.history?.first()?.atIso)
     }
 
     @Test
@@ -148,8 +152,8 @@ class FolderBackupManagerTest {
         nextDay()
         assertFalse(run().versionWritten)
         assertEquals(1, versions.size)
-        assertEquals("2026-12-16T10:30", store.status.value?.lastVersionIso)
-        assertEquals("2026-12-17T10:30", store.status.value?.lastCheckedIso)
+        assertEquals("2026-12-16T10:30", store.status.value?.history?.first()?.atIso)
+        assertEquals("2026-12-17T10:30", store.status.value?.lastRunIso)
         // Someone emptied the folder: back up again although nothing changed here.
         versions.single().delete()
         assertTrue(run().versionWritten)
@@ -247,10 +251,10 @@ class FolderBackupManagerTest {
                 }
             }
         }
-        assertThrows(IOException::class.java) { runBlocking { manager { Failing(FileBackupFolder(File(it))) }.run() } }
+        assertThrows(IOException::class.java) { runBlocking { manager { Failing(FileBackupFolder(tree)) }.run(false) } }
         assertEquals(1, storedFiles.size)
         assertEquals(0, versions.size)
-        assertEquals("There is no space left for the backup.", store.status.value?.problem)
+        assertEquals("There is no space left on this phone.", store.status.value?.problem)
 
         assertEquals(1, run().newFiles)
         assertEquals(2, storedFiles.size)
@@ -280,8 +284,7 @@ class FolderBackupManagerTest {
         run()
         storedFiles.first().let { file -> file.writeBytes(file.readBytes().also { it[70] = (it[70] + 1).toByte() }) }
         val preview = runBlocking {
-            val source = manager.openForRestore(tree.path, pass)
-            manager.prepareRestore(source, source.versions.single())
+            manager.prepareRestore(store.status.value!!.history.single().name)
         }
         assertEquals(1, preview.missingMediaCount)
         assertEquals(2, preview.manifest.memoryCount)
@@ -290,22 +293,89 @@ class FolderBackupManagerTest {
     @Test
     fun `a folder with a backup is carried on with its own passphrase`() {
         addMemory("one", "one.jpg")
-        assertFalse(runBlocking { manager.hasBackup(tree.path) })
+        assertFalse(runBlocking { manager.hasBackup() })
         turnOn()
         run()
-        runBlocking { manager.turnOff() }
+        runBlocking { manager.disconnect() }
         assertNull(store.status.value)
-        assertTrue(runBlocking { manager.hasBackup(tree.path) })
+        assertTrue(runBlocking { manager.hasBackup() })
         assertThrows(BackupException.WrongPassphrase::class.java) {
-            runBlocking { manager.setUp(tree.path, "x", "another passphrase".toCharArray()) }
+            runBlocking { manager.setUp("another passphrase".toCharArray()) }
         }
         assertNull(store.status.value)
         turnOn()
         assertEquals(0, run().newFiles)
-        // Picking Kist's own folder instead of the one around it works too.
-        runBlocking { manager.setUp(backupDir.path, "x", pass) }
-        assertEquals(0, run().newFiles)
-        assertEquals(1, tree.listFiles()!!.size)
+    }
+
+    @Test
+    fun `a backup made by hand is kept until it is deleted`() {
+        addMemory("gone", "gone.jpg", ByteArray(1000))
+        turnOn()
+        run()
+        // Nothing changed, but this one is meant to stay.
+        assertTrue(run(byHand = true).versionWritten)
+        assertFalse(run(byHand = true).versionWritten)
+        deleteMemory("gone", "gone.jpg")
+        repeat(40) { nextDay(); addMemory("day $it"); run() }
+
+        val hand = store.status.value!!.history.single { it.byHand }
+        assertEquals("2026-12-16T10:30", hand.atIso)
+        assertEquals(1, storedFiles.size)
+        val oldest = store.status.value!!.history.last()
+        assertEquals(hand, oldest)
+
+        runBlocking { manager.delete(hand.name) }
+        assertEquals(0, storedFiles.size)
+        assertTrue(store.status.value!!.history.none { it.byHand })
+        restore()
+        assertEquals(40, texts().size)
+    }
+
+    @Test
+    fun `the list says what each version added`() {
+        addMemory("one", "one.jpg", ByteArray(1000))
+        addMemory("two", "two.jpg", ByteArray(500))
+        turnOn()
+        run()
+        nextDay()
+        addMemory("only text")
+        run()
+        val (second, first) = store.status.value!!.history
+        assertEquals(2, first.newFiles)
+        assertEquals(1500 + versions.first().length(), first.newBytes)
+        assertEquals(0, second.newFiles)
+        // Another phone reads the same list from the backup itself.
+        val seen = store.status.value!!.history
+        turnOn()
+        assertEquals(seen, store.status.value!!.history)
+    }
+
+    @Test
+    fun `the whole way over Google Drive and back on a new phone`() = FakeDrive().use { drive ->
+        val endpoints = DriveEndpoints(drive.url, drive.url, "${drive.url}/upload")
+        val auth = DriveAuth(context, "id", "secret", FlipWrapper, endpoints)
+        auth.checkSignIn(auth.startSignIn())
+        manager = manager { DriveBackupFolder(DriveClient(auth, endpoints) {}) }
+        val photo = ByteArray(9_000_000) { (it % 241).toByte() }
+        addMemory("photo", "one.jpg", photo)
+        assertFalse(runBlocking { manager.hasBackup() })
+        turnOn()
+        run(byHand = true)
+        assertTrue("nothing readable on Drive", drive.files.values.none { "one.jpg" in it.name || it.bytes.decodeToString().contains("photo") })
+
+        // The new phone: no key, an empty vault, the same account.
+        runBlocking { manager.disconnect() }
+        deleteMemory("photo", "one.jpg")
+        assertTrue(runBlocking { manager.hasBackup() })
+        turnOn()
+        restore()
+        assertEquals(listOf("photo"), texts())
+        assertArrayEquals(photo, File(mediaDir, "one.jpg").readBytes())
+
+        drive.revoked = true
+        drive.validToken = "another"
+        assertThrows(DriveSignedOut::class.java) { run() }
+        assertTrue(store.status.value!!.signedOut)
     }
 
     @Test
@@ -316,7 +386,7 @@ class FolderBackupManagerTest {
     }
 
     @Test
-    fun `a lost folder and a swapped key are reported`() {
+    fun `a lost key file is put back and a swapped one is reported`() {
         addMemory("one")
         turnOn()
         run()
@@ -327,9 +397,6 @@ class FolderBackupManagerTest {
         assertArrayEquals(ours, key.readBytes())
         key.writeBytes(ByteArray(ours.size))
         assertThrows(BackupFolderTaken::class.java) { run() }
-        tree.deleteRecursively()
-        assertThrows(BackupFolderUnreachable::class.java) { run() }
-        assertTrue(store.status.value!!.problem!!.startsWith("Kist cannot reach the folder"))
     }
 
     @Test

@@ -96,6 +96,17 @@ class FolderBackupTest {
     }
 
     @Test
+    fun `versions made by hand stay and do not push automatic ones out`() {
+        val at = LocalDateTime.of(2026, 1, 1, 12, 0)
+        val name = FolderBackup.versionName(at, 5, byHand = true)
+        val hand = FolderBackup.parseVersion(name)!!
+        assertEquals("kist-2026-01-01-120000-5-hand.kistversion", name)
+        assertTrue(hand.byHand)
+        val daily = (1..22).map { version(it) }
+        assertEquals(FolderBackupRetention.keep(daily) + hand, FolderBackupRetention.keep(daily + hand))
+    }
+
+    @Test
     fun `old versions stay when there are no newer ones`() {
         val old = listOf(version(1, month = 3), version(2, month = 6))
         assertEquals(old.toSet(), FolderBackupRetention.keep(old))

@@ -30,13 +30,7 @@ internal fun SettingsHost(
     val backupRestoreLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> container.backupController.onRestoreFilePicked(uri) }
-    val folderState by container.folderBackupController.state.collectAsState()
-    val backupFolderLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri -> container.folderBackupController.onFolderPicked(uri) }
-    val restoreFolderLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri -> container.folderBackupController.onRestoreFolderPicked(uri) }
+    val driveState by container.driveBackupController.state.collectAsState()
     val plainExportState by container.plainExportController.state.collectAsState()
     val plainExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -47,8 +41,6 @@ internal fun SettingsHost(
             container = container,
             state = state,
             onRestoreBackup = { backupRestoreLauncher.launch(arrayOf("*/*")) },
-            onBackupFolder = { backupFolderLauncher.launch(null) },
-            onRestoreFolder = { restoreFolderLauncher.launch(null) },
             onPlainExport = { plainExportLauncher.launch(null) },
             onDismiss = onDismiss
         )
@@ -67,17 +59,13 @@ internal fun SettingsHost(
         currentAppId = context.packageName
     )
     BackupDialogs(
-        state = folderState,
+        state = driveState,
         onExportPassphrase = {},
         onRestorePassphrase = { _, _ -> },
         onConfirmRestore = {},
-        onDismiss = container.folderBackupController::dismiss,
+        onDismiss = container.driveBackupController::dismiss,
         currentAppId = context.packageName,
-        onFolderPassphrase = { asked, passphrase ->
-            if (asked.forRestore) container.folderBackupController.unlockRestore(asked.uri, passphrase)
-            else container.folderBackupController.setUp(asked.uri, asked.existing, passphrase)
-        },
-        onVersion = container.folderBackupController::restore
+        drive = container.driveBackupController
     )
     BackupDialogs(
         state = plainExportState,

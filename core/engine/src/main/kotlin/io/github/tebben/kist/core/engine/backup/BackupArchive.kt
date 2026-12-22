@@ -25,7 +25,10 @@ data class BackupManifest(
     val databaseVersion: Int,
     val memoryCount: Int,
     val mediaCount: Int,
-    val mediaBytes: Long
+    val mediaBytes: Long,
+    /** Files that no version had before this one, for the list of backups; only in a folder backup. */
+    val newFiles: Int = 0,
+    val newBytes: Long = 0
 ) {
     fun toProperties(): Properties = Properties().apply {
         setProperty("archive_version", archiveVersion.toString())
@@ -36,6 +39,8 @@ data class BackupManifest(
         setProperty("memory_count", memoryCount.toString())
         setProperty("media_count", mediaCount.toString())
         setProperty("media_bytes", mediaBytes.toString())
+        setProperty("new_files", newFiles.toString())
+        setProperty("new_bytes", newBytes.toString())
     }
 
     companion object {
@@ -54,7 +59,9 @@ data class BackupManifest(
                 databaseVersion = int("database_version"),
                 memoryCount = int("memory_count"),
                 mediaCount = int("media_count"),
-                mediaBytes = req("media_bytes").toLongOrNull() ?: throw BackupException.Corrupt("manifest media_bytes is not a number")
+                mediaBytes = req("media_bytes").toLongOrNull() ?: throw BackupException.Corrupt("manifest media_bytes is not a number"),
+                newFiles = p.getProperty("new_files")?.toIntOrNull() ?: 0,
+                newBytes = p.getProperty("new_bytes")?.toLongOrNull() ?: 0
             )
         }
     }

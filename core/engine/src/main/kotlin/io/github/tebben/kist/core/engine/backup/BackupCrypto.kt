@@ -13,8 +13,7 @@ sealed class BackupException(message: String, cause: Throwable? = null) : Except
         BackupException("This backup was made by a newer Kist (format $version). Update Kist first.")
     class WrongPassphrase : BackupException("Wrong passphrase. Nothing was changed.")
     class PartOfFolderBackup :
-        BackupException("This file is one part of an automatic backup. Restore from its folder instead.")
-    class NoFolderBackup : BackupException("There is no Kist backup in that folder.")
+        BackupException("This file is one part of a backup on Google Drive. Connect Google Drive in Kist to restore it.")
     class Corrupt(detail: String, cause: Throwable? = null) :
         BackupException("The backup is damaged or incomplete ($detail). Nothing was changed.", cause)
 }
