@@ -70,7 +70,7 @@ internal fun LinkedSection(links: MemoryLinks, onAdd: () -> Unit) {
         links.linked.forEachIndexed { index, record ->
             if (index > 0) IxRule(Modifier.padding(horizontal = 16.dp), thick = 1.dp, color = c.hair)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                EntryRow(record, links.mediaFile(record), { links.onOpen(record) }, Modifier.weight(1f), ranked = true, showType = true, divider = false)
+                EntryRow(record, links.mediaFile(record), { links.onOpen(record) }, Modifier.weight(1f), ranked = true, showType = true, divider = false, columnGap = SIDE_GAP)
                 if (editing) {
                     IxKey(
                         null,
@@ -89,9 +89,8 @@ internal fun LinkedSection(links: MemoryLinks, onAdd: () -> Unit) {
         }
     }
     if (links.suggested.isNotEmpty()) SuggestedLinks(links)
-    Column(Modifier.padding(horizontal = 16.dp).padding(top = if (links.linked.isEmpty() && links.suggested.isEmpty()) 14.dp else 0.dp)) {
-        NavRow("Link a memory", null, onAdd)
-    }
+    // Under its own section the row needs no label; alone it is one of the labelled rows above it.
+    SideLine(if (links.linked.isEmpty() && links.suggested.isEmpty()) "Links" else "", "Link a memory", onClick = onAdd)
 }
 
 /** What may belong with this memory and why. Lighter than the linked rows: these are questions, not facts. */

@@ -17,7 +17,9 @@ A separate colour scheme was tried first and rejected: it changed the colours, n
 
 **Orange stays rare.** The Next strip is neutral and turns orange when the event is today or tomorrow. A strip that is always orange was rejected because it shouts about things weeks away; so were orange event tiles.
 
-**A memory opens with its heading.** The heading comes above the photo or file, so every memory starts the same way. A short note, a receipt's shop or Kist's description stands in it. Kist's summary and the text it read follow the photo or file they are about; when and where it was saved comes after. The Type and Space cells are gone, because the heading says both, and tapping them there opens the edit page.
+**A memory opens with its heading.** The heading comes above the photo or file, so every memory starts the same way. A short note, a receipt's shop or Kist's description stands in it. Kist's summary and the text it read follow the photo or file they are about; where it was saved comes after. The Type and Space cells are gone, because the heading says both, and tapping them there opens the edit page.
+
+**Under the heading, the same two columns** (added 2026-12-22). The note, the summary and the facts each had their own left edge and their own kind of rule, so the page fell apart below the photo. Now the band's column goes on down the page with the date and small labels, and all text starts under the title. The date stands beside the note as it does in the list, which keeps that column from being empty. The photo stays edge to edge, because the heading does too.
 
 **Files.** A file is a strip hung from the heading. A PDF also shows the top of its first page, drawn on the device by the platform `PdfRenderer`, already used for reading PDFs, so there is no new dependency. A PDF that cannot be opened shows the strip alone. The page is not dimmed in dark, so a code on it can be scanned.
 

@@ -113,6 +113,7 @@ open class LinksScreenshotTest {
             composeRule.onNodeWithText("Link a memory").assertExists()
             composeRule.onAllNodesWithText(order.raw.code, substring = true).onLast().assertExists()
 
+            toEnd()
             composeRule.onNodeWithText("EDIT").performClick()
             shot("05_unlink")
             composeRule.onNodeWithContentDescription("Unlink ${warranty.raw.code}").performClick()
