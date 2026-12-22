@@ -227,6 +227,17 @@ internal class InspectorState(
         }
     }
 
+    /** Every file of [record] becomes its own memory; this page stays on the first one, which keeps the words. */
+    fun split(record: MemoryRecord) {
+        scope.launch {
+            val ids = repository.splitMemory(record.raw.id)
+            refresh()
+            ids.forEach { repository.reindexEdited(it) }
+            refresh()
+            ids.forEach { rerunAiPass(it) }
+        }
+    }
+
     fun delete(record: MemoryRecord) {
         trail = trail.filter { it.record.raw.id != record.raw.id }
         back()

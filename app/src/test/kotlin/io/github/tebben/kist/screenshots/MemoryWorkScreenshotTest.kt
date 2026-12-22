@@ -180,6 +180,7 @@ open class MemoryWorkScreenshotTest {
         onShowOnMap = {},
         onReindex = {},
         onDelete = {},
+        onSplit = {},
         reindexing = false,
         mapBase = null,
         knownPlaces = emptyList()

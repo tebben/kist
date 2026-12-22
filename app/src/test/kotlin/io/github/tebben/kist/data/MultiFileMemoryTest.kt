@@ -17,6 +17,7 @@ import io.github.tebben.kist.core.engine.LocalHeuristicEmbeddingEngine
 import io.github.tebben.kist.core.engine.MemoryLlmEnricher
 import io.github.tebben.kist.core.engine.OcrEngine
 import io.github.tebben.kist.core.engine.OcrFailedException
+import io.github.tebben.kist.core.model.CapturePlaceholders
 import io.github.tebben.kist.core.model.EnrichmentStage
 import io.github.tebben.kist.core.model.EnrichmentStatus
 import io.github.tebben.kist.core.model.MediaType
@@ -359,6 +360,59 @@ class MultiFileMemoryTest {
         assertEquals(MemoryKind.FACT, editFiles(worded, emptyList()).record?.raw?.kind)
         assertEquals(listOf(worded), repo.listMemories(filter = VaultFilter.NOTES).map { it.raw.id })
         assertTrue(repo.listEventCandidates(null).any { it.raw.id == worded })
+    }
+
+    @Test
+    fun `splitting gives each file its own memory without reading it again, and joining undoes it`() = runBlocking {
+        val media = mediaFiles()
+        ocr.texts += listOf("EERSTE", "TWEEDE", "DERDE")
+        val space = repo.createSpace("Reizen", "", 0xFF00FF00)
+        val id = capture(
+            listOf(photo("s1.png"), photo("s2.png", taken = "2026:07:04 11:05:00", latLong = 52.11 to 4.28), photo("s3.png")),
+            text = "Naar zee"
+        ).raw.id
+        repo.assignMemorySpace(id, space.id, lockByUser = true)
+        repo.enrichMemory(id)
+        val images = embedding.images
+
+        val ids = repo.splitMemory(id, scheduleAsyncEnrichment = false)
+        assertEquals(id, ids.first())
+        ids.forEach { repo.reindexEdited(it) }
+        val parts = ids.map { stored(it) }
+        assertEquals(listOf("s1.png", "s2.png", "s3.png"), parts.map { it.files.single().name })
+        assertEquals(listOf("EERSTE", "TWEEDE", "DERDE"), parts.map { it.derived.ocrText })
+        assertEquals("Naar zee", parts[0].raw.text)
+        assertTrue(CapturePlaceholders.isPlaceholder(parts[1].raw.text))
+        assertEquals("2026-07-04" to "11:05", parts[1].raw.capturedDate to parts[1].raw.capturedTime)
+        assertEquals(52.11, parts[1].location!!.latitude, 1e-4)
+        assertNull(parts[2].location)
+        assertTrue(parts.all { it.space.id == space.id && it.derived.isSpaceUserLocked })
+        assertEquals(3, ocr.reads)
+        assertEquals(images, embedding.images)
+        assertEquals(listOf(ids[2]), repo.searchFtsIds("derde", null, 5))
+        assertEquals(0, repo.getVaultStats().staleVectorCount)
+
+        assertTrue(repo.joinMemories(ids, scheduleAsyncEnrichment = false))
+        repo.reindexEdited(id)
+        val whole = stored(id)
+        assertEquals(listOf("s1.png", "s2.png", "s3.png"), whole.files.map { it.name })
+        assertEquals("EERSTE\n\nTWEEDE\n\nDERDE", whole.derived.ocrText)
+        assertEquals(listOf(id), repo.listAllMemories().map { it.raw.id })
+        assertEquals(listOf(id), repo.searchFtsIds("derde", null, 5))
+        assertEquals(3, ocr.reads)
+        assertEquals(3, (mediaFiles() - media).size)
+    }
+
+    @Test
+    fun `joining never drops words`() = runBlocking {
+        val id = capture(listOf(photo("j1.png"), photo("j2.png")), text = "Samen").raw.id
+        val ids = repo.splitMemory(id, repeatText = true, scheduleAsyncEnrichment = false)
+        assertEquals(listOf("Samen", "Samen"), ids.map { stored(it).raw.text })
+        repo.editMemoryText(ids[1], "Iets anders")
+        assertFalse(repo.joinMemories(ids, scheduleAsyncEnrichment = false))
+        assertEquals("Iets anders", stored(ids[1]).raw.text)
+        repo.editMemoryText(ids[1], "Samen")
+        assertTrue(repo.joinMemories(ids, scheduleAsyncEnrichment = false))
     }
 
     @Test

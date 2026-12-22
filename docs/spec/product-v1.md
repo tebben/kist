@@ -10,7 +10,7 @@ Give one primary user (Pixel 7 Pro) a zero-friction, 100% local pocket archive f
 
 1. **Instant Capture (`Save`):**
    - The bar's writing line at thumb reach: text note, Camera, Photos picker and small-file picker (PDF, `.txt`, `.md`), with an orange Save key once there is something to save, plus a home-screen quick-capture widget (`QuickCaptureWidgetProvider`).
-   - Android Share Sheet quick-save overlay (`ShareReceiverActivity` handling `ACTION_SEND` and `ACTION_SEND_MULTIPLE` for text, images, PDF, and Markdown/text files), plus **Save to Kist** in Android's text selection toolbar (`ACTION_PROCESS_TEXT`).
+   - Android Share Sheet quick-save overlay (`ShareReceiverActivity` handling `ACTION_SEND` and `ACTION_SEND_MULTIPLE` for text, images, PDF, and Markdown/text files; 2 to 20 files become one memory, or one each when the user says so on the sheet), plus **Save to Kist** in Android's text selection toolbar (`ACTION_PROCESS_TEXT`).
    - Users never label an attachment; Kist detects `PHOTO`, `SCREENSHOT`, `RECEIPT`, `TICKET`, `RECIPE`, or `DOCUMENT` automatically (ADR 0009).
    - Saving writes to `raw_memories` + `filesDir/media/` in `< 100 ms` and schedules `WorkManager` enrichment (`EnrichmentWorker`) asynchronously.
 2. **Enrichment & Indexing (`WorkManager` + `:core:engine`):**
