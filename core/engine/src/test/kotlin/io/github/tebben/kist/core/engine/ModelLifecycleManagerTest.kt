@@ -541,4 +541,22 @@ class ModelLifecycleManagerTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `a runtime that lost its model is loaded again`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            val storage = FakeModelStorage().apply { install("paddleocr-v5-mobile") }
+            val (manager, runtimes) = createManager(storage, scope, { 0L })
+            val runtime = runtimes.getValue("paddleocr-v5-mobile")
+            assertTrue(manager.ensureLoaded("paddleocr-v5-mobile"))
+
+            runtime.isLoaded = false // Closed itself after an out-of-memory error.
+            assertTrue(manager.ensureLoaded("paddleocr-v5-mobile"))
+            assertTrue(runtime.isLoaded)
+            assertEquals(2, runtime.loadCount)
+        } finally {
+            scope.cancel()
+        }
+    }
 }

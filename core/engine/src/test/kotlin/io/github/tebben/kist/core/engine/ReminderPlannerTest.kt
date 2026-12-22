@@ -55,7 +55,15 @@ class ReminderPlannerTest {
         assertEquals("Today 20:00 · in 1 h · Paard, Den Haag", ReminderPlanner.textFor(concert, at(23, 19)))
         assertEquals("Tomorrow 20:00 · Paard, Den Haag", ReminderPlanner.textFor(concert, at(22, 20)))
         assertEquals("Today", ReminderPlanner.textFor(birthday, at(24, 8)))
-        assertEquals("Due tomorrow · 2026-12-28", ReminderPlanner.textFor(bill, at(27, 8)))
-        assertEquals("Today · until 2026-12-23", ReminderPlanner.textFor(festival, at(21, 8)))
+        assertEquals("Due tomorrow · 28 Dec 2026", ReminderPlanner.textFor(bill, at(27, 8)))
+        assertEquals("Today · until 23 Dec 2026", ReminderPlanner.textFor(festival, at(21, 8)))
+    }
+
+    @Test
+    fun `the title leaves out the day the text already gives, and writes other dates in full`() {
+        fun title(text: String) = ReminderPlanner.titleOf(testRecord(1, text), LocalDate.of(2026, 12, 23))
+        assertEquals("Tandarts", title("Tandarts 2026-12-23"))
+        assertEquals("Tandarts, dr. Kuipers", title("Tandarts 2026-12-23 09:30, dr. Kuipers"))
+        assertEquals("Paspoort verloopt 3 Jan 2027", title("Paspoort verloopt 2027-01-03"))
     }
 }

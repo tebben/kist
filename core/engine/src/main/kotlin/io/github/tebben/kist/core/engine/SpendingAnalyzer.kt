@@ -30,7 +30,9 @@ data class SpendingSummary(
     val receipts: List<ReceiptSpend>,
     val totals: Map<String?, Long>,
     /** What else narrowed the receipts ("aan boodschappen"): only receipts that mention these words are summed. */
-    val mentions: List<String> = emptyList()
+    val mentions: List<String> = emptyList(),
+    /** Receipts left out because another one is of the same purchase. */
+    val duplicates: List<MemoryRecord> = emptyList()
 )
 
 /**
@@ -49,6 +51,7 @@ data class SpendingSummary(
 object SpendingAnalyzer {
 
     private const val MAX_HINT_ROWS = 10
+    private const val EURO = "€"
 
     private val moneyWords = Regex(
         """(?i)\b(?:spent|spend|spending|uitgegeven|uitgeven|uitgaven|besteed|ausgegeben|bezahlt|betaald|betalen|paid|pay|""" +
@@ -73,7 +76,8 @@ object SpendingAnalyzer {
         if (record.mediaType != MediaType.RECEIPT) return null
         val facts = ReceiptFactExtractor.extract(record.derived.ocrText ?: return null)
         val cents = facts.totalCents ?: return null
-        val date = facts.isoDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        // A day the user picked wins over the printed one, as everywhere else.
+        val date = facts.isoDate?.takeUnless { record.raw.isRedated }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             ?: runCatching { LocalDate.parse(record.raw.capturedDate) }.getOrNull()
             ?: return null
         return ReceiptSpend(record, facts.storeName, cents, facts.currency, date)
@@ -111,9 +115,12 @@ object SpendingAnalyzer {
             matching = matching.filter { mentionsAny(it, terms) }
             mentions += qualifier.words.joinToString(" ")
         }
-        matching = matching.sortedBy { it.date }
-        val totals = matching.groupBy { it.currency }.mapValues { (_, rows) -> rows.sumOf { it.cents } }
-        return SpendingSummary(question, storeMatches.firstOrNull(), matching, totals, mentions)
+        val counted = ReceiptIdentity.distinctPurchases(matching.map { it.record }).map { it.raw.id }.toSet()
+        val (distinct, duplicates) = matching.sortedBy { it.date }.partition { it.record.raw.id in counted }
+        // A receipt that prints no currency was paid in the one the others use here.
+        val totals = distinct.groupBy { it.currency ?: EURO.takeIf { distinct.any { r -> r.currency == EURO } } }
+            .mapValues { (_, rows) -> rows.sumOf { it.cents } }
+        return SpendingSummary(question, storeMatches.firstOrNull(), distinct, totals, mentions, duplicates.map { it.record })
     }
 
     private fun namesStore(store: String, questionWords: Set<String>, questionTokens: Set<String>): Boolean =
@@ -208,6 +215,9 @@ object SpendingAnalyzer {
                 ReceiptFactExtractor.formatCurrencyAmount(r.cents, r.currency)
         }
         if (summary.receipts.size > MAX_HINT_ROWS) lines += "- … and ${summary.receipts.size - MAX_HINT_ROWS} more"
+        if (summary.duplicates.isNotEmpty()) {
+            lines += "Not counted, because each is another copy of a receipt above: " + summary.duplicates.joinToString(" ") { "[${it.raw.code}]" }
+        }
         return lines
     }
 
@@ -217,7 +227,8 @@ object SpendingAnalyzer {
         if (summary.receipts.isEmpty()) return "No receipts found$scope."
         val cites = summary.receipts.take(MAX_HINT_ROWS).joinToString(" ") { "[${it.record.raw.code}]" }
         val count = summary.receipts.size
-        return "${totalLabel(summary)} across $count receipt${if (count == 1) "" else "s"}$scope. $cites"
+        val copies = summary.duplicates.size.let { if (it == 0) "" else ", not counting $it duplicate${if (it == 1) "" else "s"}" }
+        return "${totalLabel(summary)} across $count receipt${if (count == 1) "" else "s"}$scope$copies. $cites"
     }
 
     private fun totalLabel(summary: SpendingSummary): String =

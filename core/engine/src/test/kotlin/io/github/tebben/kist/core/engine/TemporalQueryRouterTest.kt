@@ -280,4 +280,19 @@ class TemporalQueryRouterTest {
             assertNull("Expected router to leave '$q' to normal retrieval", TemporalQueryRouter.classify(q, today))
         }
     }
+
+    @Test
+    fun `a busy week is counted in full, and a kind that is missing is not replaced by another`() = runBlocking {
+        val notes = (1L..40L).map { record(it, MemoryKind.FACT, "Notitie $it", capturedDate = "2026-12-17") }
+        val photo = record(41, MemoryKind.PHOTO, "Strand", capturedDate = "2026-12-16", mediaType = MediaType.PHOTO)
+        fun over(records: List<MemoryRecord>) = object : MemorySearchSource by source {
+            override suspend fun listByCapturedDateRange(startDateIso: String, endDateIso: String, spaceId: Long?, limit: Int) =
+                records.filter { it.raw.capturedDate in startDateIso..endDateIso }.take(limit)
+        }
+        val question = "Which photos did I save this week?"
+        assertEquals(listOf(41L), TemporalQueryRouter.resolve(question, today, null, over(notes + photo))!!.records.map { it.raw.id })
+        assertTrue(TemporalQueryRouter.resolve(question, today, null, over(notes))!!.records.isEmpty())
+        val all = TemporalQueryRouter.resolve("What did I save this week?", today, null, over(notes))!!
+        assertTrue(all.toString(), all.hints.any { "40" in it })
+    }
 }

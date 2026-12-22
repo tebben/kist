@@ -129,6 +129,7 @@ class MarkdownVaultExporter(
             "webp" -> "image/webp"
             "heic", "heif" -> "image/heic"
             "gif" -> "image/gif"
+            "avif" -> "image/avif"
             "pdf" -> "application/pdf"
             "txt" -> "text/plain"
             "md" -> MIME_MARKDOWN
