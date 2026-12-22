@@ -51,13 +51,17 @@ internal class MemoryRecordReader(
         return records.map { record -> withFiles(record, byMemory[record.raw.id].orEmpty()) }
     }
 
-    /** `memory_files` says which files there are; the media columns of `raw_memories` only what came first at capture. */
+    /**
+     * `memory_files` says which files there are, and so what the memory is; the kind and media columns of
+     * `raw_memories` only say what came first at capture.
+     */
     private fun withFiles(record: MemoryRecord, files: List<MemoryFile>): MemoryRecord {
         val first = files.firstOrNull()
         val raw = record.raw.copy(
+            kind = MemoryFile.kindOf(record.raw.kind, files, hadFile = record.raw.mediaRelPath != null),
             mediaRelPath = first?.relPath,
-            mediaName = if (first != null) first.name else record.raw.mediaName,
-            mediaModifiedIso = if (first != null) first.modifiedIso else record.raw.mediaModifiedIso
+            mediaName = first?.name,
+            mediaModifiedIso = first?.modifiedIso
         )
         return record.copy(raw = raw, files = files)
     }
@@ -177,7 +181,7 @@ internal class MemoryRecordReader(
                 "OR (d.event_dates IS NOT NULL AND d.event_dates != '' AND d.event_dates != '[]') " +
                 "OR ut.media_type = '${MediaType.TICKET.name}' " +
                 "OR d.media_type = '${MediaType.TICKET.name}' " +
-                "OR r.kind = '${MemoryKind.FACT.name}')"
+                "OR r.kind = '${MemoryKind.FACT.name}' OR NOT $HAS_FILES)"
         )
         if (spaceId != null) {
             where += "d.space_id = ?"
@@ -194,7 +198,7 @@ internal class MemoryRecordReader(
      */
     private fun filterCandidates(filter: VaultFilter): String = when (filter) {
         // Only notes can end up without a type (see MediaType.resolve).
-        VaultFilter.NOTES -> "r.kind = '${MemoryKind.FACT.name}'"
+        VaultFilter.NOTES -> "NOT $HAS_FILES"
         VaultFilter.PHOTOS -> typeCandidates(MediaType.PHOTO)
         VaultFilter.SCREENSHOTS -> typeCandidates(MediaType.SCREENSHOT)
         VaultFilter.RECEIPTS -> typeCandidates(MediaType.RECEIPT)
@@ -206,8 +210,10 @@ internal class MemoryRecordReader(
     /** Rows whose effective type can be [type]: the user's pick, the detected type, or a kind that defaults to it. */
     private fun typeCandidates(type: MediaType): String {
         val defaultKinds = MemoryKind.entries.filter { MediaType.resolve(it, null) == type }
+        val kinds = defaultKinds.joinToString(",") { "'${it.name}'" }
+        // A note that got a photo later is still captured as a note, so its files are asked too.
         val byKind = if (defaultKinds.isEmpty()) "" else
-            " OR r.kind IN (${defaultKinds.joinToString(",") { "'${it.name}'" }})"
+            " OR r.kind IN ($kinds) OR EXISTS (SELECT 1 FROM memory_files mf WHERE mf.memory_id = r.id AND mf.kind IN ($kinds))"
         return "(ut.media_type = '${type.name}' OR d.media_type = '${type.name}'$byKind)"
     }
 
@@ -307,6 +313,8 @@ internal class MemoryRecordReader(
         const val USER_EVENT_NONE = "NONE"
         const val USER_EVENT_SET = "EVENT"
         private const val MAX_SQL_ARGS = 900
+
+        private const val HAS_FILES = "EXISTS (SELECT 1 FROM memory_files mf WHERE mf.memory_id = r.id)"
 
         /** The day a memory shows: the user's pick (ADR 0022), otherwise the day it was saved. */
         private const val EFFECTIVE_DATE = "COALESCE(ud.captured_date, r.captured_date)"

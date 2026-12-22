@@ -68,12 +68,11 @@ import io.github.tebben.kist.core.engine.EventResolver
 import io.github.tebben.kist.core.model.EnrichmentStage
 import io.github.tebben.kist.core.model.EventDate
 import io.github.tebben.kist.core.model.KistClock
-import io.github.tebben.kist.core.model.MemoryKind
+import io.github.tebben.kist.core.model.MemoryFile
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.PlaceLabels
 import io.github.tebben.kist.core.model.Space
 import io.github.tebben.kist.core.model.VaultFilter
-import io.github.tebben.kist.ui.components.LocalMemoryThumbnail
 import io.github.tebben.kist.ui.components.MemoryText
 import io.github.tebben.kist.ui.components.ThumbnailCache
 import io.github.tebben.kist.ui.components.rememberTitleWithLinks
@@ -156,13 +155,14 @@ internal class MemoryEdits(
 internal fun MemoryPage(
     record: MemoryRecord,
     spaces: List<Space>,
-    mediaFile: File?,
+    /** Where a file of the memory is on this phone, or `null` when it is gone. */
+    resolveMediaFile: (String?) -> File?,
     remind: Boolean?,
     onBack: () -> Unit,
     /** The page of the bar this memory was opened from, and where a tap on a page goes. */
     page: BarPage,
     onSelectPage: (BarPage) -> Unit,
-    onOpenMedia: () -> Unit,
+    onOpenMedia: (MemoryFile) -> Unit,
     edits: MemoryEdits,
     onSetRemind: (Boolean) -> Unit,
     onAddToCalendar: (EventDate) -> Unit,
@@ -174,6 +174,8 @@ internal fun MemoryPage(
     knownPlaces: List<KnownPlace>,
     modifier: Modifier = Modifier,
     aiWaitsForCharger: Boolean = false,
+    /** Which photo was last seen in the full-screen viewer. */
+    shownPhoto: Int = 0,
     links: MemoryLinks? = null
 ) {
     val c = LocalIndexColors.current
@@ -190,11 +192,12 @@ internal fun MemoryPage(
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showText by remember(record.raw.id) { mutableStateOf(false) }
-    val isImage = mediaFile != null && record.raw.kind != MemoryKind.FILE
+    val present = remember(record.files) { record.files.mapNotNull { file -> resolveMediaFile(file.relPath)?.let { file to it } } }
+    val (photos, documents) = remember(present) { present.partition { it.first.isImage } }
 
     // Back leaves the edit page first; the memory itself stays open under it.
     if (editing) {
-        MemoryEditPage(record, spaces, edits, onClose = { editing = false }, modifier = modifier)
+        MemoryEditPage(record, spaces, edits, resolveMediaFile, onClose = { editing = false }, modifier = modifier)
         return
     }
 
@@ -224,7 +227,7 @@ internal fun MemoryPage(
             ) {
                 val c = LocalIndexColors.current
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    IxLabel(typeWord(record), color = c.ink, modifier = Modifier.weight(1f).clickable(onClickLabel = "Change type") { editing = true })
+                    IxLabel(filesWord(record), color = c.ink, modifier = Modifier.weight(1f).clickable(onClickLabel = "Change type") { editing = true })
                     IxLabel(record.raw.code)
                 }
                 // Work under way is said once, under the heading, in the working word; the page fills in after.
@@ -281,13 +284,11 @@ internal fun MemoryPage(
                 }
                 Box(Modifier.height(14.dp))
             }
-            if (isImage) {
-                // The photo runs edge to edge, like a plate in a book, hung from its heading.
-                Box(Modifier.fillMaxWidth().height(300.dp).background(c.sunk).clickable(onClickLabel = "View photo", onClick = onOpenMedia)) {
-                    LocalMemoryThumbnail(file = mediaFile, modifier = Modifier.fillMaxSize(), maxSidePx = ThumbnailCache.INSPECTOR_MAX_SIDE_PX, contentScale = ContentScale.Crop)
-                }
-            } else if (mediaFile != null) {
-                FileStrip(record.raw.mediaName ?: "File", record.raw.mediaExtension ?: "file", mediaFile, onOpenMedia)
+            // The photo runs edge to edge, like a plate in a book, hung from its heading; files follow as strips.
+            if (photos.isNotEmpty()) PhotoPlates(photos, shownPhoto, onOpenMedia)
+            documents.forEachIndexed { index, (document, file) ->
+                if (index > 0 || photos.isNotEmpty()) Box(Modifier.height(4.dp))
+                FileStrip(document.name ?: "File", document.extension ?: "file", file, showsPage = present.size == 1) { onOpenMedia(document) }
             }
             // Your own words, as you wrote them.
             if (parts != null && !wordsInHead) {
@@ -339,7 +340,7 @@ internal fun MemoryPage(
             val readText = record.derived.ocrText?.takeIf { it.isNotBlank() }
             if (readText != null) {
                 Column(Modifier.padding(horizontal = 16.dp).padding(top = 10.dp)) {
-                    NavRow(if (record.raw.kind == MemoryKind.FILE) "Text in the file" else "Text in the photo", if (showText) "Tap to hide" else null, { showText = !showText }, divider = false)
+                    NavRow("Text in the ${mediaNoun(record)}", if (showText) "Tap to hide" else null, { showText = !showText }, divider = false)
                     if (showText) {
                         Text(readText.take(6_000), style = Ix.mono.copy(fontWeight = FontWeight(400), fontSize = 12.5.sp, lineHeight = 18.sp), color = c.ink2, modifier = Modifier.padding(bottom = 10.dp))
                     }
@@ -407,7 +408,7 @@ internal fun MemoryPage(
         ChoiceDialog(record.raw.code, options, selected = -1, onDismiss = { menu = false }) { index ->
             menu = false
             when (options[index]) {
-                "Share" -> shareMemory(context, record, mediaFile)
+                "Share" -> shareMemory(context, record, resolveMediaFile(record.raw.mediaRelPath))
                 "Add to calendar" -> event?.let { onAddToCalendar(it.start) }
                 "Show on map" -> onShowOnMap()
                 "Read again" -> onReindex()
@@ -418,7 +419,7 @@ internal fun MemoryPage(
     if (confirmDelete) {
         IxDialog(onDismiss = { confirmDelete = false }) {
             Text("Delete this memory?", style = Ix.heavy(26f, -0.03f), color = c.ink)
-            Text("It is removed from this phone, with its photo or file. This cannot be undone.", style = Ix.body, color = c.ink2, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
+            Text("It is removed from this phone, with ${if (record.files.size > 1) "all its ${mediaNoun(record)}" else "its photo or file"}. This cannot be undone.", style = Ix.body, color = c.ink2, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IxKey("Keep", { confirmDelete = false }, Modifier.weight(1f))
                 IxKey("Delete", { confirmDelete = false; onDelete() }, Modifier.weight(1f), icon = IxGlyph.TRASH, style = IxKeyStyle.FILLED)
@@ -434,10 +435,11 @@ private val HeadingWords = Ix.title.copy(fontSize = 19.sp, lineHeight = 25.sp)
 
 /**
  * A kept file, hung from the heading: its kind in the column of the Space band, its name beside it. Under a PDF
- * stands the top of its first page, so a ticket can show its code without being opened.
+ * stands the top of its first page, so a ticket can show its code without being opened; beside other files
+ * ([showsPage] off) it stays one line.
  */
 @Composable
-internal fun FileStrip(name: String, extension: String, file: File, onOpen: () -> Unit) {
+internal fun FileStrip(name: String, extension: String, file: File, showsPage: Boolean = true, onOpen: () -> Unit) {
     val c = LocalIndexColors.current
     Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open file", onClick = onOpen)) {
         Row(Modifier.fillMaxWidth().height(64.dp).background(c.sunk), verticalAlignment = Alignment.CenterVertically) {
@@ -450,7 +452,7 @@ internal fun FileStrip(name: String, extension: String, file: File, onOpen: () -
             }
             IxIcon(IxGlyph.FORWARD, c.ink, 16.dp, Modifier.padding(horizontal = 16.dp))
         }
-        if (extension.equals("pdf", ignoreCase = true)) PdfPage(file)
+        if (showsPage && extension.equals("pdf", ignoreCase = true)) PdfPage(file)
     }
 }
 

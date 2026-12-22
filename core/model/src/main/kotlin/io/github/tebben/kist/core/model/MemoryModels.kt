@@ -56,10 +56,15 @@ enum class MediaType(val label: String, val tag: String) {
         /** Types a note can have besides plain note. */
         val NOTE_TYPES: List<MediaType> = listOf(RECIPE)
 
-        /** The user's pick for [raw] (including "keep as plain note"), otherwise [resolve] of the [detected] type. */
-        fun effective(raw: RawMemory, detected: MediaType?): MediaType? = when {
-            raw.userKeepsNote -> null
-            else -> raw.userMediaType ?: resolve(raw.kind, detected)
+        /**
+         * The user's pick for [raw] (including "keep as plain note"), otherwise [resolve] of the [detected] type. A
+         * pick that files added or removed later made impossible is passed over: only a note is kept plain, and only
+         * a picture is a photo or a screenshot.
+         */
+        fun effective(raw: RawMemory, detected: MediaType?): MediaType? {
+            if (raw.userKeepsNote && raw.kind == MemoryKind.FACT) return null
+            val isPicture = raw.kind != MemoryKind.FACT && raw.kind != MemoryKind.FILE
+            return raw.userMediaType?.takeIf { isPicture || (it != PHOTO && it != SCREENSHOT) } ?: resolve(raw.kind, detected)
         }
 
         /** Value stored in `memory_user_types.media_type` when the user keeps a note plain. */

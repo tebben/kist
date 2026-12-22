@@ -30,11 +30,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +56,10 @@ import io.github.tebben.kist.core.model.MediaType
 import io.github.tebben.kist.core.model.MemoryKind
 import io.github.tebben.kist.core.model.MemoryRecord
 import io.github.tebben.kist.core.model.Space
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -80,7 +86,7 @@ internal fun parseTimeField(text: String): LocalTime? =
 
 /**
  * Everything about a memory that can be changed, on one page: its title and note, the Space and type it is filed
- * under, the day it was saved, and the day something happens. Nothing is written until Save; Cancel leaves the
+ * under, its photos and files, the day it was saved, and the day something happens. Nothing is written until Save; Cancel leaves the
  * memory as it was, and Back asks first when something was changed.
  *
  * The page works on the memory as it was when it opened. Kist may still be reading it, so [current] can move on
@@ -88,7 +94,7 @@ internal fun parseTimeField(text: String): LocalTime? =
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun MemoryEditPage(current: MemoryRecord, spaces: List<Space>, edits: MemoryEdits, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun MemoryEditPage(current: MemoryRecord, spaces: List<Space>, edits: MemoryEdits, resolveMediaFile: (String?) -> File?, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalIndexColors.current
     val today = KistClock.today()
     val record = remember(current.raw.id) { current }
@@ -110,13 +116,33 @@ internal fun MemoryEditPage(current: MemoryRecord, spaces: List<Space>, edits: M
     val eventSuggestions = remember(current) { EventResolver.suggestions(current, event?.start?.date, today) }
     var problem by remember(record.raw.id) { mutableStateOf<String?>(null) }
     var confirmDiscard by remember { mutableStateOf(false) }
+    val savedFiles = remember(record.raw.id) { record.files.map { EditFile.Saved(it, resolveMediaFile(it.relPath)) } }
+    var files by remember(record.raw.id) { mutableStateOf<List<EditFile>>(savedFiles) }
+    var confirmRemoval by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberAttachmentPicker { picked ->
+        scope.launch {
+            val added = withContext(Dispatchers.IO) { picked.map { EditFile.Picked(it, describePicked(context, it).isImage) } }
+            val (kept, left) = withinLimit(files, added)
+            files = kept
+            problem = overLimitWords(left)
+        }
+    }
+    val removed = savedFiles.count { it !in files }
+    // Files decide what a memory is: a note that gets a photo is one, and a photo that loses its last is a note.
+    val kind = when {
+        files.isEmpty() -> MemoryKind.FACT
+        files == savedFiles -> record.raw.kind
+        else -> if (files.first().isImage) MemoryKind.IMAGE else MemoryKind.FILE
+    }
 
     fun changes(): MemoryChanges {
         val text = (parts ?: NoteParts(null, "")).rejoin(title, note)
         val time = parseTimeField(timeText)
         val before = userNote?.trim()?.replace("\r\n", "\n").orEmpty()
         // A photo or file whose words are all removed goes back to having none; a note always has text (see save).
-        val newText = text.ifEmpty { CapturePlaceholders.forKind(record.raw.kind) }
+        val newText = text.ifEmpty { CapturePlaceholders.forKind(kind) }
         val eventChange = when (val draft = eventDraft) {
             EventDraft.Keep -> if (event != null && time != event.start.time) EventChange.Set(EventDate(event.start.date, time)) else null
             is EventDraft.On -> EventChange.Set(EventDate(draft.date, time))
@@ -128,7 +154,8 @@ internal fun MemoryEditPage(current: MemoryRecord, spaces: List<Space>, edits: M
             spaceId = spaceId.takeIf { it != record.space.id },
             type = if (type != record.mediaType) TypeChange(type, keepAsNote = type == null) else null,
             day = day.takeIf { it != savedDay },
-            event = eventChange
+            event = eventChange,
+            files = files.map { it.slot }.takeIf { files != savedFiles }
         )
     }
 
@@ -136,10 +163,14 @@ internal fun MemoryEditPage(current: MemoryRecord, spaces: List<Space>, edits: M
         val hasTime = eventDraft is EventDraft.On || (eventDraft == EventDraft.Keep && event != null)
         problem = when {
             hasTime && timeText.isNotBlank() && parseTimeField(timeText) == null -> "\"$timeText\" is not a time. Write it like 09:30, or pick All day."
-            record.raw.kind == MemoryKind.FACT && title.isBlank() && note.isBlank() -> "A note needs some text. To remove it, use Delete on its page."
+            kind == MemoryKind.FACT && title.isBlank() && note.isBlank() -> "A note needs some text. To remove it, use Delete on its page."
             else -> null
         }
         if (problem != null) return
+        if (removed > 0 && !confirmRemoval) {
+            confirmRemoval = true
+            return
+        }
         edits.onSave(changes())
         onClose()
     }
@@ -157,8 +188,22 @@ internal fun MemoryEditPage(current: MemoryRecord, spaces: List<Space>, edits: M
             EditLabel("Title", "The first line. It is what the list shows.")
             IxLineField(title, { title = it.replace("\n", " ") }, "Name it in a few words", Ix.heavy(24f, -0.03f).copy(lineHeight = 29.sp), singleLine = false)
 
-            EditLabel("Note", if (record.raw.kind == MemoryKind.FACT) null else "Your own words about this ${if (record.raw.kind == MemoryKind.FILE) "file" else "photo"}.")
+            EditLabel("Note", when {
+                kind == MemoryKind.FACT -> null
+                files.size > 1 -> "Your own words about these ${if (files.all { it.isImage }) "photos" else "files"}."
+                else -> "Your own words about this ${if (kind == MemoryKind.FILE) "file" else "photo"}."
+            })
             IxLineField(note, { note = it }, "Anything worth remembering", Ix.reading, singleLine = false, minHeight = 96)
+
+            EditLabel(
+                "Photos and files",
+                when (files.size) {
+                    0 -> "Add photos or files to this note."
+                    1 -> null
+                    else -> "The first one shows in the list. Hold one and drag it to change the order."
+                }
+            )
+            EditFiles(files, { files = it }, picker, Modifier.padding(horizontal = 16.dp))
 
             EditLabel("Space")
             FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -237,6 +282,16 @@ internal fun MemoryEditPage(current: MemoryRecord, spaces: List<Space>, edits: M
         problem?.let { Text(it, style = Ix.body, color = c.accentInk, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
         PageFoot("Cancel", onClose) {
             IxKey("Save", ::save, Modifier.width(168.dp), icon = IxGlyph.CHECK, style = IxKeyStyle.PRIMARY)
+        }
+    }
+    if (confirmRemoval) {
+        IxDialog(onDismiss = { confirmRemoval = false }) {
+            Text(if (removed == 1) "Remove this ${if (savedFiles.first { it !in files }.isImage) "photo" else "file"}?" else "Remove $removed files?", style = Ix.heavy(26f, -0.03f), color = c.ink)
+            Text("Saving deletes ${if (removed == 1) "it" else "them"} from Kist. This cannot be undone.", style = Ix.body, color = c.ink2, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IxKey("Keep editing", { confirmRemoval = false }, Modifier.weight(1f))
+                IxKey("Remove", ::save, Modifier.weight(1f), icon = IxGlyph.TRASH, style = IxKeyStyle.FILLED)
+            }
         }
     }
     if (confirmDiscard) {

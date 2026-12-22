@@ -149,8 +149,7 @@ private fun entryOf(text: String, byKist: Boolean = false): EntryText {
 internal fun entryText(record: MemoryRecord): EntryText {
     val userNote = userNoteOf(record)
     if (record.derived.status == EnrichmentStatus.PENDING && userNote == null) {
-        val what = if (record.raw.kind == MemoryKind.FILE) "file" else "photo"
-        return EntryText("Reading this $what…", null, reading = true)
+        return EntryText("Reading ${if (record.files.size > 1) "these" else "this"} ${mediaNoun(record)}…", null, reading = true)
     }
     if (record.mediaType == MediaType.RECEIPT) {
         val facts = splitReceiptTotal(record.derived.structuredFacts ?: record.raw.text).first
@@ -256,8 +255,7 @@ internal fun matchReason(record: MemoryRecord, shown: EntryText, terms: List<Str
     snippetIn(record.derived.ocrText)?.let { found ->
         val where = when {
             record.mediaType == MediaType.RECEIPT -> "On the receipt"
-            record.raw.kind == MemoryKind.FILE -> "In the file"
-            else -> "In the photo"
+            else -> "In the ${mediaNoun(record)}"
         }
         return MatchReason(where, found)
     }
@@ -490,9 +488,11 @@ internal fun EntryTile(
         isImage && mediaFile != null -> Box(Modifier.size(size).background(c.sunk).border(TILE_FRAME, c.line).padding(TILE_FRAME)) {
             LocalMemoryThumbnail(file = mediaFile, modifier = Modifier.fillMaxSize())
             if (reading) ReadingVeil()
+            if (record.files.size > 1) CountCorner(record.files.size.toString(), Modifier.align(Alignment.BottomEnd))
         }
         record.raw.kind == MemoryKind.FILE -> TileBox(size, reading) {
             GlyphTile(IxGlyph.FILE, record.raw.mediaExtension?.uppercase(Locale.ROOT) ?: "FILE")
+            if (record.files.size > 1) CountCorner(record.files.size.toString(), Modifier.align(Alignment.BottomEnd).padding(TILE_FRAME))
         }
         noteKind is NoteKind.Checklist -> TileBox(size, false) {
             // Boxes to tick give a score; a plain list (a recipe, a packing list) only has a length.
@@ -507,7 +507,7 @@ internal fun EntryTile(
 }
 
 @Composable
-private fun TileBox(size: androidx.compose.ui.unit.Dp, reading: Boolean, content: @Composable () -> Unit) {
+private fun TileBox(size: androidx.compose.ui.unit.Dp, reading: Boolean, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     val c = LocalIndexColors.current
     Box(Modifier.size(size).background(c.bg).border(TILE_FRAME, c.line), contentAlignment = Alignment.Center) {
         content()
@@ -531,11 +531,11 @@ private fun FigureTile(figure: String, label: String) {
 }
 
 @Composable
-private fun GlyphTile(glyph: IxGlyph, label: String) {
+internal fun GlyphTile(glyph: IxGlyph, label: String) {
     val c = LocalIndexColors.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         IxIcon(glyph, c.ink, 22.dp)
-        Text(label.take(8), style = Ix.label.copy(fontSize = 11.sp, fontWeight = FontWeight(600), letterSpacing = 0.3.sp), color = c.ink2, maxLines = 1)
+        if (label.isNotEmpty()) Text(label.take(8), style = Ix.label.copy(fontSize = 11.sp, fontWeight = FontWeight(600), letterSpacing = 0.3.sp), color = c.ink2, maxLines = 1)
     }
 }
 

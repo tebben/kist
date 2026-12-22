@@ -168,7 +168,7 @@ open class MemoryWorkScreenshotTest {
     private fun page(record: MemoryRecord) = MemoryPage(
         record = record,
         spaces = emptyList(),
-        mediaFile = app.container.mediaFileFor(record.raw.mediaRelPath),
+        resolveMediaFile = app.container::mediaFileFor,
         remind = null,
         onBack = {},
         page = BarPage.SAVE,

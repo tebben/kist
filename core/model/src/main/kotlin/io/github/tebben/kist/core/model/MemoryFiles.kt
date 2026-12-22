@@ -49,6 +49,17 @@ data class MemoryFile(
             }
         )
 
+        /**
+         * What a memory captured as [captured] is with the [files] it has now: files can be added to a note, and the
+         * last one taken off a photo leaves its words, a note. [hadFile] says it was captured with one.
+         */
+        fun kindOf(captured: MemoryKind, files: List<MemoryFile>, hadFile: Boolean): MemoryKind {
+            val first = files.firstOrNull() ?: return if (hadFile) MemoryKind.FACT else captured
+            // The kinds of old versions (PHOTO, RECEIPT) say more than "an image", so they stay while they are true.
+            val stillTrue = captured != MemoryKind.FACT && (captured == MemoryKind.FILE) == (first.kind == MemoryKind.FILE)
+            return if (stillTrue) captured else first.kind
+        }
+
         /** The text of several files as one, in their order; each gives way equally when together they are too long. */
         fun mergeTexts(texts: List<String?>, maxChars: Int = MAX_MERGED_CHARS): String? {
             val kept = texts.filterNotNull().filter { it.isNotBlank() }
